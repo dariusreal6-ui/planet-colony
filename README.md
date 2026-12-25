@@ -3,7 +3,12 @@
 Кооперативная RTS (2–4 игрока) с колониями на одной планете: изометрия с «фейковым 3D»,
 экономика на конечных ресурсах, стадии развития колоний, туман войны и бой.
 
-**Текущий статус: этап 6 — глобальная карта и визуал: кэшированные тайлы 32×32 с масками краёв, спрайты объектов и колонистов с тенями, два вида (колония и карта планеты) с переключением без загрузки, меню ПКМ из `query_actions`.**
+**Текущий статус: pre-release `v0.7.0-alpha.1` — промежуточная сборка для тестирования.**
+Она не является полным релизом: на `main` лежит этап A (данные, команды и состояние расписания и приоритетов работ)
+поверх v0.6.0 (глобальная карта, визуал и виды). Расписание и приоритеты пока сохраняются и проверяются,
+но поведение колонистов по ним не реализовано (этап B) — колонисты не спят и не работают по графику.
+**Не всё, что описано в этом README, реализовано в коде**: нереализованное и непроверенное перечислено
+в CHANGELOG («Не сделано») и в разделе «Что осталось / следующие этапы» ниже. Стабильный релиз — v0.6.0.
 
 Ядро этапа 1 и 2 работает как раньше; сверху добавлен интерфейс: главное меню, настройки,
 меню подключения к кооперативу с лобби и выбором фракций (люди / дворфы / орки),
@@ -34,8 +39,9 @@
   `N_i` — текущий запас, `N_max` — максимум клетки. Возобновляемое дерево растёт только в
   существующих лесных точках; конечные ресурсы истощаются до нуля, а новые жилы появляются
   с малой вероятностью `spawn_chance` в подходящих пустых клетках (с учётом множителя биома).
-- **Игровой цикл** (`scripts/tick/`): `Simulation` вызывает системы в фиксированном порядке
-  `resources → movement → gather → combat → construction → colonies`;
+- **Игровой цикл** (`scripts/tick/`): `Simulation` вызывает системы в фиксированном порядке:
+  `commands → resources → movement → needs → gather → skills → combat → construction → production → research → colonies`
+  (и `state_hash` по расписанию; полный список — в разделе «Что сделано (этап 5)»);
   `GameClock` (`scripts/core/`) даёт паузу и скорость **x1 / x2 / x4** — как в HOI.
   Часы лежат в `WorldState.clock`, поэтому темп **общий на всех игроков**:
   пауза и скорость меняются командой `TIME_CONTROL`, её может подать любой игрок.
@@ -44,8 +50,9 @@
   Учитывает проходимость, занятость клеток, перепад высот `max_climb` и стоимость подъёма
   `climb_cost_penalty`; диагонали не срезают углы препятствий.
 - **Слой команд** (`scripts/commands/`): `Command` (сериализуется в `Dictionary`) и
-  `CommandProcessor` — единственная точка изменения мира. На этапе 1 работают `MOVE` и `STOP`,
-  остальные команды возвращают явный отказ с причиной.
+  `CommandProcessor` — единственная точка изменения мира. На этапе 1 работали только `MOVE` и `STOP`;
+  сейчас работает большинство команд (см. разделы этапов 4–6), а заглушки (`SEND_RESOURCES`, `SET_ALLIANCE`)
+  честно возвращают отказ `not_implemented` с причиной.
 - **Генерация мира** — только по `seed` через `DetRng` (xorshift32) и `ValueNoise`; глобальные
   `randf()/randi()` в ядре не используются, поэтому одинаковый seed даёт одинаковую планету.
   `DetRng.chance()` и `DetRng.pick_weighted()` вызывают `self.randf()` явно: без `self` внутри
@@ -104,23 +111,28 @@ godot --headless --path . --export-release "Windows Desktop" build/windows/plane
 
 ```
 project.godot
-data/            config.json, resources.json, terrain.json, biomes.json, tech_tree.json
-scripts/core/    det_rng, value_noise, game_data, sector_cell, sector, planet, unit,
-                 world_state, game_clock, game_bootstrap
+data/            config.json, resources.json, terrain.json, biomes.json, factions.json, skills.json,
+                 needs.json, recipes.json, items.json, combat.json, tech_tree.json, colony.json,
+                 buildings.json, settlement_actions.json, calendar.json, visual.json,
+                 schedule.json, work_priorities.json, colonists.json, names.json
+scripts/core/    det_rng, value_noise, game_data, sector_cell, sector, planet, unit, colony, building,
+                 stockpile, work_task, world_state, game_clock, game_bootstrap
 scripts/tick/    sim_system, simulation, game_session
-scripts/systems/ planet_generator, pathfinding, resource_regen_system, movement_system,
-                 combat_system (заглушка), construction_system (заглушка)
+scripts/systems/ planet_generator, pathfinding, resource_regen_system, movement_system, gather_system,
+                 needs_system, skills_system, combat_system (минимальный), construction_system, production_system,
+                 research_system, colony_system
 scripts/commands/ command, command_processor
 scripts/ui/      ui_theme, menu_background, main_menu, settings_screen, coop_screen,
                  lobby_screen, game_screen, game_settings, time_icon_button,
-                 selection_model, icon_library, command_slot_button
+                 selection_model, icon_library, command_slot_button, view_host, global_map_screen,
+                 visual_assets, game_calendar
 assets/icons/    humans/, dwarves/, orcs/ — иконки фракций (128×128 PNG)
-scripts/net/     lobby_player, lobby_state (лобби 2–4 игроков; сеть — этап 7)
+scripts/net/     lobby_player, lobby_state (лобби 2–4 игроков), local_transport, network_transport (заглушка)
 scripts/main.gd  корневая сцена: переключение экранов (меню -> настройки/кооператив -> лобби -> игра)
 scenes/main.tscn
-data/            + factions.json (люди/дворфы/орки, bonuses_active: false)
-tests/           mini_test, test_core, test_ui, run_tests
-tools/           verify_mirror.html (зеркальная проверка алгоритмов)
+tests/           mini_test, run_tests, test_core, test_ui, test_stage5, test_views, test_visual, test_schedule
+tools/           verify_mirror.html (зеркальная проверка алгоритмов), screenshot.gd
+docs/screenshots/ colony_view.png, global_map.png
 ```
 
 ### Новые файлы этапа 5
@@ -133,7 +145,7 @@ tools/           verify_mirror.html (зеркальная проверка ал�
 - `scripts/commands/command_queue.gd` — очередь команд, индексированная по `execute_tick`.
 - `scripts/net/network_transport.gd`, `scripts/net/local_transport.gd` — интерфейс транспорта и локальная реализация.
 - `scripts/systems/{needs,skills,production,research}_system.gd` — новые системы тика.
-- `tests/test_stage5.gd` — 9 наборов этапа 5 (92 проверки).
+- `tests/test_stage5.gd` — 9 наборов этапа 5 (99 проверок в текущем прогоне).
 
 ## Архитектура (правила, которых держимся дальше)
 
@@ -163,7 +175,7 @@ tools/           verify_mirror.html (зеркальная проверка ал�
 | Металлы | не восстанавливаются и не появляются, пока не открыта технология `metallurgy` |
 | Регенерация | один цикл раз в `regen_cycle_ticks = 50` тиков (5 с при 10 тиках/с); при успехе запас +`regen_amount` |
 | Запас ресурса | всегда в `[0, N_max]`; `take_resource` списывает не больше, чем есть |
-| Технологии | дерево общее на команду (`shared: true` в `tech_tree.json`) |
+| Технологии | дерево у каждого игрока своё (`shared: false` в `tech_tree.json`, см. этап 5) |
 | Тик | 10 в секунду, `max_ticks_per_frame = 5`, «долг» времени обрезается до 5 тиков |
 
 ## Что сделано (этап 3)
@@ -253,13 +265,13 @@ Z  X  C  V      рабочий   тот же тип камера    колони
 ## Что сделано (этап 5 — вертикальный срез)
 
 - **Потребности и еда**: `data/needs.json`; `S` уменьшается на `consumption / ticks_per_day` каждый тик
-  (`ticks_per_day = 600` в `config.json`); ниже `hunger_threshold` колонист идёт к складу и ест
+  (`ticks_per_day` в `config.json`: сейчас 3000; в v0.5.0 было 600); ниже `hunger_threshold` колонист идёт к складу и ест
   (`eat_resume` возвращает прежний приказ); при `S = 0` теряется здоровье (`hp_loss_per_second_at_zero`).
   Единая функция `Unit.satiety_multiplier(data)` даёт `m(S)`, она же используется в работе (`stats()["work_speed"]`)
   и в бою (`stats()["damage"]`). Рост населения — только если на складе лежит `food_days_required` дней еды.
   Ферма (`farm`) производит еду рецептом `grow_food` и требует работника.
 - **Навыки RimWorld** (`data/skills.json`): 12 навыков (`shooting, melee, construction, mining, cooking, plants,
-  animals, crafting, artistic, medicine, social, intellectual`), `max_level = 20`, у каждого `icon`, `title`,
+  animals, crafting, artistic, medicine, social, intellectual`), `max_level = 10` (в v0.5.0 было 20), у каждого `icon`, `title`,
   `rate_per_level`, `xp_per_level`, `description`. Миграция старых сейвов/юнитов: `gather -> mining`, `build -> construction`
   (`Unit.SKILL_MIGRATION`), значения сохраняются.
 - **Правило уровня 0**: у работ в данных есть `"requires": {"skill": ..., "min_level": N}` (ресурсы, здания, рецепты,
@@ -291,7 +303,8 @@ Z  X  C  V      рабочий   тот же тип камера    колони
   панель исследований остались в плане. Вся логика для них уже есть в ядре (`GameSession.command_start_research`,
   `command_equip_item`, `command_unequip_item`, `WorldState.player_state_hash`), не хватает только отрисовки.
   Состояние по-прежнему только читается UI, команды идут через `CommandProcessor.enqueue()`.
-- **Тесты**: 9 новых наборов в `tests/test_stage5.gd` (92 проверки), всего 456.
+- **Тесты**: 9 новых наборов в `tests/test_stage5.gd` (на момент этапа — 92 проверки), всего на момент этапа было 456.
+  Фактическое число в текущем прогоне — 42 набора, 720 проверок (см. «Тесты» ниже).
 
 ## Скриншоты
 
@@ -329,15 +342,53 @@ xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3
 - **Конфиг**: `found.min_distance` → `found.min_sector_hops = 2`, неиспользуемые поля удалены.
 - **Календарь и погода в HUD** (`scripts/ui/game_calendar.gd`, `data/calendar.json`): день/неделя/сезон, фаза
   суток, погода; ночное затемнение, тёплый свет поселений ночью, дождь/снег/туман на карте колонии.
-- **Тесты**: 456 → 576 (+26 в `tests/test_visual.gd` и наборы этапа 6 в `tests/test_views.gd`).
+- **Тесты**: 456 → 576 на момент этапа 6 (+26 в `tests/test_visual.gd` и наборы этапа 6 в `tests/test_views.gd`).
+  Фактическое число в текущем прогоне (pre-release v0.7.0-alpha.1) — **42 набора, 720 проверок, 0 провалов**.
 - **Ограничения**: `send_resources` и `set_alliance` — заглушки (выключены с причиной); захват сектора боем,
   ИИ-фракции, туман войны по клеткам, ENet — следующие этапы.
+
+## Что сделано (этап A — расписание и приоритеты работ, pre-release v0.7.0-alpha.1)
+
+- **Данные**: `data/schedule.json` (блоки `sleep/work/rest/free`, `min_sleep_hours_per_day = 6`, шаблоны будней и
+  выходных, `weekend_weekday_index = 6`), `data/work_priorities.json` (10 работ, приоритет 0..4, `requires` по навыку),
+  `data/colonists.json` (профили, пол, `age_range`), `data/names.json` (пулы имён).
+- **Unit**: поля `name/gender/age/schedule/priorities` и помощники `hour_of_day`, `day_kind_at`, `schedule_block_at`,
+  `priority_of`, `sleep_hours`; `to_dict`/`from_dict`; строки `state_hash`/`player_state_hash`.
+- **Команды**: `SET_PRIORITY` и `SET_SCHEDULE` (`CommandProcessor._do_set_priority` / `_do_set_schedule`) с проверками
+  и отказами `not_owner`, `unknown work type`, `bad_priority`, `unknown day kind`, `bad_hour`, `unknown block`,
+  `sleep_below_min`, `skill_too_low: <навык> <есть> < <нужно>`.
+- **Профиль колониста**: `WorldState.spawn_colonist` / `_assign_profile` выбирает имя, пол и возраст детерминированно
+  от seed мира.
+- **Тесты**: `tests/test_schedule.gd` — 6 наборов, 144 проверки (данные 55, колонист 19, `SET_PRIORITY` 24,
+  `SET_SCHEDULE` 21, сериализация 16, хеш 9).
+- **Важно**: это **только этап A**. Расписание и приоритеты сохраняются, проверяются и входят в хеш состояния,
+  но выбор задачи по ним не реализован (этап B) — `NeedsSystem` и `GatherSystem` их не читают, колонисты не спят
+  и не работают по графику. Подробности — в CHANGELOG, раздел v0.7.0-alpha.1.
+
+## Тесты (последний прогон, pre-release v0.7.0-alpha.1)
+
+`godot --headless --path . --script res://tests/run_tests.gd` → **42 набора, 720 проверок, 0 провалов**, код возврата 0.
+Разбивка по файлам: `test_core.gd` 110, `test_ui.gd` 254, `test_stage5.gd` 99, `test_views.gd` 87,
+`test_visual.gd` 26, `test_schedule.gd` 144.
+
+Календарь (`scripts/ui/game_calendar.gd`) автотестами не покрыт — проверен вручную headless-скриптом.
 
 ## Что осталось / следующие этапы
 
 - ~~Этап 2 (доделать): стартовая колония и колонисты в `GameBootstrap`~~ — сделано в этапе 5 (колония, склад и колонисты стартуют из слотов лобби).
-- Этап 3: бой минимальный (`CombatSystem`: урон, броня, `m(S)`, опыт), без дальности/укрытий; туман войны не сделан.
+- ~~Этап 3: бой минимальный~~ — `CombatSystem` есть в тике (урон, броня, `m(S)`, опыт), но тесты покрывают только `stats()["damage"]`, отказ экипировки в бою и приказ `INVADE`; урон в тике тестами не проверен. Дальности/укрытий нет; туман войны не сделан.
+- Этап B (следующий): выбор задачи по расписанию и приоритетам, сон и работа по графику. Правка `data/needs.json` (разделы `rest`, `cargo`) лежит в `git stash` и в v0.7.0-alpha.1 не входит.
+- Не сделано в UI: карточка колониста, график работы, панель приоритетов, HUD с настройками клиента (масштаб UI), вкладки глобальной карты, миникарта, чат, селектор скорости на глобальной карте, игровое время на HUD вместо тиков, исправление отклика `Esc` и кнопок паузы.
+- Не сделано в игре: настроение (`mood`), гексовая карта, сеть ENet (`NetworkTransport` — пустая заглушка), полноценный бой, захват секторов боем, туман войны по клеткам, таверна, найм, `SEND_RESOURCES` и `SET_ALLIANCE` (заглушки, `not_implemented`).
 - Камера: `Space` — прыжок к последнему событию (пока оставляем паузой по договорённости).
 - Позже: бонусы фракций в экономике (`bonuses_active: true`), настоящее сетевое лобби (этап 7).
 - ~~Этап 5: экономика и исследования~~ — сделано (см. «Что сделано (этап 5)»). Не сделано: ENet-транспорт, межпоселенческая логистика, таверна и найм, союзы, захват сектора боем, туман войны, порча еды, очередь исследований, полноценный редактор рецептов.
 - Этап 6: ИИ-фракции и цели. Этап 7: кооператив (ENet).
+- Заглушки иконок: у дворфов нет `artistic/medicine/social/intellectual` — `IconLibrary` подставляет набор людей.
+
+## Примечание к истории документации
+
+Старые записи CHANGELOG (v0.5.0 и раньше) не переписаны: их значения были верны для своих тегов
+(например, `ticks_per_day = 600` и `max_level = 20` на v0.5.0). В этом README противоречия с текущим кодом
+исправлены и помечены: порядок систем тика, `combat_system`/`construction_system` (не заглушки), `shared: false`,
+`ticks_per_day = 3000`, `max_level = 10`, число тестов (720 проверок, 42 набора).
