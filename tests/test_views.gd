@@ -75,7 +75,10 @@ static func _test_config() -> bool:
 			all_ten = false
 	t.check(all_ten, "max_level == 10 у всех навыков")
 	var found: Dictionary = data.colony_cfg("found", {}) as Dictionary
-	t.check(found.has("sector_min_distance"), "colony.json -> found: задано sector_min_distance")
+	t.check(found.has("min_sector_hops"), "colony.json -> found: задано min_sector_hops")
+	t.check(not found.has("min_distance") and not found.has("sector_min_distance"),
+		"неиспользуемые поля минимума удалены (min_distance / sector_min_distance)")
+	t.equal(int(found.get("min_sector_hops", 0)), 2, "min_sector_hops == 2")
 	var loot: Dictionary = data.settlement_cfg("loot")
 	t.near(float(loot.get("share", 0.0)), 0.2, 1e-6, "settlement_actions.json: loot.share == 0.2")
 	t.check(float(loot.get("cooldown_days", 0.0)) > 0.0, "settlement_actions.json: кулдаун грабежа в днях задан")
@@ -235,13 +238,35 @@ static func _test_loot_settlement() -> bool:
 	sec.owner = 2
 	fcol.add_stock("food", 50.0)
 
-	# Живые защитники -> отказ.
+	# Защитник — колонист с боевым навыком выше 0 (melee/shooting).
 	var def: Unit = w.spawn_colonist(2, far, _free_cell(sec), data)
+	def.skills = {"melee": 1}
 	var r_def: Dictionary = cmds.execute(Command.make_loot_settlement(1, fcol.id))
 	t.equal(bool(r_def.get("ok", true)), false, "грабёж при живых защитниках: отказ")
 	t.equal(String(r_def.get("reason", "")), "defenders_alive", "грабёж при живых защитниках: reason=defenders_alive")
 	t.near(fcol.stock_of("food"), 50.0, 1e-4, "при отказе склад чужого поселения не изменён")
+
+	# Колонист без боевых навыков защитником НЕ считается (проверяем без грабежа: он ещё идёт).
+	t.equal(cmds.defenders_in_sector(far, 2).size(), 1, "колонист с melee > 0 — защитник")
+	def.skills = {"mining": 5, "construction": 4, "melee": 0, "shooting": 0}
+	t.equal(cmds.defenders_in_sector(far, 2).size(), 0, "колонист без боевых навыков защитником не считается")
 	w.remove_unit(def)
+	# Обычный юнит без type_id (не колонист) с боевым навыком — тоже не защитник.
+	var plain: Unit = w.spawn_unit(2, far, _free_cell(sec))
+	plain.type_id = ""
+	plain.skills = {"melee": 3}
+	t.equal(cmds.defenders_in_sector(far, 2).size(), 0, "обычный юнит (не колонист) не считается защитником")
+	w.remove_unit(plain)
+	# Стрелок с shooting > 0 — защитник.
+	var archer: Unit = w.spawn_colonist(2, far, _free_cell(sec), data)
+	archer.skills = {"shooting": 2}
+	t.equal(cmds.defenders_in_sector(far, 2).size(), 1, "колонист с shooting > 0 — защитник")
+	w.remove_unit(archer)
+	# Чужой колонист не защищает поселение другого владельца.
+	var foreign_def: Unit = w.spawn_colonist(1, far, _free_cell(sec), data)
+	foreign_def.skills = {"melee": 2}
+	t.equal(cmds.defenders_in_sector(far, 2).size(), 0, "юнит другого владельца не считается защитником")
+	w.remove_unit(foreign_def)
 
 	# Нулевая защита -> забирается loot_share (0.2).
 	var before: float = w.player_stock_of(1, "food")

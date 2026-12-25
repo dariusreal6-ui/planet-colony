@@ -3,34 +3,113 @@
   "tile_size": 32,
   "tile_variations": 3,
   "palette": {
-    "water": [44, 93, 143],
-    "water_deep": [30, 66, 104],
-    "lowland": [127, 160, 90],
-    "land": [143, 174, 94],
-    "forest": [75, 127, 63],
-    "hills": [156, 140, 91],
-    "mountain": [154, 154, 166],
-    "shade": [10, 15, 28],
-    "night": [16, 24, 48],
-    "warm_light": [255, 196, 110]
+    "water": [
+      44,
+      93,
+      143
+    ],
+    "water_deep": [
+      30,
+      66,
+      104
+    ],
+    "lowland": [
+      127,
+      160,
+      90
+    ],
+    "land": [
+      143,
+      174,
+      94
+    ],
+    "forest": [
+      75,
+      127,
+      63
+    ],
+    "hills": [
+      156,
+      140,
+      91
+    ],
+    "mountain": [
+      154,
+      154,
+      166
+    ],
+    "shade": [
+      10,
+      15,
+      28
+    ],
+    "night": [
+      16,
+      24,
+      48
+    ],
+    "warm_light": [
+      255,
+      196,
+      110
+    ]
   },
   "day_night": {
     "light_share": 0.6
   },
   "sprites": {
-    "tree": [24, 30],
-    "ore": [22, 20],
-    "metal": [22, 20],
-    "berries": [20, 16],
-    "stones": [20, 14],
-    "house": [34, 34],
-    "farm": [34, 28],
-    "stockpile": [34, 28],
-    "workshop": [36, 34],
-    "research_center": [36, 36],
-    "settlement": [40, 40],
-    "colonist": [16, 24],
-    "colonist_child": [12, 18]
+    "tree": [
+      24,
+      30
+    ],
+    "ore": [
+      22,
+      20
+    ],
+    "metal": [
+      22,
+      20
+    ],
+    "berries": [
+      20,
+      16
+    ],
+    "stones": [
+      20,
+      14
+    ],
+    "house": [
+      34,
+      34
+    ],
+    "farm": [
+      34,
+      28
+    ],
+    "stockpile": [
+      34,
+      28
+    ],
+    "workshop": [
+      36,
+      34
+    ],
+    "research_center": [
+      36,
+      36
+    ],
+    "settlement": [
+      40,
+      40
+    ],
+    "colonist": [
+      16,
+      24
+    ],
+    "colonist_child": [
+      12,
+      18
+    ]
   },
   "ui": {
     "panel_padding": 8,
@@ -40,6 +119,34 @@
   },
   "shadow": {
     "alpha": 0.28,
-    "offset": [2, 3]
+    "offset": [
+      2,
+      3
+    ]
+  },
+  "look": {
+    "girl_every": 2,
+    "child_every": 9,
+    "hair_colors": [
+      "#4a3524",
+      "#2b2b33",
+      "#8a6338",
+      "#c9a227",
+      "#a4553c"
+    ]
+  },
+  "night": {
+    "darken": 0.5,
+    "light_radius_cells": 3.0
+  },
+  "map": {
+    "sector_px": 148,
+    "border_width": 4,
+    "zoom_min": 0.7,
+    "zoom_max": 2.0
+  },
+  "camera": {
+    "smooth": 10.0,
+    "speed": 420.0
   }
 }

@@ -1,0 +1,20 @@
+{
+  "light_share": 0.6,
+  "days_per_week": 7,
+  "weekdays": ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
+  "seasons": [
+    {"id": "spring", "title": "Весна", "days": 6},
+    {"id": "summer", "title": "Лето", "days": 6},
+    {"id": "autumn", "title": "Осень", "days": 6},
+    {"id": "winter", "title": "Зима", "days": 6}
+  ],
+  "weather": {
+    "cycle_days": 1.0,
+    "types": [
+      {"id": "clear", "title": "Ясно", "weight": 4.0},
+      {"id": "rain", "title": "Дождь", "weight": 2.0},
+      {"id": "snow", "title": "Снег", "weight": 1.5},
+      {"id": "fog", "title": "Туман", "weight": 1.5}
+    ]
+  }
+}

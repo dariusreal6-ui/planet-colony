@@ -2,7 +2,11 @@
   "loot": {
     "share": 0.2,
     "cooldown_days": 1.0,
-    "requires_unprotected": true
+    "requires_unprotected": true,
+    "defence_skills": [
+      "melee",
+      "shooting"
+    ]
   },
   "attack": {
     "ready": true

@@ -33,8 +33,7 @@
       "iron": 5.0
     },
     "work": 20.0,
-    "min_distance": 4,
-    "sector_min_distance": 2,
+    "min_sector_hops": 2,
     "population": 1
   },
   "fertility": {

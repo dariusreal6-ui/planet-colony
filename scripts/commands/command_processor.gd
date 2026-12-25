@@ -480,12 +480,10 @@ func _do_found_colony(command: Command) -> Dictionary:
 	if founder.cell != cell:
 		return {"ok": false, "reason": "colonist must stand on the cell"}
 	var found_cfg: Dictionary = data.colony_cfg("found", {}) as Dictionary
-	var min_dist: int = int(found_cfg.get("min_distance", 4))
-	for key: Variant in world.colonies.keys():
-		var other: Colony = world.colonies[key]
-		if other.sector_id == founder.sector_id:
-			if maxi(absi(other.cell.x - cell.x), absi(other.cell.y - cell.y)) < min_dist:
-				return {"ok": false, "reason": "too close to another colony"}
+	# Этап 6: поле found.min_distance удалено; сектор держит одно поселение (colony_in_sector),
+	# поэтому FOUND_COLONY разрешает основание только в секторе без другого поселения.
+	if world.colony_in_sector(founder.sector_id) != null:
+		return {"ok": false, "reason": "sector_occupied"}
 	var parent: Colony = world.get_colony(founder.colony_id)
 	if parent == null:
 		return {"ok": false, "reason": "founder has no colony"}
@@ -799,13 +797,13 @@ func _do_start_research(command: Command) -> Dictionary:
 
 # ---------------------------------------------------------------- Этап 6: глобальная карта
 
-## Основать поселение в пустом секторе: стоимость и дистанция из colony.json -> found,
-## min_distance здесь — расстояние в переходах по графу соседей (sector_min_distance).
+## Основать поселение в пустом секторе: стоимость и дистанция из colony.json -> found.
+## min_sector_hops — минимальное расстояние в переходах по графу соседей до своего поселения.
 func _do_found_settlement(command: Command) -> Dictionary:
 	var sector_id: int = int(command.params.get("sector_id", -1))
 	var found_cfg: Dictionary = data.colony_cfg("found", {}) as Dictionary
 	var cost: Dictionary = found_cfg.get("cost", {}) as Dictionary
-	var min_hops: int = int(found_cfg.get("sector_min_distance", 2))
+	var min_hops: int = int(found_cfg.get("min_sector_hops", 2))
 	var fail: String = world.found_failure(command.player, sector_id, cost, min_hops)
 	if fail != "":
 		return {"ok": false, "reason": fail}
@@ -904,6 +902,23 @@ func _do_rename_settlement(command: Command) -> Dictionary:
 	return {"ok": true, "reason": "", "name": colony.name}
 
 
+## Защитники поселения: колонисты владельца в секторе с боевым навыком выше 0
+## (навыки — settlement_actions.json -> loot.defence_skills). Обычные юниты без боевых
+## навыков защитниками не считаются.
+func defenders_in_sector(sector_id: int, owner_id: int) -> Array[Unit]:
+	var out: Array[Unit] = []
+	var raw: Variant = data.settlement_cfg("loot").get("defence_skills", ["melee", "shooting"])
+	var skills: Array = raw as Array if raw is Array else ["melee", "shooting"]
+	for u: Unit in world.units_in_sector(sector_id, owner_id):
+		if u == null or not u.is_colonist():
+			continue
+		for sk: Variant in skills:
+			if u.skill_level(String(sk)) > 0:
+				out.append(u)
+				break
+	return out
+
+
 ## Разграбить чужое поселение: отказ при живых защитниках и в кулдауне;
 ## иначе доля loot_share (settlement_actions.json) ресурсов уходит игроку, кулдаун в днях.
 func _do_loot_settlement(command: Command) -> Dictionary:
@@ -914,8 +929,7 @@ func _do_loot_settlement(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "own settlement"}
 	var loot: Dictionary = data.settlement_cfg("loot")
 	var share: float = clampf(float(loot.get("share", 0.2)), 0.0, 1.0)
-	var defenders: Array[Unit] = world.units_in_sector(target.sector_id, target.owner)
-	if bool(loot.get("requires_unprotected", true)) and not defenders.is_empty():
+	if bool(loot.get("requires_unprotected", true)) and not defenders_in_sector(target.sector_id, target.owner).is_empty():
 		return {"ok": false, "reason": "defenders_alive"}
 	if world.loot_blocked(target.id):
 		return {"ok": false, "reason": "loot_cooldown"}
@@ -1008,7 +1022,7 @@ func query_actions(player_id: int, sector_id: int) -> Array[Dictionary]:
 	if colony == null:
 		var found_cfg: Dictionary = data.colony_cfg("found", {}) as Dictionary
 		var fail: String = world.found_failure(player_id, sector_id,
-			found_cfg.get("cost", {}) as Dictionary, int(found_cfg.get("sector_min_distance", 2)))
+			found_cfg.get("cost", {}) as Dictionary, int(found_cfg.get("min_sector_hops", 2)))
 		out.append({"action": Command.FOUND_SETTLEMENT, "enabled": fail == "", "reason": fail,
 			"cost": found_cfg.get("cost", {})})
 		out.append({"action": Command.EXPLORE, "enabled": not known, "reason": "" if not known else "explored"})
@@ -1028,9 +1042,8 @@ func query_actions(player_id: int, sector_id: int) -> Array[Dictionary]:
 	out.append({"action": Command.INVADE_SETTLEMENT, "enabled": ready, "reason": "" if ready else "combat_not_ready",
 		"colony_id": colony.id})
 	var loot: Dictionary = data.settlement_cfg("loot")
-	var defenders: Array[Unit] = world.units_in_sector(colony.sector_id, colony.owner)
 	var loot_reason: String = ""
-	if bool(loot.get("requires_unprotected", true)) and not defenders.is_empty():
+	if bool(loot.get("requires_unprotected", true)) and not defenders_in_sector(colony.sector_id, colony.owner).is_empty():
 		loot_reason = "defenders_alive"
 	elif world.loot_blocked(colony.id):
 		loot_reason = "loot_cooldown"
