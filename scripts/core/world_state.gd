@@ -27,6 +27,16 @@ var techs: Dictionary = {}
 ## Id фракций: 0 — нейтральные, 1..4 — игроки (этап 2+ подключит фракции).
 var player_ids: Array[int] = [1]
 
+## Игровые часы (скорость и пауза). ЧАСТЬ СОСТОЯНИЯ МИРА, а не отдельного экрана:
+## темп игры общий для всех игроков, поэтому смена скорости — это команда TIME_CONTROL,
+## которая меняет этот объект, а симуляция читает его же.
+var clock: GameClock = GameClock.new()
+
+
+## Часы игры (общие для всех игроков).
+func time_clock() -> GameClock:
+	return clock
+
 
 func get_sector(sector_id: int) -> Sector:
 	if planet == null:

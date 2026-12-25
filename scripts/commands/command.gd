@@ -13,6 +13,17 @@ const RESEARCH: String = "research"
 ## Этап 2: основать колонию и поднять её стадию.
 const FOUND_COLONY: String = "found_colony"
 const UPGRADE_COLONY: String = "upgrade_colony"
+## Этап 3: общий темп игры — пауза и скорость x1 / x2 / x4.
+## Команда ОТ ЛЮБОГО игрока меняет одни и те же часы мира (см. WorldState.clock).
+const TIME_CONTROL: String = "time_control"
+
+## Действия команды TIME_CONTROL (params["action"]).
+const TIME_PAUSE: String = "pause"
+const TIME_RESUME: String = "resume"
+const TIME_TOGGLE_PAUSE: String = "toggle_pause"
+const TIME_SET_SPEED: String = "set_speed"
+const TIME_SPEED_UP: String = "speed_up"
+const TIME_SPEED_DOWN: String = "speed_down"
 
 var type: String = ""
 ## Инициатор: id фракции (игрока).
@@ -114,6 +125,42 @@ static func make_upgrade_colony(player_id: int, colony_id: int, units: Array = [
 	c.unit_ids = _to_ids(units)
 	c.params["colony_id"] = colony_id
 	return c
+
+
+## Управление общим темпом игры: пауза и скорость.
+## Отряд не нужен — команду может подать любой игрок.
+static func _make_time(player_id: int, action: String) -> Command:
+	var c: Command = Command.new()
+	c.type = TIME_CONTROL
+	c.player = player_id
+	c.params["action"] = action
+	return c
+
+
+static func make_time_pause(player_id: int) -> Command:
+	return _make_time(player_id, TIME_PAUSE)
+
+
+static func make_time_resume(player_id: int) -> Command:
+	return _make_time(player_id, TIME_RESUME)
+
+
+static func make_time_toggle_pause(player_id: int) -> Command:
+	return _make_time(player_id, TIME_TOGGLE_PAUSE)
+
+
+static func make_time_set_speed(player_id: int, speed: float) -> Command:
+	var c: Command = _make_time(player_id, TIME_SET_SPEED)
+	c.params["speed"] = speed
+	return c
+
+
+static func make_time_speed_up(player_id: int) -> Command:
+	return _make_time(player_id, TIME_SPEED_UP)
+
+
+static func make_time_speed_down(player_id: int) -> Command:
+	return _make_time(player_id, TIME_SPEED_DOWN)
 
 
 ## Команда в сериализуемый словарь (для сети/реплеев).

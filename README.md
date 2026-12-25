@@ -32,7 +32,10 @@
   существующих лесных точках; конечные ресурсы истощаются до нуля, а новые жилы появляются
   с малой вероятностью `spawn_chance` в подходящих пустых клетках (с учётом множителя биома).
 - **Игровой цикл** (`scripts/tick/`): `Simulation` вызывает системы в фиксированном порядке
-  `resources → movement → combat → construction`; `GameClock` даёт паузу и скорость `0.5 / 1 / 2 / 4`.
+  `resources → movement → gather → combat → construction → colonies`;
+  `GameClock` (`scripts/core/`) даёт паузу и скорость **x1 / x2 / x4** — как в HOI.
+  Часы лежат в `WorldState.clock`, поэтому темп **общий на всех игроков**:
+  пауза и скорость меняются командой `TIME_CONTROL`, её может подать любой игрок.
   Частота тика — 10 в секунду (`data/config.json`), отрисовка отделена через accumulator pattern.
 - **Поиск пути** (`scripts/systems/pathfinding.gd`): собственный A* на 4/8 соседях с двоичной кучей.
   Учитывает проходимость, занятость клеток, перепад высот `max_climb` и стоимость подъёма
@@ -62,8 +65,12 @@ godot --headless --path . --script res://tests/run_tests.gd
 
 Код возврата тестов: `0` — всё прошло, `1` — есть провалы.
 
-Управление: в меню клик по пунктам; в игре `Space` — пауза, `=` — скорость,
+Управление: в меню клик по пунктам; в игре `Space` — пауза, `=` / `−` — скорость,
 `Tab` / `F1..F6` — сектор, `Esc` — назад в меню. Аргумент `-- --seed=12345` задаёт seed.
+
+Панель времени сверху экрана (как в HOI): `◀` медленнее, `пауза/плей`, `▶` быстрее и
+кнопки **x1 / x2 / x4**. Темп общий: любой игрок может поставить паузу и ускорить игру,
+изменение сразу действует на всех.
 
 ## Сборка
 
@@ -96,13 +103,13 @@ godot --headless --path . --export-release "Windows Desktop" build/windows/plane
 project.godot
 data/            config.json, resources.json, terrain.json, biomes.json, tech_tree.json
 scripts/core/    det_rng, value_noise, game_data, sector_cell, sector, planet, unit,
-                 world_state, game_bootstrap
-scripts/tick/    sim_system, simulation, game_clock, game_session
+                 world_state, game_clock, game_bootstrap
+scripts/tick/    sim_system, simulation, game_session
 scripts/systems/ planet_generator, pathfinding, resource_regen_system, movement_system,
                  combat_system (заглушка), construction_system (заглушка)
 scripts/commands/ command, command_processor
 scripts/ui/      ui_theme, menu_background, main_menu, settings_screen, coop_screen,
-                 lobby_screen, game_screen, game_settings
+                 lobby_screen, game_screen, game_settings, time_icon_button
 scripts/net/     lobby_player, lobby_state (лобби 2–4 игроков; сеть — этап 7)
 scripts/main.gd  корневая сцена: переключение экранов (меню -> настройки/кооператив -> лобби -> игра)
 scenes/main.tscn
@@ -156,6 +163,9 @@ tools/           verify_mirror.html (зеркальная проверка ал�
   игровой экран. Тема и фон рисуются кодом (`UiTheme`, `MenuBackground`).
 - **Игровой экран**: сетка сектора (цвет рельефа из `terrain.json`, ресурсы, здания, юниты,
   колонии), HUD (tick, скорость, запас ресурсов). Только читает `WorldState`.
+- **Панель времени** (как в HOI): `◀ пауза/плей ▶` и кнопки `x1 / x2 / x4` в верхней панели;
+  стрелками шаг по ступеням, шаг скорости снимает паузу. Команда `TIME_CONTROL` меняет
+  общие часы мира (`WorldState.clock`), поэтому темп одинаков для всех игроков.
 - **Тесты**: `tests/test_ui.gd` — фракции, `GameSettings`, `LobbyState`, дымовой тест экранов.
 
 ## Что осталось / следующие этапы

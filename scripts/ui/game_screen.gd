@@ -19,6 +19,12 @@ var _hud: PanelContainer = null
 var _hud_label: Label = null
 var _sector_label: Label = null
 var _hint: Label = null
+## Панель времени (как в HOI): ◀ пауза/плей ▶ и кнопки x1 / x2 / x4.
+var _time_panel: HBoxContainer = null
+var _btn_slower: TimeIconButton = null
+var _btn_pause: TimeIconButton = null
+var _btn_faster: TimeIconButton = null
+var _speed_buttons: Dictionary = {}  # скорость -> Button
 var _selected: Vector2i = Vector2i(-1, -1)
 var _dragging: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
@@ -62,6 +68,9 @@ func _ready() -> void:
 	_hud_label = UiTheme.label("", 16, UiTheme.TEXT)
 	_hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_row.add_child(_hud_label)
+
+	# --- Панель времени (как в HOI): ◀ пауза/плей ▶ и кнопки x1 / x2 / x4 ---
+	hud_row.add_child(_build_time_panel())
 
 	var back_btn: Button = UiTheme.button("В меню", 36)
 	back_btn.custom_minimum_size = Vector2(120, 36)
@@ -111,10 +120,97 @@ func _update_hud() -> void:
 			"  ★ столица" if sector.is_capital else "",
 			data.biome_entry(sector.biome).get("title", sector.biome)]
 	if _hint != null:
-		_hint.text = "ЛКМ — выбрать клетку   •   [Tab] / [F1..F6] — сектор   •   [Space] пауза   •   [=] скорость   •   [Esc] в меню"
+		_hint.text = "ЛКМ — выбрать клетку   •   [Tab] / [F1..F6] — сектор   •   [Space] пауза   •   [−] / [=] скорость   •   [Esc] в меню"
 	_hud.queue_redraw()
 	if _hud_label != null:
 		_hud_label.queue_redraw()
+	_refresh_time_panel()
+
+
+# ---------------------------------------------------------------- Панель времени (как в HOI)
+
+## Собрать панель: [◀] [пауза/плей] [▶]  x1  x2  x4
+func _build_time_panel() -> Control:
+	_time_panel = HBoxContainer.new()
+	_time_panel.add_theme_constant_override("separation", 4)
+	_time_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	_btn_slower = _make_icon_button("left", "Медленнее (−)")
+	_btn_slower.pressed.connect(_on_time_slower)
+	_time_panel.add_child(_btn_slower)
+
+	_btn_pause = _make_icon_button("pause", "Пауза [Space]")
+	_btn_pause.pressed.connect(_on_time_pause)
+	_time_panel.add_child(_btn_pause)
+
+	_btn_faster = _make_icon_button("right", "Быстрее (=)")
+	_btn_faster.pressed.connect(_on_time_faster)
+	_time_panel.add_child(_btn_faster)
+
+	var gap: Control = Control.new()
+	gap.custom_minimum_size = Vector2(6, 0)
+	_time_panel.add_child(gap)
+
+	for step: Variant in GameClock.SPEED_STEPS:
+		var sp: float = float(step)
+		var b: Button = Button.new()
+		b.text = "x%d" % int(sp)
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(40, 32)
+		b.tooltip_text = "Скорость x%d" % int(sp)
+		b.pressed.connect(func() -> void: _on_time_speed(sp))
+		_time_panel.add_child(b)
+		_speed_buttons[sp] = b
+
+	return _time_panel
+
+
+func _make_icon_button(kind: String, tooltip: String) -> TimeIconButton:
+	var b: TimeIconButton = TimeIconButton.new()
+	b.kind = kind
+	b.tooltip_text = tooltip
+	return b
+
+
+## Обновить вид панели по текущим часам мира.
+func _refresh_time_panel() -> void:
+	if _time_panel == null or session == null:
+		return
+	var clock: GameClock = session.clock
+	_btn_pause.set_kind("play" if clock.paused else "pause")
+	_btn_pause.tooltip_text = "Продолжить [Space]" if clock.paused else "Пауза [Space]"
+	_btn_pause.queue_redraw()
+	for step: Variant in _speed_buttons.keys():
+		var sp: float = float(step)
+		var b: Button = _speed_buttons[sp] as Button
+		if b == null:
+			continue
+		b.set_pressed_no_signal(not clock.paused and is_equal_approx(clock.speed, sp))
+
+
+func _on_time_pause() -> void:
+	if session == null:
+		return
+	session.command_toggle_pause(1)
+
+
+func _on_time_faster() -> void:
+	if session == null:
+		return
+	session.command_speed_up(1)
+
+
+func _on_time_slower() -> void:
+	if session == null:
+		return
+	session.command_speed_down(1)
+
+
+func _on_time_speed(speed: float) -> void:
+	if session == null:
+		return
+	session.command_set_speed(1, speed)
 
 
 func _sector_origin() -> Vector2:
@@ -226,9 +322,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if key.keycode == KEY_ESCAPE:
 		menu_requested.emit()
 	elif key.keycode == KEY_SPACE:
-		session.clock.toggle_pause()
+		# Пауза — через слой команд: темп общий для всех игроков.
+		session.command_toggle_pause(1)
 	elif key.keycode == KEY_EQUAL:
-		session.clock.cycle_speed()
+		session.command_speed_up(1)
+	elif key.keycode == KEY_MINUS:
+		session.command_speed_down(1)
 	elif key.keycode == KEY_TAB:
 		_cycle_sector(1)
 	elif key.keycode >= KEY_F1 and key.keycode <= KEY_F6:

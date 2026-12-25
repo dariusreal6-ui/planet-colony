@@ -12,8 +12,100 @@ static func run_all(tree_root: Window) -> bool:
 	ok = _test_factions() and ok
 	ok = _test_settings() and ok
 	ok = _test_lobby_state() and ok
+	ok = _test_shared_time() and ok
 	ok = _test_screens(tree_root) and ok
 	return ok
+
+
+# ---------------------------------------------------------------- Общий темп игры (TIME_CONTROL)
+
+static func _test_shared_time() -> bool:
+	var data: GameData = GameData.get_instance()
+	var t: MiniTest = MiniTest.new("Общий темп игры (TIME_CONTROL)")
+
+	var session: GameSession = GameSession.new(20261225, data)
+	var clock: GameClock = session.clock
+	t.check(clock == session.world.clock, "часы сессии — это часы мира (один объект)")
+
+	# Скорости как в HOI: x1 / x2 / x4 и шаг по ступеням.
+	t.equal(GameClock.SPEED_STEPS, [1.0, 2.0, 4.0], "ступени скорости: x1, x2, x4")
+	t.near(clock.effective_speed(), 1.0, 1e-6, "стартовая скорость x1")
+
+	# Пауза через команду: любой игрок (даже без юнитов) может её поставить.
+	var res: Dictionary = session.commands.execute(Command.make_time_toggle_pause(2))
+	t.check(bool(res.get("ok", false)), "TIME_CONTROL принимается от любого игрока, без юнитов")
+	t.check(clock.paused, "toggle_pause ставит паузу")
+	t.near(clock.effective_speed(), 0.0, 1e-6, "на паузе effective_speed = 0")
+	session.commands.process_queue()
+
+	# Команда от другого игрока действует на те же часы (общий темп).
+	session.commands.execute(Command.make_time_resume(3))
+	t.check(not clock.paused, "другой игрок снимает паузу — часы общие")
+
+	# Установка скорости из панели: значение притягивается к ступени.
+	session.commands.execute(Command.make_time_set_speed(1, 4.0))
+	t.near(clock.speed, 4.0, 1e-6, "set_speed x4")
+	t.check(not clock.paused, "осознанная смена скорости снимает паузу")
+	session.commands.execute(Command.make_time_set_speed(1, 3.0))
+	t.near(clock.speed, 4.0, 1e-6, "set_speed притягивает к ближайшей ступени (3 -> x4)")
+	session.commands.execute(Command.make_time_set_speed(1, 0.1))
+	t.near(clock.speed, 1.0, 1e-6, "set_speed притягивает к ближайшей ступени (0.1 -> x1)")
+
+	# Стрелки: шаг вверх/вниз по ступеням.
+	session.commands.execute(Command.make_time_speed_up(1))
+	t.near(clock.speed, 2.0, 1e-6, "стрелка «быстрее»: x1 -> x2")
+	session.commands.execute(Command.make_time_speed_up(1))
+	t.near(clock.speed, 4.0, 1e-6, "стрелка «быстрее»: x2 -> x4")
+	session.commands.execute(Command.make_time_speed_up(1))
+	t.near(clock.speed, 4.0, 1e-6, "выше x4 скорость не растёт")
+	session.commands.execute(Command.make_time_speed_down(1))
+	t.near(clock.speed, 2.0, 1e-6, "стрелка «медленнее»: x4 -> x2")
+
+	# Стрелка снимает паузу (как в HOI: шаг скорости продолжает игру).
+	clock.set_paused(true)
+	session.commands.execute(Command.make_time_speed_up(1))
+	t.check(not clock.paused, "шаг скорости снимает паузу")
+	t.near(clock.speed, 4.0, 1e-6, "после шага скорости — x4")
+
+	# Неизвестное действие — явный отказ, часы не меняются.
+	var bad: Dictionary = session.commands.execute(Command.make_time_set_speed(1, 2.0))
+	t.check(bool(bad.get("ok", false)), "корректная команда скорости принята")
+	clock.set_paused(false)
+	clock.set_speed(2.0)
+	var unknown: Command = Command.new()
+	unknown.type = Command.TIME_CONTROL
+	unknown.player = 1
+	unknown.params["action"] = "warp"
+	var bad_res: Dictionary = session.commands.execute(unknown)
+	t.check(not bool(bad_res.get("ok", true)), "неизвестное действие темпом -> отказ")
+	t.near(clock.speed, 2.0, 1e-6, "после отказа скорость не изменилась")
+
+	# Команда сериализуется (для сети/реплеев) вместе с параметрами.
+	var c: Command = Command.make_time_set_speed(2, 4.0)
+	var c2: Command = Command.from_dict(c.to_dict())
+	t.equal(c2.type, Command.TIME_CONTROL, "round-trip TIME_CONTROL: тип")
+	t.equal(c2.player, 2, "round-trip TIME_CONTROL: игрок")
+	t.equal(String(c2.params.get("action", "")), Command.TIME_SET_SPEED, "round-trip TIME_CONTROL: действие")
+	t.near(float(c2.params.get("speed", 0.0)), 4.0, 1e-6, "round-trip TIME_CONTROL: скорость")
+
+	# Скорость реально влияет на число тиков за кадр.
+	var w_a: GameSession = GameSession.new(20261225, data)
+	w_a.commands.execute(Command.make_time_set_speed(1, 1.0))
+	var ticks_x1: int = w_a.update(0.4)
+	var w_b: GameSession = GameSession.new(20261225, data)
+	w_b.commands.execute(Command.make_time_set_speed(1, 4.0))
+	var ticks_x4: int = w_b.update(0.4)
+	t.check(ticks_x4 > ticks_x1, "x4 даёт больше тиков за кадр, чем x1 (x1=%d, x4=%d)" % [ticks_x1, ticks_x4])
+
+	# Пауза останавливает тики.
+	var w_c: GameSession = GameSession.new(20261225, data)
+	w_c.commands.execute(Command.make_time_pause(1))
+	t.equal(w_c.update(0.4), 0, "на паузе тиков нет")
+
+	# Один и тот же объект часов виден из мира (симуляция читает его же).
+	t.check(w_c.world.clock.paused, "часы мира — источник истины для темпа")
+
+	return t.finish()
 
 
 # ---------------------------------------------------------------- Фракции
@@ -287,9 +379,22 @@ static func _test_screens(tree_root: Window) -> bool:
 	game_screen.menu_requested.connect(func() -> void: to_menu[0] = true)
 	game_screen._unhandled_input(_key_event(KEY_ESCAPE))
 	t.check(to_menu[0], "игра: Esc возвращает в меню")
-	# Пауза по пробелу.
+	# Пауза по пробелу: идёт через слой команд (общий темп для всех игроков),
+	# поэтому очередь надо обработать — как это делает session.update().
 	game_screen._unhandled_input(_key_event(KEY_SPACE))
-	t.check(session.clock.paused, "игра: Space ставит паузу")
+	session.commands.process_queue()
+	t.check(session.clock.paused, "игра: Space ставит паузу (через TIME_CONTROL)")
+	# Снятие паузы тем же путём.
+	game_screen._unhandled_input(_key_event(KEY_SPACE))
+	session.commands.process_queue()
+	t.check(not session.clock.paused, "игра: повторный Space снимает паузу")
+	# Стрелка скорости: [=] быстрее, [−] медленнее.
+	game_screen._unhandled_input(_key_event(KEY_EQUAL))
+	session.commands.process_queue()
+	t.near(session.clock.speed, 2.0, 1e-6, "игра: [=] ускоряет до x2")
+	game_screen._unhandled_input(_key_event(KEY_MINUS))
+	session.commands.process_queue()
+	t.near(session.clock.speed, 1.0, 1e-6, "игра: [-] замедляет обратно до x1")
 	tree_root.remove_child(game_screen)
 	game_screen.queue_free()
 

@@ -52,7 +52,9 @@ func _execute_internal(command: Command) -> Dictionary:
 	var t: String = command.type
 	# Команды, которым нужен отряд юнитов, проверяют владение. Стройка/стадия/основание
 	# колонии могут прийти без юнитов (работа — задача, работники подключаются отдельно).
-	var needs_units: bool = t != Command.BUILD and t != Command.UPGRADE_COLONY and t != Command.FOUND_COLONY
+	# Управление темпом игры (пауза/скорость) — тоже без юнитов: его может подать любой игрок.
+	var needs_units: bool = t != Command.BUILD and t != Command.UPGRADE_COLONY \
+		and t != Command.FOUND_COLONY and t != Command.TIME_CONTROL
 	if needs_units:
 		if not _owns_units(command.player, command.unit_ids):
 			return {"ok": false, "reason": "not owner"}
@@ -77,7 +79,37 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_found_colony(command)
 	if t == Command.UPGRADE_COLONY:
 		return _do_upgrade_colony(command)
+	if t == Command.TIME_CONTROL:
+		return _do_time(command)
 	return {"ok": false, "reason": "unknown command: " + t}
+
+
+# ---------------------------------------------------------------- Этап 3: общий темп игры
+
+## Пауза и скорость x1 / x2 / x4. Меняет ОБЩИЕ часы мира (world.clock), поэтому
+## команда от любого игрока действует на всех. Владелец юнитов не проверяется.
+func _do_time(command: Command) -> Dictionary:
+	var clock: GameClock = world.clock
+	if clock == null:
+		return {"ok": false, "reason": "no clock"}
+	var action: String = String(command.params.get("action", ""))
+	if action == Command.TIME_PAUSE:
+		clock.set_paused(true)
+	elif action == Command.TIME_RESUME:
+		clock.set_paused(false)
+	elif action == Command.TIME_TOGGLE_PAUSE:
+		clock.toggle_pause()
+	elif action == Command.TIME_SET_SPEED:
+		clock.set_speed(float(command.params.get("speed", 1.0)))
+		# Осознанная (кнопкой) смена скорости снимает паузу — как в HOI.
+		clock.set_paused(false)
+	elif action == Command.TIME_SPEED_UP:
+		clock.speed_up()
+	elif action == Command.TIME_SPEED_DOWN:
+		clock.speed_down()
+	else:
+		return {"ok": false, "reason": "unknown time action: " + action}
+	return {"ok": true, "reason": "", "speed": clock.speed, "paused": clock.paused}
 
 
 func _owns_units(player: int, unit_ids: Array[int]) -> bool:
