@@ -526,6 +526,9 @@ static func _flat_session() -> GameSession:
 	session.world.work_tasks.clear()
 	session.world.buildings.clear()
 	session.world.command_queue.clear()
+	session.world.explored.clear()
+	session.world.loot_cooldowns.clear()
+	session.world.alliances.clear()
 	return session
 
 

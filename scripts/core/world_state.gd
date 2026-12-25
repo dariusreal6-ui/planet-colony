@@ -46,6 +46,14 @@ var state_hashes: Dictionary = {}
 ## ГПСЧ систем: system_name -> DetRng (раздел 2.5).
 var system_rngs: Dictionary = {}
 
+## Этап 6 (глобальная карта): разведанные секторы по игроку: player_id -> {sector_id: true}.
+## Заготовка тумана войны: видно только то, что открыто игроку.
+var explored: Dictionary = {}
+## Кулдаун грабежа: colony_id -> тик, до которого грабить нельзя (включительно).
+var loot_cooldowns: Dictionary = {}
+## Союзы (заготовка): player_id -> {other_player_id: true}. В этой версии не создаются.
+var alliances: Dictionary = {}
+
 ## Игроки (id фракций): 1..N. Слоты из лобби задают порядок.
 var player_ids: Array[int] = [1]
 ## Слоты лобби: [{index, player_id, faction, nickname}] (раздел 2.10).
@@ -117,6 +125,7 @@ func create_colony(owner: int, sector_id: int, cell: Vector2i) -> Colony:
 	c.sector_id = sector_id
 	c.cell = cell
 	c.founded_tick = tick
+	c.name = "Поселение %d" % c.id
 	colonies[c.id] = c
 	var sp: Stockpile = Stockpile.new()
 	sp.id = next_stockpile_id
@@ -282,6 +291,114 @@ func is_resource_unlocked(res_id: String, data: GameData, player_id: int = 1) ->
 	if tech == "":
 		return true
 	return has_tech(tech, player_id)
+
+
+# ---------------------------------------------------------------- Этап 6: глобальная карта
+
+## Поселение в секторе (первое по id) или null.
+func colony_in_sector(sector_id: int) -> Colony:
+	var ids: Array = colonies.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var c: Colony = colonies[key]
+		if c.sector_id == sector_id:
+			return c
+	return null
+
+
+## Юниты игрока owner_id в секторе (живые защитники / атакующие).
+func units_in_sector(sector_id: int, owner_id: int = -1) -> Array[Unit]:
+	var out: Array[Unit] = []
+	var ids: Array = units.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var u: Unit = units[key]
+		if u == null or u.sector_id != sector_id:
+			continue
+		if owner_id >= 0 and u.owner != owner_id:
+			continue
+		out.append(u)
+	return out
+
+
+## Открыт ли сектор игроку (разведан). Свои секторы видны всегда.
+func is_sector_known(player_id: int, sector_id: int) -> bool:
+	var s: Sector = get_sector(sector_id)
+	if s != null and s.owner == player_id:
+		return true
+	var e: Dictionary = explored.get(player_id, {}) as Dictionary
+	return bool(e.get(sector_id, false))
+
+
+func mark_explored(player_id: int, sector_id: int) -> void:
+	if not explored.has(player_id):
+		explored[player_id] = {}
+	(explored[player_id] as Dictionary)[sector_id] = true
+
+
+## Активен ли кулдаун грабежа у поселения на текущем тике.
+func loot_blocked(colony_id: int) -> bool:
+	return tick < int(loot_cooldowns.get(colony_id, -1))
+
+
+func set_loot_cooldown(colony_id: int, until_tick: int) -> void:
+	loot_cooldowns[colony_id] = until_tick
+
+
+## Расстояние в переходах по графу соседей между сектором и ближайшим поселением игрока.
+## -1 — недостижимо.
+func settlement_distance(player_id: int, sector_id: int) -> int:
+	var starts: Array[int] = []
+	var ids: Array = colonies.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var c: Colony = colonies[key]
+		if c.owner == player_id:
+			starts.append(c.sector_id)
+	if starts.is_empty():
+		return -1
+	if starts.has(sector_id):
+		return 0
+	var dist: Dictionary = {}
+	var queue: Array[int] = []
+	for s0: int in starts:
+		dist[s0] = 0
+		queue.append(s0)
+	var head: int = 0
+	while head < queue.size():
+		var cur: int = queue[head]
+		head += 1
+		var sector: Sector = get_sector(cur)
+		if sector == null:
+			continue
+		for nb: int in sector.neighbors:
+			if dist.has(nb):
+				continue
+			dist[nb] = int(dist[cur]) + 1
+			if nb == sector_id:
+				return int(dist[nb])
+			queue.append(nb)
+	return -1
+
+
+## Можно ли основать поселение в секторе: "" — можно, иначе причина.
+## cost и sector_min_distance — из colony.json -> found (вспомогательное, применяется в команде).
+func found_failure(player_id: int, sector_id: int, cost: Dictionary, sector_min_distance: int) -> String:
+	var s: Sector = get_sector(sector_id)
+	if s == null:
+		return "no sector"
+	if colony_in_sector(sector_id) != null:
+		return "sector_occupied"
+	if s.owner != 0:
+		return "sector_owned"
+	var hops: int = settlement_distance(player_id, sector_id)
+	if hops < 0 or hops < sector_min_distance:
+		return "too_close"
+	if not player_can_pay(player_id, cost):
+		return "not enough resources"
+	if s.passable_count() <= 0:
+		return "no passable cell"
+	return ""
 
 
 # ---------------------------------------------------------------- Спавн и удаление юнитов
@@ -465,7 +582,7 @@ func state_hash() -> int:
 		var sectors: Array[Sector] = planet.sectors.duplicate()
 		sectors.sort_custom(func(a: Sector, b: Sector) -> bool: return a.id < b.id)
 		for s: Sector in sectors:
-			lines.append("sector %d biome=%s threat=%.4f" % [s.id, s.biome, s.threat])
+			lines.append("sector %d biome=%s threat=%.4f owner=%d" % [s.id, s.biome, s.threat, s.owner])
 			for c: SectorCell in s.cells:
 				if c.resource == "" and c.dropped_items.is_empty():
 					continue
@@ -481,6 +598,11 @@ func state_hash() -> int:
 		var t: WorkTask = world_task(key)
 		if t != null:
 			lines.append("task %d %s %d %.4f/%.4f" % [t.id, t.kind, t.colony_id, t.work_done, t.work_required])
+	# Этап 6: разведка и кулдауны грабежа — состояние симуляции (команды EXPLORE/LOOT_SETTLEMENT).
+	for key: Variant in explored.keys():
+		lines.append("explored %d %s" % [int(key), canonical(explored[key])])
+	for key: Variant in loot_cooldowns.keys():
+		lines.append("loot_cd %d %d" % [int(key), int(loot_cooldowns[key])])
 	lines.append("next_ids=%d,%d,%d,%d,%d,%d,%d" % [next_unit_id, next_colony_id, next_task_id, next_building_id, next_stockpile_id, command_queue.count, next_command_seq])
 	var pids: Array[int] = player_ids.duplicate()
 	pids.sort()

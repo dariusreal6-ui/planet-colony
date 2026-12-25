@@ -59,7 +59,7 @@ static func spawn_starting_settlements(world: WorldState, data: GameData) -> voi
 		return
 	var start: Dictionary = data.start_cfg()
 	var stock: Dictionary = start.get("stock", {}) as Dictionary
-	var colonists_count: int = int(start.get("colonists", 2))
+	var colonists_count: int = int(start.get("colonists", 3))
 	var colony_cell: Vector2i = _find_colony_cell(cap_sector, world.planet.capital_cell)
 	if colony_cell.x < 0:
 		return
@@ -72,6 +72,8 @@ static func spawn_starting_settlements(world: WorldState, data: GameData) -> voi
 		for key: Variant in stock.keys():
 			colony.add_stock(String(key), float(stock[key]))
 		colony.population = 1
+		# Этап 6: сектор стартового поселения принадлежит его владельцу (граница фракции на карте).
+		cap_sector.owner = pid
 		_spawn_colonists(world, colony, cap_sector, colonists_count, first)
 		first = false
 

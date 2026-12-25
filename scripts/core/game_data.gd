@@ -20,6 +20,10 @@ var needs: Dictionary = {}
 var recipes: Dictionary = {}
 var items: Dictionary = {}
 var combat: Dictionary = {}
+## Этап 6: правила действий поселений на глобальной карте (грабёж, кулдаун, союз).
+var settlement_actions: Dictionary = {}
+## Этап 6: визуальный слой (палитра, размеры) — в симуляции не участвует.
+var visual: Dictionary = {}
 
 static var _instance: GameData = null
 
@@ -46,6 +50,8 @@ func load_all(dir: String = DATA_DIR) -> void:
 	recipes = _read_json(dir + "/recipes.json")
 	items = _read_json(dir + "/items.json")
 	combat = _read_json(dir + "/combat.json")
+	settlement_actions = _read_json(dir + "/settlement_actions.json")
+	visual = _read_json(dir + "/visual.json")
 
 
 func _read_json(path: String) -> Dictionary:
@@ -274,6 +280,25 @@ func item_ids() -> Array[String]:
 		out.append(String(key))
 	out.sort()
 	return out
+
+
+## Правила действий на глобальной карте (data/settlement_actions.json).
+func settlement_actions_cfg() -> Dictionary:
+	return settlement_actions
+
+
+func settlement_cfg(key: String) -> Dictionary:
+	var v: Variant = settlement_actions.get(key, {})
+	if v is Dictionary:
+		return v as Dictionary
+	return {}
+
+
+## Визуальные константы (data/visual.json) — только для отрисовки.
+func visual_cfg(key: String, default_value: Variant = null) -> Variant:
+	if visual.has(key):
+		return visual[key]
+	return default_value
 
 
 func combat_cfg() -> Dictionary:

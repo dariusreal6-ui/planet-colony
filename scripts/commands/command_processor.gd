@@ -126,7 +126,11 @@ func _execute_internal(command: Command) -> Dictionary:
 	# колонии, темп игры, исследование и рецепт могут прийти без юнитов.
 	var needs_units: bool = t != Command.BUILD and t != Command.UPGRADE_COLONY \
 		and t != Command.FOUND_COLONY and t != Command.TIME_CONTROL \
-		and t != Command.START_RESEARCH and t != Command.SET_RECIPE
+		and t != Command.START_RESEARCH and t != Command.SET_RECIPE \
+		and t != Command.FOUND_SETTLEMENT and t != Command.DESTROY_SETTLEMENT \
+		and t != Command.RENAME_SETTLEMENT and t != Command.LOOT_SETTLEMENT \
+		and t != Command.SEND_RESOURCES and t != Command.SET_ALLIANCE \
+		and t != Command.EXPLORE
 	if needs_units:
 		if not _owns_units(command.player, command.unit_ids):
 			return {"ok": false, "reason": "not_owner"}
@@ -168,6 +172,23 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_upgrade_colony(command)
 	if t == Command.TIME_CONTROL:
 		return _do_time(command)
+	# Этап 6: команды глобальной карты (поселения, разведка, грабёж, вторжение).
+	if t == Command.FOUND_SETTLEMENT:
+		return _do_found_settlement(command)
+	if t == Command.DESTROY_SETTLEMENT:
+		return _do_destroy_settlement(command)
+	if t == Command.RENAME_SETTLEMENT:
+		return _do_rename_settlement(command)
+	if t == Command.LOOT_SETTLEMENT:
+		return _do_loot_settlement(command)
+	if t == Command.INVADE_SETTLEMENT:
+		return _do_invade_settlement(command)
+	if t == Command.SEND_RESOURCES:
+		return {"ok": false, "reason": "not_implemented"}
+	if t == Command.SET_ALLIANCE:
+		return {"ok": false, "reason": "not_implemented"}
+	if t == Command.EXPLORE:
+		return _do_explore(command)
 	return {"ok": false, "reason": "unknown command: " + t}
 
 
@@ -774,6 +795,251 @@ func _do_start_research(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "not enough resources"}
 	world.start_research(command.player, tech_id)
 	return {"ok": true, "reason": "", "tech_id": tech_id, "cost": cost.duplicate(true)}
+
+
+# ---------------------------------------------------------------- Этап 6: глобальная карта
+
+## Основать поселение в пустом секторе: стоимость и дистанция из colony.json -> found,
+## min_distance здесь — расстояние в переходах по графу соседей (sector_min_distance).
+func _do_found_settlement(command: Command) -> Dictionary:
+	var sector_id: int = int(command.params.get("sector_id", -1))
+	var found_cfg: Dictionary = data.colony_cfg("found", {}) as Dictionary
+	var cost: Dictionary = found_cfg.get("cost", {}) as Dictionary
+	var min_hops: int = int(found_cfg.get("sector_min_distance", 2))
+	var fail: String = world.found_failure(command.player, sector_id, cost, min_hops)
+	if fail != "":
+		return {"ok": false, "reason": fail}
+	var sector: Sector = world.get_sector(sector_id)
+	var cell: Vector2i = _settlement_cell(sector)
+	if cell.x < 0:
+		return {"ok": false, "reason": "no passable cell"}
+	if not world.player_pay(command.player, cost):
+		return {"ok": false, "reason": "not enough resources"}
+	var colony: Colony = world.create_colony(command.player, sector_id, cell)
+	var fert_cfg: Dictionary = data.colony_cfg("fertility", {}) as Dictionary
+	colony.fertility = float(fert_cfg.get("f_start", 0.5))
+	colony.population = int(found_cfg.get("population", 1))
+	sector.owner = command.player
+	# Поселенец-основатель, если отряд передан (unit_ids может быть пустым).
+	for uid: int in command.unit_ids:
+		var u: Unit = world.units.get(uid, null) as Unit
+		if u != null and u.is_colonist():
+			u.colony_id = colony.id
+			u.sector_id = sector_id
+			u.cell = cell
+			u.render_pos = Vector2(cell.x, cell.y)
+			break
+	return {"ok": true, "reason": "", "colony_id": colony.id, "sector_id": sector_id}
+
+
+## Детерминированная клетка поселения в секторе: первая свободная проходимая вокруг центра.
+func _settlement_cell(sector: Sector) -> Vector2i:
+	var center: Vector2i = Vector2i(sector.width / 2, sector.height / 2)
+	for r: int in range(0, maxi(sector.width, sector.height)):
+		for dy: int in range(-r, r + 1):
+			for dx: int in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var c: SectorCell = sector.cell_at(center.x + dx, center.y + dy)
+				if c != null and c.passable and c.is_free():
+					return Vector2i(c.x, c.y)
+	return Vector2i(-1, -1)
+
+
+## Уничтожить своё поселение: колонисты становятся бездомными (colony_id = 0),
+## постройки и задачи снимаются, предметы на клетках остаются, сектор свободен.
+func _do_destroy_settlement(command: Command) -> Dictionary:
+	var colony: Colony = world.get_colony(command.target_id)
+	if colony == null:
+		return {"ok": false, "reason": "no colony"}
+	if colony.owner != command.player:
+		return {"ok": false, "reason": "not_owner"}
+	var colony_id: int = colony.id
+	# Колонисты колонии — бездомные.
+	var uids: Array = world.units.keys()
+	uids.sort()
+	for key: Variant in uids:
+		var u: Unit = world.units[key] as Unit
+		if u == null or u.colony_id != colony_id:
+			continue
+		u.colony_id = 0
+		u.clear_orders()
+	# Задачи колонии снимаются.
+	var tids: Array = world.work_tasks.keys()
+	tids.sort()
+	for key: Variant in tids:
+		var task: WorkTask = world.work_tasks[key] as WorkTask
+		if task != null and task.colony_id == colony_id:
+			world.remove_task(task.id)
+	# Постройки освобождают клетки.
+	for b: Building in colony.buildings:
+		var bs: Sector = world.get_sector(b.sector_id)
+		if bs != null:
+			var bc: SectorCell = bs.cell_at_vec(b.cell)
+			if bc != null and bc.occupant_id == b.id:
+				bc.occupant_id = 0
+				bc.occupant_kind = ""
+		world.buildings.erase(b.id)
+	colony.buildings.clear()
+	world.stockpiles.erase(colony.stockpile_id)
+	world.colonies.erase(colony_id)
+	var sector: Sector = world.get_sector(colony.sector_id)
+	if sector != null:
+		sector.owner = 0
+	return {"ok": true, "reason": "", "colony_id": colony_id}
+
+
+## Переименовать поселение (только отображаемое имя; в state_hash не входит).
+func _do_rename_settlement(command: Command) -> Dictionary:
+	var colony: Colony = world.get_colony(command.target_id)
+	if colony == null:
+		return {"ok": false, "reason": "no colony"}
+	if colony.owner != command.player:
+		return {"ok": false, "reason": "not_owner"}
+	var raw: String = String(command.params.get("name", "")).strip_edges()
+	var max_len: int = int(data.settlement_cfg("rename").get("max_length", 28))
+	if raw == "":
+		return {"ok": false, "reason": "empty name"}
+	colony.name = raw.substr(0, max_len)
+	return {"ok": true, "reason": "", "name": colony.name}
+
+
+## Разграбить чужое поселение: отказ при живых защитниках и в кулдауне;
+## иначе доля loot_share (settlement_actions.json) ресурсов уходит игроку, кулдаун в днях.
+func _do_loot_settlement(command: Command) -> Dictionary:
+	var target: Colony = world.get_colony(command.target_id)
+	if target == null:
+		return {"ok": false, "reason": "no colony"}
+	if target.owner == command.player:
+		return {"ok": false, "reason": "own settlement"}
+	var loot: Dictionary = data.settlement_cfg("loot")
+	var share: float = clampf(float(loot.get("share", 0.2)), 0.0, 1.0)
+	var defenders: Array[Unit] = world.units_in_sector(target.sector_id, target.owner)
+	if bool(loot.get("requires_unprotected", true)) and not defenders.is_empty():
+		return {"ok": false, "reason": "defenders_alive"}
+	if world.loot_blocked(target.id):
+		return {"ok": false, "reason": "loot_cooldown"}
+	var piles: Array[Stockpile] = world.stockpiles_of(command.player)
+	if piles.is_empty():
+		return {"ok": false, "reason": "no stockpile"}
+	var looted: Dictionary = {}
+	var res_ids: Array = target.stock.keys()
+	res_ids.sort()
+	for key: Variant in res_ids:
+		var res_id: String = String(key)
+		var amount: float = float(target.stock[key]) * share
+		if amount <= 0.0:
+			continue
+		target.stock[res_id] = maxf(float(target.stock[key]) - amount, 0.0)
+		piles[0].add_stock(res_id, amount)
+		looted[res_id] = amount
+	var days: float = float(loot.get("cooldown_days", 0.0))
+	world.set_loot_cooldown(target.id, world.tick + int(round(days * float(data.ticks_per_day()))))
+	return {"ok": true, "reason": "", "colony_id": target.id, "looted": looted}
+
+
+## Вторжение: отряд игрока в секторе чужого поселения получает приказ атаковать защитников.
+## Использует существующий путь ORDER_ATTACK -> CombatSystem. Готовность боя — settlement_actions.json.
+func _do_invade_settlement(command: Command) -> Dictionary:
+	var target: Colony = world.get_colony(command.target_id)
+	if target == null:
+		return {"ok": false, "reason": "no colony"}
+	if target.owner == command.player:
+		return {"ok": false, "reason": "own settlement"}
+	if not bool(data.settlement_cfg("attack").get("ready", true)):
+		return {"ok": false, "reason": "combat_not_ready"}
+	var defenders: Array[Unit] = world.units_in_sector(target.sector_id, target.owner)
+	if defenders.is_empty():
+		return {"ok": false, "reason": "no defenders"}
+	var attackers: int = 0
+	for uid: int in command.unit_ids:
+		var u: Unit = world.units.get(uid, null) as Unit
+		if u == null or u.sector_id != target.sector_id:
+			continue
+		var nearest: Unit = _nearest_unit(u, defenders)
+		if nearest == null:
+			continue
+		u.clear_work_order()
+		u.order_kind = Unit.ORDER_ATTACK
+		u.order_task_id = nearest.id
+		u.order_cell = nearest.cell
+		if _chebyshev(u.cell, nearest.cell) > 1:
+			sim.movement.issue_move(world, u, nearest.cell)
+		attackers += 1
+	if attackers == 0:
+		return {"ok": false, "reason": "no attacker in sector"}
+	return {"ok": true, "reason": "", "attackers": attackers}
+
+
+func _nearest_unit(from: Unit, others: Array[Unit]) -> Unit:
+	var best: Unit = null
+	var best_d: int = 1 << 30
+	for o: Unit in others:
+		if o == null or o.id == from.id:
+			continue
+		var d: int = _chebyshev(from.cell, o.cell) * 16 + absi(from.cell.x - o.cell.x)
+		if d < best_d:
+			best_d = d
+			best = o
+	return best
+
+
+## Разведать сектор (заготовка тумана войны): открывает сектор игроку.
+func _do_explore(command: Command) -> Dictionary:
+	var sector_id: int = int(command.params.get("sector_id", -1))
+	if world.get_sector(sector_id) == null:
+		return {"ok": false, "reason": "no sector"}
+	world.mark_explored(command.player, sector_id)
+	return {"ok": true, "reason": "", "sector_id": sector_id}
+
+
+# ---------------------------------------------------------------- Этап 6: query_actions (меню ПКМ)
+
+## Список действий для сектора: [{action, enabled, reason, cost?}].
+## UI только показывает этот список и отправляет выбранное действие командой.
+## Вид, камера и выделение сюда не входят; меню мир не меняет.
+func query_actions(player_id: int, sector_id: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var sector: Sector = world.get_sector(sector_id)
+	if sector == null:
+		return out
+	var colony: Colony = world.colony_in_sector(sector_id)
+	var known: bool = world.is_sector_known(player_id, sector_id)
+	if colony == null:
+		var found_cfg: Dictionary = data.colony_cfg("found", {}) as Dictionary
+		var fail: String = world.found_failure(player_id, sector_id,
+			found_cfg.get("cost", {}) as Dictionary, int(found_cfg.get("sector_min_distance", 2)))
+		out.append({"action": Command.FOUND_SETTLEMENT, "enabled": fail == "", "reason": fail,
+			"cost": found_cfg.get("cost", {})})
+		out.append({"action": Command.EXPLORE, "enabled": not known, "reason": "" if not known else "explored"})
+		return out
+	if colony.owner == player_id:
+		out.append({"action": "enter_colony", "enabled": true, "reason": "", "colony_id": colony.id})
+		out.append({"action": Command.RENAME_SETTLEMENT, "enabled": true, "reason": "", "colony_id": colony.id})
+		var logistics: Dictionary = data.settlement_cfg("logistics")
+		out.append({"action": Command.SEND_RESOURCES, "enabled": bool(logistics.get("implemented", false)),
+			"reason": "" if bool(logistics.get("implemented", false)) else String(logistics.get("reason", "logistics_not_implemented"))})
+		out.append({"action": Command.DESTROY_SETTLEMENT, "enabled": true, "reason": "", "colony_id": colony.id,
+			"needs_confirm": bool(data.settlement_cfg("destroy").get("needs_confirm", true))})
+		return out
+	# Чужое поселение.
+	out.append({"action": Command.EXPLORE, "enabled": not known, "reason": "" if not known else "explored"})
+	var ready: bool = bool(data.settlement_cfg("attack").get("ready", true))
+	out.append({"action": Command.INVADE_SETTLEMENT, "enabled": ready, "reason": "" if ready else "combat_not_ready",
+		"colony_id": colony.id})
+	var loot: Dictionary = data.settlement_cfg("loot")
+	var defenders: Array[Unit] = world.units_in_sector(colony.sector_id, colony.owner)
+	var loot_reason: String = ""
+	if bool(loot.get("requires_unprotected", true)) and not defenders.is_empty():
+		loot_reason = "defenders_alive"
+	elif world.loot_blocked(colony.id):
+		loot_reason = "loot_cooldown"
+	out.append({"action": Command.LOOT_SETTLEMENT, "enabled": loot_reason == "", "reason": loot_reason,
+		"colony_id": colony.id})
+	var alliance: Dictionary = data.settlement_cfg("alliance")
+	out.append({"action": Command.SET_ALLIANCE, "enabled": bool(alliance.get("implemented", false)),
+		"reason": "" if bool(alliance.get("implemented", false)) else String(alliance.get("reason", "alliances_not_implemented"))})
+	return out
 
 
 # ---------------------------------------------------------------- Вспомогательное

@@ -28,6 +28,22 @@ const UNEQUIP_ITEM: String = "unequip_item"
 const START_RESEARCH: String = "start_research"
 const SET_RECIPE: String = "set_recipe"
 const ODD_JOB: String = "odd_job"
+## Этап 6 (глобальная карта): команды поселений и разведки.
+## FOUND_SETTLEMENT — основать поселение в пустом секторе (colony.json -> found);
+## DESTROY_SETTLEMENT — уничтожить своё поселение; RENAME_SETTLEMENT — переименовать (не в state_hash);
+## LOOT_SETTLEMENT — разграбить чужое поселение (loot_share/кулдаун из settlement_actions.json);
+## INVADE_SETTLEMENT — вторжение в чужое поселение (через существующий CombatSystem);
+## SEND_RESOURCES и SET_ALLIANCE — явные отказы "not_implemented" в этой версии;
+## EXPLORE — разведать сектор (заготовка тумана войны).
+const FOUND_SETTLEMENT: String = "found_settlement"
+const DESTROY_SETTLEMENT: String = "destroy_settlement"
+const RENAME_SETTLEMENT: String = "rename_settlement"
+const LOOT_SETTLEMENT: String = "loot_settlement"
+const INVADE_SETTLEMENT: String = "invade_settlement"
+const SEND_RESOURCES: String = "send_resources"
+const SET_ALLIANCE: String = "set_alliance"
+const EXPLORE: String = "explore"
+
 ## Типы целей команды (target_type) для проверки авторитета (раздел 2.3).
 const TARGET_UNIT: String = "unit"
 const TARGET_BUILDING: String = "building"
@@ -291,6 +307,88 @@ static func make_odd_job(player_id: int, units: Array, job_id: String) -> Comman
 	c.unit_ids = _to_ids(units)
 	c.params["job_id"] = job_id
 	c.target_type = TARGET_JOB
+	return c
+
+
+## Этап 6: основать поселение в секторе (игрок — владелец).
+static func make_found_settlement(player_id: int, sector_id: int, unit_ids_in: Array = []) -> Command:
+	var c: Command = Command.new()
+	c.type = FOUND_SETTLEMENT
+	c.player = player_id
+	c.unit_ids = _to_ids(unit_ids_in)
+	c.params["sector_id"] = sector_id
+	return c
+
+
+## Этап 6: уничтожить своё поселение (target_id = colony_id, target_type = colony -> not_owner для чужого).
+static func make_destroy_settlement(player_id: int, colony_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = DESTROY_SETTLEMENT
+	c.player = player_id
+	c.target_id = colony_id
+	c.target_type = TARGET_COLONY
+	return c
+
+
+## Этап 6: переименовать своё поселение (отображаемое имя, в state_hash не входит).
+static func make_rename_settlement(player_id: int, colony_id: int, new_name: String) -> Command:
+	var c: Command = Command.new()
+	c.type = RENAME_SETTLEMENT
+	c.player = player_id
+	c.target_id = colony_id
+	c.target_type = TARGET_COLONY
+	c.params["name"] = new_name
+	return c
+
+
+## Этап 6: разграбить чужое поселение (target_id = colony_id чужого игрока).
+static func make_loot_settlement(player_id: int, colony_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = LOOT_SETTLEMENT
+	c.player = player_id
+	c.target_id = colony_id
+	c.params["colony_id"] = colony_id
+	return c
+
+
+## Этап 6: вторжение в чужое поселение отрядом unit_ids (target_id = colony_id чужого игрока).
+static func make_invade_settlement(player_id: int, colony_id: int, units: Array = []) -> Command:
+	var c: Command = Command.new()
+	c.type = INVADE_SETTLEMENT
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_id = colony_id
+	c.params["colony_id"] = colony_id
+	return c
+
+
+## Этап 6: отправить ресурсы (в этой версии — явный отказ "not_implemented").
+static func make_send_resources(player_id: int, colony_id: int, target_colony_id: int, resources: Dictionary = {}) -> Command:
+	var c: Command = Command.new()
+	c.type = SEND_RESOURCES
+	c.player = player_id
+	c.target_id = colony_id
+	c.target_type = TARGET_COLONY
+	c.params["target_colony_id"] = target_colony_id
+	c.params["resources"] = resources.duplicate(true)
+	return c
+
+
+## Этап 6: предложить союз (в этой версии — явный отказ "not_implemented").
+static func make_set_alliance(player_id: int, other_player_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = SET_ALLIANCE
+	c.player = player_id
+	c.params["other_player_id"] = other_player_id
+	return c
+
+
+## Этап 6: разведать сектор (заготовка тумана войны).
+static func make_explore(player_id: int, sector_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = EXPLORE
+	c.player = player_id
+	c.params["sector_id"] = sector_id
 	return c
 
 

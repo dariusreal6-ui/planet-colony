@@ -20,6 +20,9 @@ var buildings: Array[Building] = []
 var founded_tick: int = 0
 ## Этап 5: id склада колонии (Stockpile в WorldState.stockpiles; stock — тот же Dictionary).
 var stockpile_id: int = 0
+## Этап 6 (глобальная карта): отображаемое имя поселения. В state_hash НЕ входит:
+## переименование — визуальное действие (раздел «Вид, камера, ... не входят в state_hash»).
+var name: String = ""
 
 
 func stock_of(res_id: String) -> float:

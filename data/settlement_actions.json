@@ -1,0 +1,24 @@
+{
+  "loot": {
+    "share": 0.2,
+    "cooldown_days": 1.0,
+    "requires_unprotected": true
+  },
+  "attack": {
+    "ready": true
+  },
+  "alliance": {
+    "implemented": false,
+    "reason": "alliances_not_implemented"
+  },
+  "logistics": {
+    "implemented": false,
+    "reason": "logistics_not_implemented"
+  },
+  "rename": {
+    "max_length": 28
+  },
+  "destroy": {
+    "needs_confirm": true
+  }
+}
