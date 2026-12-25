@@ -1,47 +1,195 @@
 extends Node
-## Корневая сцена этапа 1. Графики нет: узел создаёт сессию, тикает её и печатает отчёт.
-## Запуск headless: godot --headless --path . --quit-after 30
+## Корневой скрипт игры: переключает экраны (главное меню -> настройки / кооператив ->
+## лобби -> игра) и держит общие объекты (GameData, GameSettings, LobbyState, GameSession).
+## Логика мира живёт в scripts/core и scripts/systems; экраны только читают состояние
+## и присылают сигналы. UI отправляет команды через CommandProcessor.enqueue().
 
+const SCREEN_MAIN_MENU: String = "main_menu"
+const SCREEN_SETTINGS: String = "settings"
+const SCREEN_COOP: String = "coop"
+const SCREEN_LOBBY: String = "lobby"
+const SCREEN_GAME: String = "game"
+
+var data: GameData = null
+var settings: GameSettings = null
+var lobby: LobbyState = null
 var session: GameSession = null
-var _elapsed: float = 0.0
+
+var _screen_root: Control = null
+var _background: Control = null
+var _current_screen: String = ""
+var _local_player_id: int = 0
+var _seed_arg: int = -1
 
 
 func _ready() -> void:
-	var seed_arg: int = _read_seed_arg()
-	session = GameSession.new(seed_arg)
-	print(session.world.describe_planet())
-	print("Столица: сектор %d, клетка %s" % [session.world.planet.capital_sector_id, str(session.world.planet.capital_cell)])
-	print("Тиков в секунду: %d" % session.data.tick_rate())
+	data = GameData.get_instance()
+	settings = GameSettings.new()
+	settings.load_from()
+	settings.apply()
+	_seed_arg = _read_seed_arg()
+
+	var layer: CanvasLayer = CanvasLayer.new()
+	add_child(layer)
+
+	_background = MenuBackground.new()
+	layer.add_child(_background)
+
+	_screen_root = Control.new()
+	_screen_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_screen_root.theme = UiTheme.build()
+	layer.add_child(_screen_root)
+
+	go_to(SCREEN_MAIN_MENU)
 
 
-func _process(delta: float) -> void:
-	if session == null:
+## Показать экран по имени. Предыдущий экран освобождается.
+func go_to(screen_name: String) -> void:
+	if _screen_root == null:
 		return
-	session.update(delta)
-	_elapsed += delta
-	if _elapsed >= 5.0:
-		_elapsed = 0.0
-		_print_status()
+	for child: Node in _screen_root.get_children():
+		_screen_root.remove_child(child)
+		child.queue_free()
+	_current_screen = screen_name
+
+	if screen_name == SCREEN_MAIN_MENU:
+		_show_main_menu()
+	elif screen_name == SCREEN_SETTINGS:
+		_show_settings()
+	elif screen_name == SCREEN_COOP:
+		_show_coop()
+	elif screen_name == SCREEN_LOBBY:
+		_show_lobby()
+	elif screen_name == SCREEN_GAME:
+		_show_game()
 
 
-func _print_status() -> void:
-	var w: WorldState = session.world
-	var wood: float = w.planet.total_resource("wood")
-	var iron: float = w.planet.total_resource("iron")
-	var metal: float = w.planet.total_resource("metal")
-	print("tick=%d скорость=%.1f дерево=%.1f железо=%.1f металлы=%.1f" % [
-		w.tick, session.clock.effective_speed(), wood, iron, metal])
+# ---------------------------------------------------------------- Экраны
+
+func _show_main_menu() -> void:
+	_show_background(true)
+	var screen: MainMenuScreen = MainMenuScreen.new()
+	screen.single_player_pressed.connect(_on_single_player)
+	screen.coop_pressed.connect(func() -> void: go_to(SCREEN_COOP))
+	screen.settings_pressed.connect(func() -> void: go_to(SCREEN_SETTINGS))
+	screen.quit_pressed.connect(_on_quit)
+	_screen_root.add_child(screen)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
-		var key: InputEventKey = event as InputEventKey
-		if key.keycode == KEY_SPACE:
-			session.clock.toggle_pause()
-		elif key.keycode == KEY_EQUAL:
-			session.clock.cycle_speed()
-		elif key.keycode == KEY_ESCAPE:
-			get_tree().quit()
+func _show_settings() -> void:
+	_show_background(true)
+	var screen: SettingsScreen = SettingsScreen.new()
+	screen.setup(settings, data)
+	screen.back_pressed.connect(func() -> void: go_to(SCREEN_MAIN_MENU))
+	_screen_root.add_child(screen)
+
+
+func _show_coop() -> void:
+	_show_background(true)
+	var screen: CoopScreen = CoopScreen.new()
+	screen.setup(settings)
+	screen.back_pressed.connect(func() -> void: go_to(SCREEN_MAIN_MENU))
+	screen.host_requested.connect(_on_coop_host)
+	screen.join_requested.connect(_on_coop_join)
+	_screen_root.add_child(screen)
+
+
+func _show_lobby() -> void:
+	_show_background(true)
+	var screen: LobbyScreen = LobbyScreen.new()
+	screen.setup(lobby, data, _local_player_id)
+	screen.back_pressed.connect(func() -> void: go_to(SCREEN_COOP))
+	screen.add_bot_requested.connect(_on_lobby_add_bot)
+	screen.start_requested.connect(_on_lobby_start)
+	_screen_root.add_child(screen)
+
+
+func _show_game() -> void:
+	_show_background(false)
+	var screen: GameScreen = GameScreen.new()
+	screen.setup(session)
+	screen.menu_requested.connect(_on_game_to_menu)
+	_screen_root.add_child(screen)
+
+
+func _show_background(visible_now: bool) -> void:
+	if _background != null:
+		_background.visible = visible_now
+
+
+# ---------------------------------------------------------------- Обработчики
+
+func _on_single_player() -> void:
+	lobby = LobbyState.new()
+	var p: LobbyPlayer = lobby.add_player(settings.nickname, settings.faction, true, true)
+	_local_player_id = p.id if p != null else 0
+	_start_session()
+
+
+func _on_coop_host(nickname: String) -> void:
+	lobby = LobbyState.new()
+	var p: LobbyPlayer = lobby.add_player(nickname, settings.faction, true, true)
+	_local_player_id = p.id if p != null else 0
+	settings.nickname = nickname
+	go_to(SCREEN_LOBBY)
+
+
+## Заглушка подключения: сети пока нет (этап 7), поэтому создаём локального игрока
+## в том же лобби. Когда появится ENet, здесь будет запрос к хосту по адресу.
+func _on_coop_join(nickname: String, address: String) -> void:
+	lobby = LobbyState.new()
+	var host: LobbyPlayer = lobby.add_player("Хост", settings.faction, true, false)
+	if host != null:
+		host.ready = true
+	var me: LobbyPlayer = lobby.add_player(nickname, settings.faction, false, true)
+	_local_player_id = me.id if me != null else 0
+	settings.nickname = nickname
+	print("Кооператив: подключение-заглушка к %s (сеть будет на этапе 7)" % address)
+	go_to(SCREEN_LOBBY)
+
+
+func _on_lobby_add_bot() -> void:
+	if lobby == null:
+		return
+	var used: Array[String] = lobby.factions_used()
+	var faction_ids: Array[String] = data.faction_ids()
+	var pick: String = faction_ids[0] if not faction_ids.is_empty() else "human"
+	for fid: String in faction_ids:
+		if not used.has(fid):
+			pick = fid
+			break
+	var idx: int = lobby.count() + 1
+	var bot: LobbyPlayer = lobby.add_player("Игрок %d" % idx, pick, false, false)
+	if bot != null:
+		bot.ready = true
+	_refresh_lobby_screen()
+
+
+func _on_lobby_start() -> void:
+	if lobby == null or not lobby.can_start():
+		return
+	_refresh_lobby_screen()
+	_start_session()
+
+
+func _on_game_to_menu() -> void:
+	session = null
+	go_to(SCREEN_MAIN_MENU)
+
+
+func _on_quit() -> void:
+	get_tree().quit()
+
+
+func _start_session() -> void:
+	session = GameSession.new(_seed_arg)
+	go_to(SCREEN_GAME)
+
+
+func _refresh_lobby_screen() -> void:
+	for child: Node in _screen_root.get_children():
+		if child is LobbyScreen:
+			(child as LobbyScreen).refresh()
 
 
 ## Поддержка аргумента вида `-- --seed=12345`.

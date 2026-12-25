@@ -1,15 +1,15 @@
 ; Engine configuration file.
-; Кооперативная RTS «Planet Colony» — этап 2: колонисты, колонии, стадии (без графики и сети).
+; Кооперативная RTS «Planet Colony» — этап 3: меню, настройки, лобби кооператива, фракции, минимальный визуал.
 
 config_version=5
 
 [application]
 
 config/name="Planet Colony"
-config/version="0.2.0"
+config/version="0.3.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3")
-config/description="Кооперативная RTS с колониями на одной планете. Этап 2: колонисты, колонии, стадии."
+config/description="Кооперативная RTS с колониями на одной планете. Этап 3: меню, настройки, лобби, фракции."
 
 [display]
 

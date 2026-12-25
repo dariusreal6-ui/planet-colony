@@ -1,0 +1,38 @@
+{
+  "bonuses_active": false,
+  "factions": {
+    "human": {
+      "title": "Люди",
+      "color": "#4a9be8",
+      "description": "Универсальная фракция: ровная экономика и быстрый рост колоний.",
+      "bonus": {
+        "id": "adaptability",
+        "title": "Приспособляемость",
+        "text": "+10% к скорости восстановления ресурсов",
+        "modifiers": {"resource_regen": 1.1}
+      }
+    },
+    "dwarf": {
+      "title": "Дворфы",
+      "color": "#c9a227",
+      "description": "Крепкие мастера недр: надёжные постройки и богатая добыча железа.",
+      "bonus": {
+        "id": "craftsmanship",
+        "title": "Мастеровые",
+        "text": "+15% к скорости строительства",
+        "modifiers": {"build_speed": 1.15}
+      }
+    },
+    "orc": {
+      "title": "Орки",
+      "color": "#7fbf4a",
+      "description": "Суровые и многочисленные: быстрее собирают добычу и давят числом.",
+      "bonus": {
+        "id": "onslaught",
+        "title": "Натиск",
+        "text": "+15% к скорости добычи",
+        "modifiers": {"gather_speed": 1.15}
+      }
+    }
+  }
+}

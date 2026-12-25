@@ -14,6 +14,7 @@ var colony: Dictionary = {}
 var colonists: Dictionary = {}
 var skills: Dictionary = {}
 var buildings: Dictionary = {}
+var factions: Dictionary = {}
 
 static var _instance: GameData = null
 
@@ -35,6 +36,7 @@ func load_all(dir: String = DATA_DIR) -> void:
 	colonists = _read_json(dir + "/colonists.json")
 	skills = _read_json(dir + "/skills.json")
 	buildings = _read_json(dir + "/buildings.json")
+	factions = _read_json(dir + "/factions.json")
 
 
 func _read_json(path: String) -> Dictionary:
@@ -164,3 +166,34 @@ func building_provides(type_id: String) -> Dictionary:
 ## Стартовые настройки из config.json: сколько колонистов и ресурсов на старте.
 func start_cfg() -> Dictionary:
 	return config.get("start", {}) as Dictionary
+
+
+# ---------- Этап 2+: фракции ----------
+
+func faction_entry(faction_id: String) -> Dictionary:
+	return _faction_map().get(faction_id, {}) as Dictionary
+
+
+func faction_ids() -> Array[String]:
+	var out: Array[String] = []
+	for key: Variant in _faction_map().keys():
+		out.append(String(key))
+	out.sort()
+	return out
+
+
+func faction_title(faction_id: String) -> String:
+	return String(faction_entry(faction_id).get("title", faction_id))
+
+
+func faction_color(faction_id: String) -> Color:
+	return Color(String(faction_entry(faction_id).get("color", "#ffffff")))
+
+
+## Активны ли бонусы фракций в экономике (пока выключены — "потом").
+func faction_bonuses_active() -> bool:
+	return bool(factions.get("bonuses_active", false))
+
+
+func _faction_map() -> Dictionary:
+	return factions.get("factions", {}) as Dictionary
