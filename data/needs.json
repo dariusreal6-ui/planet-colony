@@ -6,7 +6,7 @@
   },
   "eat": {
     "satiety_gain": 0.25,
-    "food_per_satiety": 2.0
+    "food_per_satiety": 1.0
   },
   "work": {
     "threshold": 0.6,
@@ -21,10 +21,20 @@
   "teaching": {
     "min_teacher_level": 3,
     "min_level_gap": 2,
-    "xp_factor_per_second": 0.1
+    "xp_factor_per_second": 0.02
   },
   "odd_jobs": {
-    "odd_carry": {"title": "Перенос", "skill": "social", "xp_per_second_factor": 0.2, "max_level": 2},
-    "odd_clean": {"title": "Уборка", "skill": "construction", "xp_per_second_factor": 0.2, "max_level": 2}
+    "odd_carry": {
+      "title": "Перенос",
+      "skill": "social",
+      "xp_per_second_factor": 0.01,
+      "max_level": 2
+    },
+    "odd_clean": {
+      "title": "Уборка",
+      "skill": "construction",
+      "xp_per_second_factor": 0.01,
+      "max_level": 2
+    }
   }
 }

@@ -119,7 +119,20 @@ static func _test_skill_migration() -> bool:
 	t.check(data.skill_entry("gather").is_empty() and data.skill_entry("build").is_empty(), "старых навыков gather/build в skills.json нет")
 	t.equal(data.skill_ids().size(), 12, "в skills.json 12 навыков (RimWorld-style)")
 	t.check(data.skill_entry("mining").get("icon", "") == "icon_skill_mining", "у навыка есть поле icon")
-	t.equal(int(data.skill_entry("mining").get("max_level", 0)), 20, "max_level = 20")
+	t.equal(int(data.skill_entry("mining").get("max_level", 0)), 10, "max_level = 10 (согласованное решение)")
+	# Кривая опыта: 100 * 1.6^(L-1) -> для уровня 0 порог 100, далее 160, 256 ...
+	t.near(data.skill_xp_to_next("mining", 0), 100.0, 1e-6, "опыт до уровня 1 = 100")
+	t.near(data.skill_xp_to_next("mining", 1), 160.0, 1e-6, "опыт до уровня 2 = 100 * 1.6")
+	t.near(data.skill_xp_to_next("mining", 2), 256.0, 1e-6, "опыт до уровня 3 = 100 * 1.6^2")
+	var all_ten: bool = true
+	for sid: String in data.skill_ids():
+		if int(data.skill_entry(sid).get("max_level", 0)) != 10:
+			all_ten = false
+	t.check(all_ten, "max_level = 10 у всех 12 навыков")
+	t.equal(data.ticks_per_day(), 3000, "config.json: ticks_per_day == 3000 (день и ночь 5 минут при x1)")
+	t.equal(int(data.start_cfg().get("colonists", 0)), 3, "config.json: start.colonists == 3")
+	var st: Dictionary = data.start_cfg().get("stock", {}) as Dictionary
+	t.check(not st.has("planks") and not st.has("iron_sword") and not st.has("iron_armor"), "стартовый запас без planks/iron_sword/iron_armor (нет теста, который их требует)")
 
 	var u: Unit = Unit.new()
 	u.skills = {"gather": 3, "build": 2, "cooking": 1}

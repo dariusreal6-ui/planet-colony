@@ -41,12 +41,12 @@
     "d": 0.03,
     "f_max": 1.0,
     "f_start": 0.5,
-    "cycle_ticks": 50
+    "cycle_ticks": 600
   },
   "growth": {
-    "rate": 0.1,
+    "rate": 0.05,
     "min_fertility": 0.15,
-    "cycle_ticks": 50
+    "cycle_ticks": 3000
   },
   "build": {
     "base_work_per_second": 1.0,

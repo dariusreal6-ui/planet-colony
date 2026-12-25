@@ -149,8 +149,19 @@ func skill_rate_per_level(skill_id: String) -> float:
 	return float(skill_entry(skill_id).get("rate_per_level", 0.5))
 
 
-func skill_xp_per_level(skill_id: String) -> float:
-	return float(skill_entry(skill_id).get("xp_per_level", 10.0))
+## Опыт до следующего уровня: xp_base * xp_growth^level (согласованное решение:
+## «опыт до уровня L = 100 * 1.6^(L-1)», т.е. для текущего уровня level -> level+1).
+## Поля xp_base / xp_growth — из data/skills.json, числа в коде не хранятся.
+func skill_xp_to_next(skill_id: String, level: int) -> float:
+	var entry: Dictionary = skill_entry(skill_id)
+	var base: float = float(entry.get("xp_base", 100.0))
+	var growth: float = float(entry.get("xp_growth", 1.6))
+	return maxf(base * pow(growth, float(maxi(level, 0))), 0.001)
+
+
+## То же без привязки к навыку (для отладки/тестов): порог с level = 0.
+func skill_xp_threshold(skill_id: String, level: int) -> float:
+	return skill_xp_to_next(skill_id, level)
 
 
 func skill_max_level(skill_id: String) -> int:

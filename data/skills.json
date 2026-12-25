@@ -2,96 +2,108 @@
   "shooting": {
     "title": "Стрельба",
     "rate_per_level": 0.25,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Урон из лука и другого дальнобойного оружия: rate_per_level * уровень прибавляется к базовому урону.",
     "icon": "icon_skill_shooting"
   },
   "melee": {
     "title": "Ближний бой",
     "rate_per_level": 0.5,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Урон в ближнем бою: damage_per_skill_level * уровень прибавляется к базовому урону.",
     "icon": "icon_skill_melee"
   },
   "construction": {
     "title": "Строительство",
     "rate_per_level": 0.5,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Скорость стройки: rate_per_level * уровень навыка, единиц работы в секунду.",
     "icon": "icon_skill_construction"
   },
   "mining": {
     "title": "Горное дело",
     "rate_per_level": 0.5,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Скорость добычи: rate_per_level * уровень навыка, единиц ресурса в секунду.",
     "icon": "icon_skill_mining"
   },
   "cooking": {
     "title": "Кулинария",
     "rate_per_level": 0.4,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Скорость и качество приготовления пищи (рецепты с навыком cooking).",
     "icon": "icon_skill_cooking"
   },
   "plants": {
     "title": "Растениеводство",
     "rate_per_level": 0.4,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Скорость работы на ферме: rate_per_level * уровень навыка.",
     "icon": "icon_skill_farming"
   },
   "animals": {
     "title": "Животноводство",
     "rate_per_level": 0.3,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Работа с животными (задел: в этой версии нет животных, навык учится и хранится).",
     "icon": "icon_skill_animal_husbandry"
   },
   "crafting": {
     "title": "Ремесло",
     "rate_per_level": 0.4,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Скорость, качество и шанс брака в мастерской: rate_per_level * (уровень - 1) к скорости.",
     "icon": "icon_skill_crafting"
   },
   "artistic": {
     "title": "Искусство",
     "rate_per_level": 0.3,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Художественные работы (задел: навык учится и хранится).",
     "icon": "icon_skill_art"
   },
   "medicine": {
     "title": "Медицина",
     "rate_per_level": 0.3,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Лечение (задел: лечение появится позже, навык учится и хранится).",
     "icon": "icon_skill_medicine"
   },
   "social": {
     "title": "Общение",
     "rate_per_level": 0.3,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Разговоры и разовые задания (перенос): опыт social.",
     "icon": "icon_skill_communication"
   },
   "intellectual": {
     "title": "Умственный труд",
     "rate_per_level": 0.4,
-    "xp_per_level": 40.0,
-    "max_level": 20,
+    "xp_base": 100.0,
+    "xp_growth": 1.6,
+    "max_level": 10,
     "description": "Работа в исследовательском центре: rate_per_level * уровень навыка.",
     "icon": "icon_skill_intellect"
   }

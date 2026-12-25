@@ -116,8 +116,9 @@ func skill_xp_of(skill_id: String) -> float:
 
 
 ## Добавить опыт навыка. Возвращает true, если навык вырос.
-## Порог следующего уровня: xp_per_level * max(уровень, 1) — уровень 0 тоже растёт
-## (нужно для TEACH и разовых заданий, этап 5).
+## Порог перехода на следующий уровень: data.skill_xp_to_next(skill, level) —
+## xp_base * xp_growth^level («опыт до уровня L = 100 * 1.6^(L-1)»), max_level = 10.
+## Уровень 0 тоже растёт (нужно для TEACH и разовых заданий, этап 5).
 func add_skill_xp(skill_id: String, amount: float, data: GameData) -> bool:
 	if amount <= 0.0:
 		return false
@@ -126,12 +127,12 @@ func add_skill_xp(skill_id: String, amount: float, data: GameData) -> bool:
 	if level >= max_level:
 		return false
 	var xp: float = skill_xp_of(skill_id) + amount
-	var need: float = data.skill_xp_per_level(skill_id) * float(maxi(level, 1))
+	var need: float = data.skill_xp_to_next(skill_id, level)
 	var leveled: bool = false
 	while xp >= need and level < max_level:
 		xp -= need
 		level += 1
-		need = data.skill_xp_per_level(skill_id) * float(maxi(level, 1))
+		need = data.skill_xp_to_next(skill_id, level)
 		leveled = true
 	skill_xp[skill_id] = xp if level < max_level else 0.0
 	skills[skill_id] = level

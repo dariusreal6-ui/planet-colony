@@ -11,7 +11,7 @@
     "rate": 10,
     "max_ticks_per_frame": 5
   },
-  "ticks_per_day": 600,
+  "ticks_per_day": 3000,
   "input_delay": 2,
   "hash_interval": 10,
   "resources": {
@@ -40,14 +40,11 @@
     "start_stock_max": 1.0
   },
   "start": {
-    "colonists": 2,
+    "colonists": 3,
     "stock": {
       "wood": 60.0,
       "iron": 20.0,
-      "food": 30.0,
-      "planks": 4.0,
-      "iron_sword": 1.0,
-      "iron_armor": 1.0
+      "food": 30.0
     }
   }
 }
