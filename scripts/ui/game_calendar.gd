@@ -10,6 +10,30 @@ const DEFAULT_WEEKDAYS: Array = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб",
 const DEFAULT_WEATHER: Array = [{"id": "clear", "title": "Ясно", "weight": 1.0}]
 
 
+## Минуты от полуночи по тику: floor((tick mod ticks_per_day) * 1440 / ticks_per_day).
+## Только целые числа (tick >= 0, ticks_per_day >= 1), поэтому деление = floor.
+static func minutes_of_day(tick: int, tpd: int) -> int:
+	var day_ticks: int = maxi(1, tpd)
+	var t: int = tick % day_ticks
+	if t < 0:
+		t += day_ticks
+	return ((t * 1440) / day_ticks) % 1440
+
+
+## Время суток «ЧЧ:ММ» по тику: час = m / 60, минуты = m mod 60.
+static func time_text(tick: int, tpd: int) -> String:
+	var m: int = minutes_of_day(tick, tpd)
+	return "%02d:%02d" % [m / 60, m % 60]
+
+
+## Дней в году (сумма days сезонов из calendar.json; по умолчанию 1).
+static func days_per_year(cal: Dictionary) -> int:
+	var total: int = 0
+	for s: Variant in (cal.get("seasons", []) as Array):
+		total += maxi(1, int((s as Dictionary).get("days", 1)))
+	return maxi(total, 1)
+
+
 ## Всё, что нужно верхней панели и ночному затемнению.
 static func info(data: GameData, world_seed: int, tick: int) -> Dictionary:
 	var cal: Dictionary = data.calendar_cfg()
@@ -23,6 +47,9 @@ static func info(data: GameData, world_seed: int, tick: int) -> Dictionary:
 	var share: float = clampf(float(cal.get("light_share", DEFAULT_LIGHT_SHARE)), 0.05, 0.95)
 	var is_night: bool = frac >= share
 	var weather: Dictionary = weather_for(cal, world_seed, day_index)
+	var mins: int = minutes_of_day(tick, tpd)
+	var time_str: String = "%02d:%02d" % [mins / 60, mins % 60]
+	var year_days: int = days_per_year(cal)
 	return {
 		"day": day_index + 1,
 		"weekday": weekday,
@@ -35,6 +62,15 @@ static func info(data: GameData, world_seed: int, tick: int) -> Dictionary:
 		"light_share": share,
 		"weather_id": String(weather.get("id", "clear")),
 		"weather": String(weather.get("title", "Ясно")),
+		# Время суток: «Пн 06:25» и составляющие.
+		"minutes": mins,
+		"hour": mins / 60,
+		"minute": mins % 60,
+		"time": time_str,
+		"clock": "%s %s" % [weekday, time_str],
+		# Год и номер дня в году (цикл сезонов calendar.json).
+		"year": day_index / year_days + 1,
+		"day_of_year": day_index % year_days + 1,
 	}
 
 

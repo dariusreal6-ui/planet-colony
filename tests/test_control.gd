@@ -1,8 +1,11 @@
 class_name TestControl
 extends RefCounted
 ## Тесты этапа 1 (управление и время):
-## — Esc переключает вид (карта <-> поселение) через настоящий ViewHost и Viewport;
+## — Esc открывает меню игры (Продолжить / Настройки / заглушки), Tab переключает вид
+##   (карта <-> сектор) через настоящий ViewHost и Viewport;
 ## — Esc на чужом секторе показывает причину и не меняет вид;
+## — хоткеи на глобальной карте (Space / = / −) и настройки клавиш;
+## — HUD: «Пн 06:25», год и сезон; tick — только в режиме отладки;
 ## — три быстрых нажатия паузы дают одно состояние, локального переключения нет;
 ## — пауза снимается той же командой (раньше тик не рос и снять паузу было нельзя);
 ## — x2 / x4 применяются к часам мира;
@@ -11,11 +14,15 @@ extends RefCounted
 ## — CommandQueue.take_type забирает только TIME_CONTROL.
 
 
+const TMP_CTRL_SETTINGS: String = "res://tests/tmp_ctrl_settings.cfg"
+
+
 static func run_all(tree: SceneTree) -> bool:
 	var ok: bool = true
 	ok = _test_take_type() and ok
 	ok = _test_time_panel() and ok
 	ok = _test_frame_limit() and ok
+	ok = await _test_map_hotkeys(tree) and ok
 	ok = await _test_esc_switching(tree) and ok
 	ok = await _test_focus_no_change(tree) and ok
 	return ok
@@ -174,10 +181,11 @@ static func _test_frame_limit() -> bool:
 # ---------------------------------------------------------------- Esc: переключение видов
 
 static func _test_esc_switching(tree: SceneTree) -> bool:
-	var t: MiniTest = MiniTest.new("Esc: карта <-> поселение и причина отказа")
+	var t: MiniTest = MiniTest.new("Esc = меню игры, Tab = карта <-> сектор, причина отказа")
 	var session: GameSession = _session()
 	session.world.clock.set_paused(true)
 	var host: ViewHost = ViewHost.new()
+	host.settings = GameSettings.new()
 	host.setup(session, "human")
 	tree.root.add_child(host)
 	for i: int in range(2):
@@ -186,24 +194,60 @@ static func _test_esc_switching(tree: SceneTree) -> bool:
 	var mv: GlobalMapScreen = host.map_view
 	t.check(not host.is_map_visible(), "старт: открыто поселение")
 
-	# Esc в колонии -> карта.
-	_send_key(KEY_ESCAPE)
+	# TAB в колонии -> карта планеты.
+	_send_key(KEY_TAB)
 	await tree.process_frame
 	await tree.process_frame
-	t.check(host.is_map_visible() and mv.visible and not cv.visible, "Esc в поселении открывает карту")
+	t.check(host.is_map_visible() and mv.visible and not cv.visible, "Tab в поселении открывает карту планеты")
 
-	# Esc на карте по своему сектору с поселением -> обратно в поселение.
-	_send_key(KEY_ESCAPE)
+	# TAB на карте -> обратно в поселение (тот же сектор).
+	_send_key(KEY_TAB)
 	await tree.process_frame
 	await tree.process_frame
-	t.check(not host.is_map_visible() and cv.visible and not mv.visible, "Esc на карте по своему сектору возвращает в поселение")
+	t.check(not host.is_map_visible() and cv.visible and not mv.visible, "Tab на карте возвращает в поселение")
 
-	# Esc на карте по чужому/пустому сектору: вид не меняется, показана причина.
+	# Esc в колонии -> меню игры (а не переключение вида).
 	_send_key(KEY_ESCAPE)
+	await tree.process_frame
+	await tree.process_frame
+	t.check(host.is_game_menu_open(), "Esc в поселении открывает меню игры")
+	t.check(not host.is_map_visible() and cv.visible, "Esc не переключает вид")
+	var menu: Array[String] = []
+	_collect_button_texts(host._game_menu, menu)
+	t.check(menu.has("Продолжить"), "в меню игры есть пункт 'Продолжить'")
+	t.check(menu.has("Настройки"), "в меню игры есть пункт 'Настройки'")
+	t.check(menu.size() > 2, "в меню игры есть пункты-заглушки на будущее")
+	# Пока меню открыто, клавиши вида не работают.
+	_send_key(KEY_TAB)
+	await tree.process_frame
+	await tree.process_frame
+	t.check(not host.is_map_visible(), "при открытом меню игры Tab не переключает вид")
+	# Esc закрывает меню.
+	_send_key(KEY_ESCAPE)
+	await tree.process_frame
+	await tree.process_frame
+	t.check(not host.is_game_menu_open(), "Esc закрывает меню игры")
+
+	# Меню игры с карты планеты: Esc -> меню, пункт ПКМ закрывается первым.
+	_send_key(KEY_TAB)
 	await tree.process_frame
 	await tree.process_frame
 	t.check(host.is_map_visible(), "снова карта")
 	var w: WorldState = session.world
+	mv.open_context_menu(w.planet.capital_sector_id, Vector2(200.0, 200.0))
+	t.check(mv.menu_entries().size() > 0, "меню ПКМ открыто")
+	_send_key(KEY_ESCAPE)
+	await tree.process_frame
+	await tree.process_frame
+	t.check(mv.menu_entries().is_empty(), "Esc закрывает меню ПКМ")
+	t.check(not host.is_game_menu_open(), "первый Esc закрывает только меню ПКМ")
+	_send_key(KEY_ESCAPE)
+	await tree.process_frame
+	await tree.process_frame
+	t.check(host.is_game_menu_open(), "Esc на карте открывает меню игры")
+	t.check(host.is_map_visible(), "Esc на карте не переключает вид")
+
+	# Причина отказа входа в поселение берётся из состояния мира.
 	var foreign: int = -1
 	for sec: Sector in w.planet.sectors:
 		var col: Colony = w.colony_in_sector(sec.id)
@@ -211,32 +255,111 @@ static func _test_esc_switching(tree: SceneTree) -> bool:
 			foreign = sec.id
 			break
 	t.check(foreign >= 0, "в мире есть сектор без своего поселения")
-	mv.select_sector(foreign)
-	_send_key(KEY_ESCAPE)
-	await tree.process_frame
-	await tree.process_frame
-	t.check(host.is_map_visible() and mv.visible and not cv.visible, "Esc по чужому сектору не переключает вид")
-	t.check(mv.notice_text() != "", "Esc по чужому сектору показывает причину (\"%s\")" % mv.notice_text())
 	t.check(host.colony_enter_reason(foreign) != "", "причина отказа берётся из состояния мира")
-
-	# Esc при открытом меню ПКМ закрывает меню, а не переключает вид.
-	mv.open_context_menu(w.planet.capital_sector_id, Vector2(200.0, 200.0))
-	t.check(mv.menu_entries().size() > 0, "меню ПКМ открыто")
-	_send_key(KEY_ESCAPE)
-	await tree.process_frame
-	await tree.process_frame
-	t.check(mv.menu_entries().is_empty(), "Esc закрывает меню ПКМ")
-	t.check(host.is_map_visible(), "Esc при открытом меню вид не переключает")
-
-	# Esc в меню по своему сектору: карта -> поселение.
-	mv.select_sector(w.planet.capital_sector_id)
-	_send_key(KEY_ESCAPE)
-	await tree.process_frame
-	await tree.process_frame
-	t.check(not host.is_map_visible(), "Esc по своему сектору после закрытия меню ведёт в поселение")
-
+	t.check(host.show_colony(foreign) == false, "в чужой/пустой сектор молча не переходим")
+	host.close_game_menu()
 	host.queue_free()
 	await tree.process_frame
+	return t.finish()
+
+
+## Текст всех кнопок поддерева (для проверки пунктов меню).
+static func _collect_button_texts(node: Node, out: Array[String]) -> void:
+	if node is Button:
+		out.append((node as Button).text)
+	for child: Node in node.get_children():
+		_collect_button_texts(child, out)
+
+
+## Хоткеи на глобальной карте: раньше карта слушала только Esc и Enter.
+static func _test_map_hotkeys(tree: SceneTree) -> bool:
+	var t: MiniTest = MiniTest.new("Хоткеи на глобальной карте и настройки клавиш")
+	var session: GameSession = _session()
+	var data: GameData = GameData.get_instance()
+	var mv: GlobalMapScreen = GlobalMapScreen.new()
+	mv.setup(session, "human")
+	mv.session = session
+	mv._time_panel = TimePanel.new()
+	mv._time_panel.setup(session)
+	# Экран в дереве: иначе обработчик ввода считает вид скрытым и не реагирует.
+	tree.root.add_child(mv)
+	await tree.process_frame
+	mv._unhandled_input(_key_event(KEY_SPACE))
+	_flush(session)
+	t.check(session.clock.paused, "карта: Space ставит паузу")
+	mv._unhandled_input(_key_event(KEY_SPACE))
+	_flush(session)
+	t.check(not session.clock.paused, "карта: повторный Space снимает паузу")
+	mv._unhandled_input(_key_event(KEY_EQUAL))
+	_flush(session)
+	t.near(session.clock.speed, 2.0, 1e-6, "карта: [=] ускоряет до x2")
+	mv._unhandled_input(_key_event(KEY_MINUS))
+	_flush(session)
+	t.near(session.clock.speed, 1.0, 1e-6, "карта: [−] снижает до x1")
+
+	# Настройки клавиш: переназначение меняет и подпись, и поведение.
+	var s: GameSettings = GameSettings.new()
+	t.equal(s.key_for("pause"), KEY_SPACE, "по умолчанию пауза — Space")
+	t.equal(s.key_for("toggle_view"), KEY_TAB, "по умолчанию карта/сектор — Tab")
+	t.equal(s.key_for("menu"), KEY_ESCAPE, "по умолчанию меню игры — Esc")
+	t.check(s.set_key("pause", KEY_P), "переназначить паузу на P можно")
+	t.equal(s.key_for("pause"), KEY_P, "новая клавиша паузы сохранена")
+	t.check(not s.set_key("pause", KEY_TAB), "занятая другим действием клавиша отклоняется")
+	t.check(not s.set_key("pause", 0), "нулевой код клавиши отклоняется")
+	s.reset_keys()
+	t.equal(s.key_for("pause"), KEY_SPACE, "сброс возвращает значения по умолчанию")
+
+	# В экране карты новая клавиша работает, старая — нет.
+	mv.settings = s
+	s.set_key("pause", KEY_P)
+	mv._unhandled_input(_key_event(KEY_SPACE))
+	t.equal(session.world.command_queue.count, 0, "старая клавиша паузы больше не работает")
+	mv._unhandled_input(_key_event(KEY_P))
+	t.equal(session.world.command_queue.count, 1, "новая клавиша паузы работает")
+	_flush(session)
+
+	# Режим отладки: по умолчанию выключен, сохраняется.
+	var dbg: GameSettings = GameSettings.new()
+	t.check(not dbg.debug_mode, "режим отладки по умолчанию выключен")
+	dbg.debug_mode = true
+	dbg.ui_scale = 5.0
+	dbg.sanitize()
+	t.check(dbg.ui_scale <= GameSettings.UI_SCALE_MAX, "масштаб окна зажат в допустимый предел")
+	dbg.save_to(TMP_CTRL_SETTINGS)
+	var loaded: GameSettings = GameSettings.new()
+	loaded.load_from(TMP_CTRL_SETTINGS)
+	t.check(loaded.debug_mode, "режим отладки сохраняется")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TMP_CTRL_SETTINGS))
+
+	# HUD: время «Пн 06:25», год и сезон; tick — только в режиме отладки.
+	var cal: Dictionary = GameCalendar.info(data, 20261225, 0)
+	t.equal(String(cal.get("clock", "")), "Пн 00:00", "HUD: начало суток — «Пн 00:00»")
+	t.equal(String(GameCalendar.time_text(data.ticks_per_day() / 4, data.ticks_per_day())), "06:00", "06:00 на четверти суток")
+	t.equal(String(GameCalendar.time_text(data.ticks_per_day() - 1, data.ticks_per_day())), "23:59", "конец суток — 23:59")
+	t.equal(int(cal.get("year", 0)), 1, "первый год — 1")
+	var screen: GameScreen = GameScreen.new()
+	screen.session = session
+	screen.data = data
+	screen._hud_label = Label.new()
+	screen._hud = PanelContainer.new()
+	screen._sector_label = Label.new()
+	screen._hint = Label.new()
+	screen.settings = GameSettings.new()
+	screen._update_hud()
+	t.check(screen._hud_label.text.find(":") >= 0 and screen._hud_label.text.find("год ") >= 0, "HUD показывает время суток и год")
+	t.check(screen._hud_label.text.find("tick ") < 0, "без отладки tick на HUD не показывается")
+	screen.settings.debug_mode = true
+	screen._update_hud()
+	t.check(screen._hud_label.text.find("tick ") >= 0, "в режиме отладки tick на HUD есть")
+	screen._hud_label.free()
+	screen._hud.free()
+	screen._sector_label.free()
+	screen._hint.free()
+	mv._time_panel.free()
+	if mv.is_inside_tree():
+		tree.root.remove_child(mv)
+	mv.free()
+	screen.free()
 	return t.finish()
 
 

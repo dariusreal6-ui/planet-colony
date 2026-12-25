@@ -102,6 +102,8 @@ var _now: float = 0.0
 ## Хост видов (этап 6): если задан — Esc/Enter переключают вид через него
 ## (поселение <-> карта планеты) без загрузки; null — экран работает сам (тесты).
 var view_host = null
+## Настройки игры (клавиши, режим отладки). null — значения по умолчанию.
+var settings: GameSettings = null
 ## Наведение мыши (подсказка клетки) — только вид, в состояние мира не входит.
 var _hover_cell: Vector2i = Vector2i(-1, -1)
 var _hover_pos: Vector2 = Vector2.ZERO
@@ -350,9 +352,15 @@ func _update_hud() -> void:
 	var clock: GameClock = session.clock
 	var speed_text: String = TimePanel.speed_text(clock)
 	var world_seed: int = w.planet.seed_value if w.planet != null else 0
-	var cal_text: String = GameCalendar.bar_text(GameCalendar.info(data, world_seed, w.tick))
-	_hud_label.text = "%s   •   tick %d   •   %s   •   дерево %.0f   железо %.0f   металлы %.0f" % [
-		cal_text, w.tick, speed_text,
+	var cal: Dictionary = GameCalendar.info(data, world_seed, w.tick)
+	# Время на HUD: «Пн 06:25» + год и сезон из календаря. Tick — только в режиме отладки.
+	var head: String = "%s   •   год %d, %s   •   %s   •   %s" % [
+		String(cal.get("clock", "")), int(cal.get("year", 1)), String(cal.get("season", "")),
+		GameCalendar.phase_label(cal), String(cal.get("weather", ""))]
+	if settings != null and settings.debug_mode:
+		head += "   •   tick %d   •   seed %d   •   hash %d" % [w.tick, world_seed, w.state_hash()]
+	_hud_label.text = "%s   •   %s   •   дерево %.0f   железо %.0f   металлы %.0f" % [
+		head, speed_text,
 		w.planet.total_resource("wood"), w.planet.total_resource("iron"), w.planet.total_resource("metal")]
 	var sector: Sector = w.get_sector(sector_id)
 	if sector != null:
@@ -361,7 +369,7 @@ func _update_hud() -> void:
 			"  ★ столица" if sector.is_capital else "",
 			data.biome_entry(sector.biome).get("title", sector.biome)]
 	if _hint != null:
-		_hint.text = "ЛКМ — выбор   •   ПКМ — идти   •   A атака-марш   •   S стоп   •   H держать   •   P патруль   •   M движение   •   Ctrl/Shift+1..9 группы   •   F1 рабочий   •   F2..F8 закладки   •   Space пауза   •   −/= скорость   •   Enter карта   •   Esc карта / меню"
+		_hint.text = "ЛКМ — выбор   •   ПКМ — идти   •   A атака-марш   •   S стоп   •   H держать   •   P патруль   •   M движение   •   Ctrl/Shift+1..9 группы   •   F1 рабочий   •   F2..F8 закладки   •   Space пауза   •   −/= скорость   •   Tab карта / сектор   •   Esc меню игры"
 	_hud.queue_redraw()
 	if _hud_label != null:
 		_hud_label.queue_redraw()
@@ -1051,6 +1059,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if view_host != null and not is_visible_in_tree():
 		return
+	# Открыто меню игры (Esc): клавиши вида не работают, пока меню не закрыто.
+	if view_host != null and view_host.has_method("is_game_menu_open") and view_host.is_game_menu_open():
+		return
 	if not (event is InputEventKey):
 		return
 	var key: InputEventKey = event as InputEventKey
@@ -1060,7 +1071,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var shift: bool = key.shift_pressed
 	var code: int = int(key.keycode)
 
-	if code == KEY_ESCAPE:
+	if code == _key_for("menu"):
 		if _handle_escape():
 			_mark_handled()
 		return
@@ -1069,20 +1080,25 @@ func _unhandled_input(event: InputEvent) -> void:
 			view_host.show_map()
 			_mark_handled()
 		return
-	if code == KEY_SPACE:
+	if code == _key_for("pause"):
 		_press_pause()
 		_mark_handled()
 		return
-	if code == KEY_EQUAL:
+	if code == _key_for("speed_up"):
 		_press_faster()
 		_mark_handled()
 		return
-	if code == KEY_MINUS:
+	if code == _key_for("speed_down"):
 		_press_slower()
 		_mark_handled()
 		return
-	if code == KEY_TAB:
-		_cycle_subgroup()
+	if code == _key_for("toggle_view"):
+		# Tab переключает карту планеты и сектор; без хоста (тесты экрана) — подгруппы.
+		if view_host != null and view_host.has_method("toggle_view"):
+			view_host.toggle_view()
+			_mark_handled()
+		else:
+			_cycle_subgroup()
 		return
 	if code == KEY_PAGEUP:
 		_cycle_sector(-1)
@@ -1151,12 +1167,20 @@ func _handle_escape() -> bool:
 	if _target_mode != "":
 		_set_target_mode("")
 		return true
-	# С хостом видов Esc уводит на карту планеты (без загрузки); без хоста — в меню.
-	if view_host != null and view_host.has_method("show_map"):
-		view_host.show_map()
+	# С хостом видов Esc открывает меню игры (Продолжить / Настройки / ...);
+	# без хоста (тесты экрана) — сигнал «в меню».
+	if view_host != null and view_host.has_method("open_game_menu"):
+		view_host.open_game_menu()
 		return true
 	menu_requested.emit()
 	return true
+
+
+## Код клавиши действия из настроек (по умолчанию — GameSettings.DEFAULT_KEYS).
+func _key_for(action: String) -> int:
+	if settings != null:
+		return settings.key_for(action)
+	return GameSettings.default_key(action)
 
 
 ## Отметить событие обработанным: второй вид в том же кадре его уже не получит.

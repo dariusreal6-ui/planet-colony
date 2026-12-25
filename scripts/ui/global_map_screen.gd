@@ -50,6 +50,8 @@ var faction_id: String = "human"
 var selection: SelectionModel = null
 ## Хост видов: переключение без загрузки (карта <-> поселение).
 var view_host = null
+## Настройки игры (клавиши). null — значения по умолчанию.
+var settings: GameSettings = null
 
 var _canvas: Control = null
 var _hud: PanelContainer = null
@@ -257,15 +259,20 @@ func _update_hud() -> void:
 	var w: WorldState = session.world
 	var clock: GameClock = session.clock
 	var world_seed: int = w.planet.seed_value if w.planet != null else 0
-	var cal_text: String = GameCalendar.bar_text(GameCalendar.info(data, world_seed, w.tick))
-	_hud_label.text = "%s   •   tick %d   •   %s   •   секторов %d" % [
-		cal_text, w.tick, TimePanel.speed_text(clock), w.planet.sectors.size()]
+	var cal: Dictionary = GameCalendar.info(data, world_seed, w.tick)
+	# Время на HUD одно и то же на карте и в колонии: «Пн 06:25» + год и сезон.
+	var head: String = "%s   •   год %d, %s   •   %s   •   %s" % [
+		String(cal.get("clock", "")), int(cal.get("year", 1)), String(cal.get("season", "")),
+		GameCalendar.phase_label(cal), String(cal.get("weather", ""))]
+	if settings != null and settings.debug_mode:
+		head += "   •   tick %d   •   seed %d   •   hash %d" % [w.tick, world_seed, w.state_hash()]
+	_hud_label.text = "%s   •   %s   •   секторов %d" % [head, TimePanel.speed_text(clock), w.planet.sectors.size()]
 	if _hint != null:
 		var note: String = notice_text()
 		if note != "":
 			_hint.text = "Нельзя войти в поселение: " + note
 		else:
-			_hint.text = "ЛКМ — сектор   •   двойной клик / Enter — войти   •   ПКМ — действия   •   Esc — войти в своё поселение   •   колесо — масштаб   •   СКМ — сдвиг"
+			_hint.text = "ЛКМ — сектор   •   двойной клик / Enter — войти   •   ПКМ — действия   •   Tab — сектор   •   Esc — меню игры   •   Space пауза   •   −/= скорость   •   колесо — масштаб   •   СКМ — сдвиг"
 	if _title != null:
 		_title.text = "Карта планеты"
 
@@ -422,10 +429,13 @@ func _draw_hover_tip(gs: Control, planet: Planet, view: Rect2) -> void:
 
 # ---------------------------------------------------------------- Ввод
 
-## Клавиатура карты: Enter — войти в поселение выбранного сектора,
-## Esc — закрыть меню действий, иначе вернуться в поселение (без загрузки).
+## Клавиатура карты: Enter — войти в поселение выбранного сектора, Esc — закрыть
+## меню действий или открыть меню игры, Tab — переключить вид (сектор), Space / = / − —
+## темп игры (раньше карта слушала только Esc и Enter, поэтому хоткеи «не работали»).
 func _unhandled_input(event: InputEvent) -> void:
 	if session == null or not is_visible_in_tree():
+		return
+	if view_host != null and view_host.has_method("is_game_menu_open") and view_host.is_game_menu_open():
 		return
 	if not (event is InputEventKey):
 		return
@@ -433,18 +443,68 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not key.pressed or key.echo:
 		return
 	var code: int = int(key.keycode)
-	if code == KEY_ESCAPE:
-		# Порядок Esc: меню ПКМ -> переход между видами.
+	if code == _key_for("menu"):
+		# Порядок Esc: меню ПКМ -> меню игры.
 		if _menu != null:
 			close_menu()
+			_mark_handled()
+			return
+		if view_host != null and view_host.has_method("open_game_menu"):
+			view_host.open_game_menu()
 			_mark_handled()
 			return
 		if _escape_to_colony():
 			_mark_handled()
 		return
+	if code == _key_for("toggle_view"):
+		if view_host != null and view_host.has_method("toggle_view"):
+			view_host.toggle_view()
+			_mark_handled()
+		return
+	if code == _key_for("pause"):
+		_press_pause()
+		_mark_handled()
+		return
+	if code == _key_for("speed_up"):
+		_press_faster()
+		_mark_handled()
+		return
+	if code == _key_for("speed_down"):
+		_press_slower()
+		_mark_handled()
+		return
 	if code == KEY_ENTER or code == KEY_KP_ENTER:
 		_on_enter_pressed()
 		_mark_handled()
+
+
+## Код клавиши действия из настроек (по умолчанию — GameSettings.DEFAULT_KEYS).
+func _key_for(action: String) -> int:
+	if settings != null:
+		return settings.key_for(action)
+	return GameSettings.default_key(action)
+
+
+## Темп игры — в ту же панель времени, что и в поселении (одна точка управления).
+func _press_pause() -> void:
+	if _time_panel != null:
+		_time_panel.press_pause()
+	elif session != null:
+		session.command_toggle_pause(LOCAL_PLAYER)
+
+
+func _press_faster() -> void:
+	if _time_panel != null:
+		_time_panel.press_faster()
+	elif session != null:
+		session.command_speed_up(LOCAL_PLAYER)
+
+
+func _press_slower() -> void:
+	if _time_panel != null:
+		_time_panel.press_slower()
+	elif session != null:
+		session.command_speed_down(LOCAL_PLAYER)
 
 
 ## Esc на карте: переход в поселение выбранного своего сектора. Если нельзя —

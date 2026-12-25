@@ -19,6 +19,12 @@ var map_view: GlobalMapScreen = null
 var _showing_map: bool = false
 var _back_sector: int = -1
 
+## Настройки игры (клавиши, режим отладки, масштаб окна). null — значения по умолчанию.
+var settings: GameSettings = null
+## Меню игры (Esc) и вложенный экран настроек. Только UI: мир и state_hash не меняет.
+var _game_menu: Control = null
+var _settings_overlay: Control = null
+
 
 func setup(p_session: GameSession, p_faction: String = "human", p_selection: SelectionModel = null) -> void:
 	session = p_session
@@ -36,12 +42,14 @@ func _ready() -> void:
 	colony_view.setup(session, faction_id)
 	colony_view.selection = selection
 	colony_view.view_host = self
+	colony_view.settings = settings
 	colony_view.menu_requested.connect(_on_colony_menu)
 	add_child(colony_view)
 
 	map_view = GlobalMapScreen.new()
 	map_view.setup(session, faction_id, selection)
 	map_view.view_host = self
+	map_view.settings = settings
 	map_view.enter_colony_requested.connect(show_colony)
 	add_child(map_view)
 
@@ -52,6 +60,23 @@ func _ready() -> void:
 
 func _on_colony_menu() -> void:
 	menu_requested.emit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _game_menu == null:
+		return
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		var code: int = int((event as InputEventKey).keycode)
+		var menu_key: int = GameSettings.default_key("menu")
+		if settings != null:
+			menu_key = settings.key_for("menu")
+		if code == menu_key:
+			if _settings_overlay != null:
+				close_settings_overlay()
+			else:
+				close_game_menu()
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
 
 
 ## Показать карту планеты (Enter / Esc из вида колонии).
@@ -117,3 +142,97 @@ func toggle_view() -> void:
 
 func is_map_visible() -> bool:
 	return _showing_map
+
+
+# ---------------------------------------------------------------- Меню игры (Esc)
+
+## Открыто ли меню игры (пока открыто, клавиши видов не работают).
+func is_game_menu_open() -> bool:
+	return _game_menu != null
+
+
+## Esc в любом виде: открыть меню игры (Продолжить / Настройки / заглушки).
+## Только UI: мир, часы и state_hash не меняются.
+func open_game_menu() -> void:
+	if _game_menu != null or session == null:
+		return
+	_game_menu = Control.new()
+	_game_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_game_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_game_menu)
+
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.07, 0.62)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_game_menu.add_child(dim)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_game_menu.add_child(center)
+
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(360, 0)
+	center.add_child(panel)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	panel.add_child(col)
+
+	var title: Label = UiTheme.label("Меню игры", 28, UiTheme.TEXT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+
+	col.add_child(_menu_button("Продолжить", close_game_menu))
+	col.add_child(_menu_button("Настройки", open_settings_overlay))
+	col.add_child(_menu_button("В главное меню", func() -> void:
+		close_game_menu()
+		menu_requested.emit()))
+	# Пункты, которые добавим позже: заглушки (выключены).
+	for future: String in ["Сохранение (скоро)", "Загрузка (скоро)", "Выход из игры (скоро)"]:
+		var b: Button = UiTheme.button(future, 44)
+		b.custom_minimum_size = Vector2(320, 44)
+		b.focus_mode = Control.FOCUS_NONE
+		b.disabled = true
+		col.add_child(b)
+
+
+func _menu_button(text: String, handler: Callable) -> Button:
+	var b: Button = UiTheme.button(text, 44)
+	b.custom_minimum_size = Vector2(320, 44)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(handler)
+	return b
+
+
+## Закрыть меню игры (и вложенные настройки).
+func close_game_menu() -> void:
+	if _settings_overlay != null:
+		close_settings_overlay()
+	if _game_menu != null:
+		_game_menu.queue_free()
+		_game_menu = null
+
+
+## Настройки из меню игры: тот же SettingsScreen, только поверх игры.
+func open_settings_overlay() -> void:
+	if _game_menu == null or _settings_overlay != null:
+		return
+	if settings == null:
+		settings = GameSettings.new()
+	var screen: SettingsScreen = SettingsScreen.new()
+	screen.setup(settings, data)
+	screen.back_pressed.connect(close_settings_overlay)
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_game_menu.add_child(screen)
+	_settings_overlay = screen
+
+
+func close_settings_overlay() -> void:
+	if _settings_overlay != null:
+		_settings_overlay.queue_free()
+		_settings_overlay = null
+	if colony_view != null:
+		colony_view.settings = settings
+	if map_view != null:
+		map_view.settings = settings
