@@ -1,0 +1,44 @@
+{
+  "forest": {
+    "title": "Лесной",
+    "weight": 3.0,
+    "resource_multiplier": {"wood": 1.6, "iron": 0.7, "metal": 0.5},
+    "threat": 0.15,
+    "color": "#3f6b34"
+  },
+  "plains": {
+    "title": "Равнинный",
+    "weight": 3.0,
+    "resource_multiplier": {"wood": 0.5, "iron": 1.1, "metal": 0.8},
+    "threat": 0.1,
+    "color": "#6f9a4a"
+  },
+  "hills": {
+    "title": "Холмистый",
+    "weight": 2.0,
+    "resource_multiplier": {"wood": 0.6, "iron": 1.5, "metal": 1.1},
+    "threat": 0.25,
+    "color": "#8c7f52"
+  },
+  "mountains": {
+    "title": "Горный",
+    "weight": 2.0,
+    "resource_multiplier": {"wood": 0.3, "iron": 1.8, "metal": 1.6},
+    "threat": 0.35,
+    "color": "#7c7c88"
+  },
+  "wetlands": {
+    "title": "Болотистый",
+    "weight": 1.5,
+    "resource_multiplier": {"wood": 1.1, "iron": 0.6, "metal": 0.5},
+    "threat": 0.2,
+    "color": "#4d7a6a"
+  },
+  "wasteland": {
+    "title": "Пустоши",
+    "weight": 1.0,
+    "resource_multiplier": {"wood": 0.1, "iron": 0.9, "metal": 1.2},
+    "threat": 0.5,
+    "color": "#8a6f5c"
+  }
+}

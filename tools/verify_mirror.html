@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Planet Colony — зеркальная проверка алгоритмов</title>
+</head>
+<body>
+<h1>Зеркальная проверка алгоритмов ядра</h1>
+<p>Этот файл не часть игры: он повторяет математику <code>det_rng.gd</code>, <code>pathfinding.gd</code>
+и <code>resource_regen_system.gd</code> на JavaScript, чтобы проверить её результат без бинарника Godot.
+Откройте страницу и посмотрите консоль (или текст ниже).</p>
+<pre id="out"></pre>
+<script>
+"use strict";
+// ---------- DetRng: xorshift32 (BigInt для точной 32-битной арифметики) ----------
+const MASK = 0xFFFFFFFFn;
+class DetRng {
+  constructor(seed) {
+    let s = (BigInt(seed) ^ 0x9E3779B9n) & MASK;
+    if (s === 0n) s = 0x6D2B79F5n;
+    this.state = s;
+  }
+  nextU32() {
+    let x = this.state;
+    x = (x ^ ((x << 13n) & MASK)) & MASK;
+    x = (x ^ (x >> 17n)) & MASK;
+    x = (x ^ ((x << 5n) & MASK)) & MASK;
+    this.state = x;
+    return Number(x);
+  }
+  randf() { return this.nextU32() / 4294967296; }
+  randiRange(a, b) { if (b <= a) return a; return a + (this.nextU32() % (b - a + 1)); }
+  chance(p) { if (p <= 0) return false; if (p >= 1) return true; return this.randf() < p; }
+  pickWeighted(weights) {
+    let total = 0; for (const w of weights) total += Math.max(0, w);
+    if (total <= 0) return 0;
+    const roll = this.randf() * total; let acc = 0;
+    for (let i = 0; i < weights.length; i++) { acc += Math.max(0, weights[i]); if (roll < acc) return i; }
+    return weights.length - 1;
+  }
+}
+
+// ---------- A*: зеркало pathfinding.gd ----------
+const SQRT2 = 1.4142135623730951;
+function heuristic(a, b, diagonal) {
+  const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+  if (diagonal) return Math.max(dx, dy) + (SQRT2 - 1) * Math.min(dx, dy);
+  return dx + dy;
+}
+function makeGrid(w, h) {
+  const s = { w, h, cells: [] };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    s.cells.push({ x, y, passable: true, height: 1, occupantId: 0 });
+  return s;
+}
+const at = (s, x, y) => (x < 0 || y < 0 || x >= s.w || y >= s.h) ? null : s.cells[y * s.w + x];
+function findPath(s, start, goal, options) {
+  options = options || {};
+  const ignoreOcc = !!options.ignore_occupancy;
+  const allowOccGoal = !!options.allow_occupied_goal;
+  const maxClimb = options.max_climb === undefined ? 99 : options.max_climb;
+  const climbPenalty = options.climb_cost_penalty === undefined ? 0.5 : options.climb_cost_penalty;
+  const diagonal = options.diagonal === undefined ? true : options.diagonal;
+  const sc = at(s, start.x, start.y), gc = at(s, goal.x, goal.y);
+  if (!sc || !sc.passable || !gc || !gc.passable) return { found: false, path: [] };
+  if (start.x === goal.x && start.y === goal.y) return { found: true, path: [] };
+  const isFree = c => ignoreOcc ? true : c.occupantId === 0;
+  if (!isFree(gc) && !allowOccGoal) return { found: false, path: [] };
+  const n = s.cells.length, INF = Infinity;
+  const g = new Array(n).fill(INF), came = new Array(n).fill(-1), closed = new Array(n).fill(false);
+  const idx0 = start.y * s.w + start.x, idxG = goal.y * s.w + goal.x;
+  g[idx0] = 0;
+  const openIdx = [], openF = [];
+  const push = (i, f) => {
+    openIdx.push(i); openF.push(f); let k = openIdx.length - 1;
+    while (k > 0) {
+      const p = (k - 1) >> 1;
+      if (openF[p] <= openF[k]) break;
+      [openIdx[p], openIdx[k]] = [openIdx[k], openIdx[p]];
+      [openF[p], openF[k]] = [openF[k], openF[p]];
+      k = p;
+    }
+  };
+  const pop = () => {
+    const top = openIdx[0];
+    const li = openIdx.pop(), lf = openF.pop();
+    const m = openIdx.length;
+    if (m > 0) {
+      openIdx[0] = li; openF[0] = lf; let i = 0;
+      while (true) {
+        const l = 2 * i + 1, r = 2 * i + 2; let sm = i;
+        if (l < m && openF[l] < openF[sm]) sm = l;
+        if (r < m && openF[r] < openF[sm]) sm = r;
+        if (sm === i) break;
+        [openIdx[sm], openIdx[i]] = [openIdx[i], openIdx[sm]];
+        [openF[sm], openF[i]] = [openF[i], openF[sm]];
+        i = sm;
+      }
+    }
+    return top;
+  };
+  push(idx0, heuristic(start, goal, diagonal));
+  const dirs = [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1},{x:1,y:1},{x:1,y:-1},{x:-1,y:1},{x:-1,y:-1}];
+  const dirCount = diagonal ? 8 : 4;
+  let found = false;
+  while (openIdx.length > 0) {
+    const cur = pop();
+    if (closed[cur]) continue;
+    closed[cur] = true;
+    if (cur === idxG) { found = true; break; }
+    const cx = cur % s.w, cy = Math.floor(cur / s.w), cc = s.cells[cur];
+    for (let di = 0; di < dirCount; di++) {
+      const d = dirs[di], nx = cx + d.x, ny = cy + d.y;
+      const nb = at(s, nx, ny);
+      if (!nb || !nb.passable) continue;
+      const nbIdx = ny * s.w + nx;
+      if (closed[nbIdx]) continue;
+      const isDiag = d.x !== 0 && d.y !== 0;
+      if (isDiag) {
+        const sa = at(s, cx + d.x, cy), sb = at(s, cx, cy + d.y);
+        if (!sa || !sb || !sa.passable || !sb.passable) continue;
+      }
+      if (!isFree(nb) && !(allowOccGoal && nbIdx === idxG)) continue;
+      const climb = nb.height - cc.height;
+      if (Math.abs(climb) > maxClimb) continue;
+      let cost = isDiag ? SQRT2 : 1;
+      if (climb > 0) cost += climbPenalty * climb;
+      else if (climb < 0) cost -= climbPenalty * 0.5 * (-climb);
+      cost = Math.max(cost, 0.3);
+      const t = g[cur] + cost;
+      if (t < g[nbIdx]) {
+        g[nbIdx] = t; came[nbIdx] = cur;
+        push(nbIdx, t + heuristic({x:nx,y:ny}, goal, diagonal));
+      }
+    }
+  }
+  if (!found) return { found: false, path: [] };
+  const path = []; let w = idxG;
+  while (w !== -1 && w !== idx0) { path.push({x: w % s.w, y: Math.floor(w / s.w)}); w = came[w]; }
+  path.reverse();
+  return { found: true, path, cost: g[idxG] };
+}
+
+// ---------- Регенерация ресурсов: зеркало resource_regen_system.gd ----------
+function regenProbability(pBase, weight, amount, maxAmount) {
+  if (maxAmount <= 0) return 0;
+  const fill = Math.min(1, Math.max(0, 1 - amount / maxAmount));
+  return Math.min(1, Math.max(0, pBase * weight * fill));
+}
+
+// ---------- Тесты ----------
+let passed = 0, failed = 0;
+const lines = [];
+function check(cond, msg) {
+  if (cond) passed++; else { failed++; lines.push("FAIL: " + msg); console.error("MIRROR FAIL: " + msg); }
+}
+function near(a, b, eps, msg) { check(Math.abs(a - b) <= eps, msg + " (ожидалось " + b + ", получено " + a + ")"); }
+function validPath(s, start, goal, path, diagonal) {
+  if (path.length === 0) return start.x === goal.x && start.y === goal.y;
+  const last = path[path.length - 1];
+  if (last.x !== goal.x || last.y !== goal.y) return false;
+  let prev = start;
+  for (const p of path) {
+    const c = at(s, p.x, p.y);
+    if (!c || !c.passable) return false;
+    const dx = Math.abs(p.x - prev.x), dy = Math.abs(p.y - prev.y);
+    if (dx > 1 || dy > 1 || (dx === 0 && dy === 0)) return false;
+    if (diagonal === false && dx + dy !== 1) return false;
+    prev = p;
+  }
+  return true;
+}
+function blocked(s, x, y) { const c = at(s, x, y); c.passable = false; c.height = 0; }
+
+// 1. RNG
+{
+  const a = new DetRng(20261225), b = new DetRng(20261225);
+  let same = true;
+  for (let i = 0; i < 100; i++) if (a.nextU32() !== b.nextU32()) same = false;
+  check(same, "одинаковый seed => одинаковая последовательность");
+  const c1 = new DetRng(20261225), c2 = new DetRng(20261226);
+  check(c1.nextU32() !== c2.nextU32(), "разные seed => разные значения");
+  const r = new DetRng(42); let inRange = true;
+  for (let i = 0; i < 5000; i++) { const v = r.randf(); if (v < 0 || v >= 1) inRange = false; }
+  check(inRange, "randf() в [0,1)");
+  const r2 = new DetRng(42); let bOk = true;
+  for (let i = 0; i < 2000; i++) { const v = r2.randiRange(-3, 5); if (v < -3 || v > 5) bOk = false; }
+  check(bOk, "randiRange(-3,5) в границах");
+  check(new DetRng(7).pickWeighted([0, 0, 3]) === 2, "pickWeighted выбирает единственный ненулевой вес");
+}
+
+// 2. Формула регенерации
+near(regenProbability(0.05, 1, 0, 20), 0.05, 1e-6, "пустая клетка: P = p_base*m");
+near(regenProbability(0.05, 4, 0, 20), 0.2, 1e-6, "богатая жила m=4 умножает P");
+near(regenProbability(0.05, 1, 10, 20), 0.025, 1e-6, "половина запаса => половина P");
+near(regenProbability(0.05, 1, 20, 20), 0, 1e-6, "полный запас => P = 0");
+near(regenProbability(5, 4, 0, 20), 1, 1e-6, "P ограничена единицей");
+near(regenProbability(0.05, 1, 25, 20), 0, 1e-6, "переполнение не даёт отрицательной P");
+
+// 3. Симуляция регенерации железа: 1200 циклов, выработка 3 каждые 50 циклов
+{
+  const s = makeGrid(10, 10);
+  const rng = new DetRng(20261225);
+  const iron = at(s, 0, 0); iron.resource = "iron"; iron.maxAmount = 40; iron.amount = 1; iron.weight = 4;
+  let negative = false, exceeds = false, spawned = false;
+  for (let cycle = 0; cycle < 1200; cycle++) {
+    for (const cell of s.cells) {
+      if (cell.resource === "iron") {
+        if (cell.amount >= cell.maxAmount) continue;
+        if (rng.chance(regenProbability(0.004, cell.weight, cell.amount, cell.maxAmount))) {
+          cell.amount = Math.min(cell.maxAmount, cell.amount + 1);
+        }
+      } else if (!cell.resource && rng.chance(0.0004)) {
+        cell.resource = "iron"; cell.maxAmount = 40; cell.amount = 1; cell.weight = 1; spawned = true;
+      }
+      if (cell.amount < 0) negative = true;
+      if (cell.amount > cell.maxAmount) exceeds = true;
+    }
+    if (cycle % 200 === 0) iron.amount = Math.max(0, iron.amount - 1);
+  }
+  check(!negative, "запас конечных ресурсов не отрицателен");
+  check(!exceeds, "запас не превышает максимум");
+  check(spawned, "новые жилы железа появляются");
+  check(iron.amount > 0, "истощённая жила восстанавливается при m=4");
+}
+
+// 4. A*: стена с проходом
+{
+  const s = makeGrid(10, 10);
+  for (let y = 0; y < 9; y++) blocked(s, 5, y);
+  const r = findPath(s, {x:2,y:2}, {x:8,y:2}, {});
+  check(r.found, "путь вокруг стены с проходом найден");
+  check(validPath(s, {x:2,y:2}, {x:8,y:2}, r.path, true), "путь вокруг стены валиден");
+  check(r.path.some(p => p.x === 5 && p.y === 9), "путь проходит через единственный проход");
+}
+
+// 5. A*: полностью отрезанная область
+{
+  const s = makeGrid(10, 10);
+  for (let x = 0; x < 10; x++) blocked(s, x, 5);
+  const r = findPath(s, {x:2,y:2}, {x:2,y:8}, {});
+  check(!r.found && r.path.length === 0, "недостижимая цель => found=false и пустой путь");
+}
+
+// 6. A*: угол не срезается
+{
+  const s = makeGrid(6, 6);
+  blocked(s, 1, 0); blocked(s, 0, 1);
+  const r = findPath(s, {x:0,y:0}, {x:1,y:1}, {diagonal: true});
+  check(!r.found, "диагональ между двумя препятствиями запрещена");
+}
+
+// 7. A*: перепады высот
+{
+  const s = makeGrid(8, 8);
+  for (let x = 0; x < 8; x++) for (let y = 4; y < 8; y++) at(s, x, y).height = 3;
+  check(!findPath(s, {x:1,y:1}, {x:1,y:6}, {max_climb: 1}).found, "перепад 2 при max_climb=1 непроходим");
+  const r2 = findPath(s, {x:1,y:1}, {x:1,y:6}, {max_climb: 2});
+  check(r2.found && validPath(s, {x:1,y:1}, {x:1,y:6}, r2.path, true), "перепад 2 при max_climb=2 проходим");
+}
+{
+  const s = makeGrid(8, 8);
+  for (let x = 0; x < 8; x++) {
+    for (let y = 2; y < 4; y++) at(s, x, y).height = 2;
+    for (let y = 4; y < 6; y++) at(s, x, y).height = 3;
+    for (let y = 6; y < 8; y++) at(s, x, y).height = 4;
+  }
+  check(findPath(s, {x:0,y:0}, {x:0,y:7}, {max_climb: 1}).found, "плавный склон (ступени по 1) проходим");
+}
+
+// 8. A*: занятая цель
+{
+  const s = makeGrid(6, 6);
+  at(s, 4, 4).occupantId = 7;
+  check(!findPath(s, {x:0,y:0}, {x:4,y:4}, {}).found, "занятая цель без разрешения недостижима");
+  check(findPath(s, {x:0,y:0}, {x:4,y:4}, {allow_occupied_goal: true}).found, "занятая цель с allow_occupied_goal достижима");
+  at(s, 4, 4).occupantId = 0;
+  check(findPath(s, {x:0,y:0}, {x:0,y:0}, {}).found, "старт == цель => found=true");
+}
+
+// 9. A*: ортогональный режим
+{
+  const s = makeGrid(8, 8);
+  const r = findPath(s, {x:0,y:0}, {x:3,y:3}, {diagonal: false});
+  check(validPath(s, {x:0,y:0}, {x:3,y:3}, r.path, false), "ортогональный путь валиден");
+  check(r.path.length === 6, "ортогональный путь (0,0)->(3,3) длиной 6");
+}
+
+// 10. A*: прямой путь и выход за границы
+{
+  const s = makeGrid(10, 10);
+  const r = findPath(s, {x:0,y:0}, {x:5,y:0}, {});
+  check(r.path.length === 5 && validPath(s, {x:0,y:0}, {x:5,y:0}, r.path, true), "прямой путь длиной 5");
+  check(!findPath(s, {x:-1,y:0}, {x:2,y:2}, {}).found, "старт вне сетки => нет пути");
+  check(!findPath(s, {x:0,y:0}, {x:9,y:9}, {}).found === false, "цель в сетке достижима");
+  check(!findPath(s, {x:0,y:0}, {x:20,y:20}, {}).found, "цель вне сетки => нет пути");
+}
+
+// 11. Стоимость подъёма: обход хребта
+{
+  const s = makeGrid(5, 3);
+  for (let x = 0; x < 5; x++) { at(s, x, 0).height = 2; at(s, x, 2).height = 2; }
+  const r = findPath(s, {x:0,y:1}, {x:4,y:1}, {max_climb: 1, climb_cost_penalty: 0.5, diagonal: true});
+  check(r.path.length === 4, "прямой путь по низу длиной 4");
+}
+
+// Итог
+lines.unshift("MIRROR RESULT: passed=" + passed + " failed=" + failed);
+document.getElementById("out").textContent = lines.join("\n");
+console.log(lines.join("\n"));
+</script>
+</body>
+</html>

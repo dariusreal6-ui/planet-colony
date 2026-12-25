@@ -1,0 +1,21 @@
+{
+  "shared": true,
+  "techs": {
+    "metallurgy": {
+      "title": "Металлургия",
+      "level": 1,
+      "cost": {"research": 40, "wood": 20},
+      "requires": [],
+      "unlocks": ["resource:metal"],
+      "description": "Открывает добычу металлов."
+    },
+    "forestry": {
+      "title": "Лесоводство",
+      "level": 1,
+      "cost": {"research": 25, "wood": 10},
+      "requires": [],
+      "unlocks": [],
+      "description": "Повышает восстановление дерева (пока только задел)."
+    }
+  }
+}

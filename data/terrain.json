@@ -1,0 +1,8 @@
+{
+  "water": {"title": "Вода", "passable": false, "height": 0, "color": "#2c5d8f"},
+  "lowland": {"title": "Низина", "passable": true, "height": 0, "color": "#7fa05a"},
+  "land": {"title": "Равнина", "passable": true, "height": 1, "color": "#8fae5e"},
+  "forest": {"title": "Лес", "passable": true, "height": 1, "color": "#4b7f3f"},
+  "hills": {"title": "Холмы", "passable": true, "height": 2, "color": "#9c8c5b"},
+  "mountain": {"title": "Горы", "passable": true, "height": 3, "color": "#9a9aa6"}
+}

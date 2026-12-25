@@ -1,0 +1,269 @@
+class_name PlanetGenerator
+extends RefCounted
+## Детерминированная генерация планеты по seed.
+## Один и тот же seed + данные из data/ => одинаковая планета (биомы, рельеф, ресурсы, столица).
+## Вся случайность — через DetRng (никаких глобальных randf()/randi()).
+
+
+static func generate(p_seed: int, data: GameData) -> Planet:
+	var planet: Planet = Planet.new()
+	planet.seed_value = p_seed
+	var count: int = data.sector_count()
+	var cols: int = int(ceil(sqrt(float(count))))
+	var rows: int = int(ceil(float(count) / float(cols)))
+	planet.columns = cols
+	planet.rows = rows
+	planet.width = data.sector_width()
+	planet.height = data.sector_height()
+
+	var rng: DetRng = DetRng.new(p_seed)
+	var biome_ids: Array[String] = data.biome_ids()
+
+	# 1) Секторы: биом, угроза, соседи.
+	for i: int in range(count):
+		var s: Sector = Sector.new()
+		s.id = i
+		s.grid_pos = Vector2i(i % cols, i / cols)
+		s.width = planet.width
+		s.height = planet.height
+		var weights: Array = []
+		for b: String in biome_ids:
+			weights.append(float(data.biome_entry(b).get("weight", 1.0)))
+		s.biome = biome_ids[rng.pick_weighted(weights)]
+		var base_threat: float = float(data.biome_entry(s.biome).get("threat", 0.1))
+		# Угроза — базовое значение биома с разбросом ±40%.
+		s.threat = clampf(base_threat * (0.6 + 0.8 * rng.randf()), 0.0, 1.0)
+		planet.sectors.append(s)
+
+	for s: Sector in planet.sectors:
+		for dir: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Sector = planet.sector_at(s.grid_pos.x + dir.x, s.grid_pos.y + dir.y)
+			if n != null:
+				s.neighbors.append(n.id)
+
+	# 2) Столица — в стороне от центра (см. _pick_capital_sector).
+	planet.capital_sector_id = _pick_capital_sector(planet, rng)
+	var cap_sector: Sector = planet.capital_sector()
+	if cap_sector != null:
+		cap_sector.is_capital = true
+
+	# 3) Клетки каждого сектора (свой поток ГПСЧ на сектор).
+	for s: Sector in planet.sectors:
+		_fill_sector(s, rng.fork(s.id + 1), data)
+
+	# 4) Точка столицы на карте столичного сектора.
+	_place_capital(planet, rng.fork(9001))
+
+	# 5) base_resources должны отражать фактическое содержимое клеток
+	#    (столица могла очистить клетку с ресурсом), поэтому пересчитываем после шага 4.
+	for s: Sector in planet.sectors:
+		for res_id: String in data.resource_ids():
+			s.base_resources[res_id] = s.total_resource(res_id)
+
+	return planet
+
+
+## Столица — периферийный сектор с наименьшей угрозой (не в центре сетки секторов).
+static func _pick_capital_sector(planet: Planet, rng: DetRng) -> int:
+	var center: Vector2 = Vector2(float(planet.columns - 1) * 0.5, float(planet.rows - 1) * 0.5)
+	var max_dist: float = maxf(center.length(), 0.001)
+	var candidates: Array[Sector] = []
+	for s: Sector in planet.sectors:
+		if s.neighbors.size() >= 2:
+			candidates.append(s)
+	if candidates.is_empty():
+		# Копируем вручную: duplicate() у типизированного массива может вернуть нетипизированный.
+		for s: Sector in planet.sectors:
+			candidates.append(s)
+	# Секторы не ближе 55% радиуса от центра.
+	var far: Array[Sector] = []
+	for s: Sector in candidates:
+		if Vector2(s.grid_pos).distance_to(center) / max_dist >= 0.55:
+			far.append(s)
+	if far.is_empty():
+		var farthest: Sector = candidates[0]
+		var farthest_dist: float = -1.0
+		for s: Sector in candidates:
+			var d: float = Vector2(s.grid_pos).distance_to(center)
+			if d > farthest_dist:
+				farthest_dist = d
+				farthest = s
+		return farthest.id
+	var best_sector: Sector = far[0]
+	var best_score: float = INF
+	for s: Sector in far:
+		var score: float = s.threat + rng.randf() * 0.05
+		if score < best_score:
+			best_score = score
+			best_sector = s
+	return best_sector.id
+
+
+## Рельеф, высоты, проходимость, точки ресурсов сектора.
+static func _fill_sector(sector: Sector, rng: DetRng, data: GameData) -> void:
+	var gen: Dictionary = data.config.get("generation", {}) as Dictionary
+	var water_level: float = float(gen.get("water_level", 0.26))
+	var hill_level: float = float(gen.get("hill_level", 0.56))
+	var mountain_level: float = float(gen.get("mountain_level", 0.74))
+	var noise_scale: float = float(gen.get("noise_scale", 0.16))
+	var forest_threshold: float = float(gen.get("forest_noise_threshold", 0.58))
+
+	# Шум рельефа и шум лесов — свои для каждого сектора.
+	var elevation_noise: ValueNoise = ValueNoise.new(rng.next_u32())
+	var forest_noise: ValueNoise = ValueNoise.new(rng.next_u32())
+	var offset: Vector2 = Vector2(rng.randf() * 1000.0, rng.randf() * 1000.0)
+
+	sector.cells.clear()
+	for y: int in range(sector.height):
+		for x: int in range(sector.width):
+			var c: SectorCell = SectorCell.new()
+			c.x = x
+			c.y = y
+			var e: float = elevation_noise.fbm(offset.x + float(x) * noise_scale, offset.y + float(y) * noise_scale, 3)
+			if e < water_level:
+				c.terrain = "water"
+			elif e < water_level + 0.06:
+				c.terrain = "lowland"
+			elif e < hill_level:
+				var f: float = forest_noise.fbm(offset.x + float(x) * noise_scale * 1.7, offset.y + float(y) * noise_scale * 1.7, 2)
+				c.terrain = "forest" if f > forest_threshold else "land"
+			elif e < mountain_level:
+				c.terrain = "hills"
+			else:
+				c.terrain = "mountain"
+			_apply_terrain(c, data)
+			sector.cells.append(c)
+
+	# Точки ресурсов: тип ресурса только на подходящем рельефе, плотность зависит от биома.
+	var res_ids: Array[String] = data.resource_ids()
+	var res_cfg: Dictionary = data.config.get("resources", {}) as Dictionary
+	var weight_values: Array = res_cfg.get("weights", [1.0, 4.0]) as Array
+	var weight_chances: Array = res_cfg.get("weight_chances", [0.85, 0.15]) as Array
+	var stock_min: float = float(gen.get("start_stock_min", 0.5))
+	var stock_max: float = float(gen.get("start_stock_max", 1.0))
+
+	for c: SectorCell in sector.cells:
+		if not c.passable:
+			continue
+		for res_id: String in res_ids:
+			var entry: Dictionary = data.resource_entry(res_id)
+			var allowed: Array = entry.get("terrain", []) as Array
+			if not allowed.has(c.terrain):
+				continue
+			var density: float = float(entry.get("density", 0.0))
+			var mult: float = data.biome_resource_multiplier(sector.biome, res_id)
+			if rng.chance(density * mult):
+				c.resource = res_id
+				c.max_amount = float(entry.get("cell_max", 10.0))
+				c.amount = c.max_amount * lerpf(stock_min, stock_max, rng.randf())
+				c.weight = float(weight_values[rng.pick_weighted(weight_chances)])
+				break  # одна точка ресурса на клетку
+
+	# В столичном секторе гарантируем стартовое дерево и железо.
+	if sector.is_capital:
+		_ensure_resource(sector, "wood", 6, rng, data)
+		_ensure_resource(sector, "iron", 3, rng, data)
+
+	# Базовые (стартовые) запасы сектора по типам ресурсов.
+	for res_id: String in res_ids:
+		sector.base_resources[res_id] = sector.total_resource(res_id)
+
+
+## Проставить высоту и проходимость по типу рельефа из terrain.json.
+static func _apply_terrain(c: SectorCell, data: GameData) -> void:
+	var t: Dictionary = data.terrain_entry(c.terrain)
+	c.height = int(t.get("height", 1))
+	c.passable = bool(t.get("passable", true))
+
+
+## Гарантировать в секторе минимум min_count клеток с ресурсом res_id.
+## Если подходящего рельефа нет, клетка превращается в первый допустимый для ресурса тип рельефа
+## (дерево — только в лесных клетках, поэтому лес «выращивается» явно и это видно на карте).
+static func _ensure_resource(sector: Sector, res_id: String, min_count: int, rng: DetRng, data: GameData) -> void:
+	var entry: Dictionary = data.resource_entry(res_id)
+	var allowed: Array = entry.get("terrain", []) as Array
+	if allowed.is_empty():
+		return
+	var count: int = 0
+	for c: SectorCell in sector.cells:
+		if c.resource == res_id:
+			count += 1
+	var guard: int = 0
+	while count < min_count and guard < 2000:
+		guard += 1
+		var c: SectorCell = sector.cell_at(rng.randi_range(0, sector.width - 1), rng.randi_range(0, sector.height - 1))
+		if c == null or not c.passable or c.resource != "" or c.terrain == "water":
+			continue
+		if not allowed.has(c.terrain):
+			c.terrain = String(allowed[0])
+			_apply_terrain(c, data)
+		c.resource = res_id
+		c.max_amount = float(entry.get("cell_max", 10.0))
+		c.amount = c.max_amount
+		c.weight = 1.0
+		count += 1
+
+
+## Столица: клетка не у края, проходимая, с проходимой площадкой 3x3 вокруг, без ресурса.
+static func _place_capital(planet: Planet, rng: DetRng) -> void:
+	var sector: Sector = planet.capital_sector()
+	if sector == null:
+		return
+	sector.is_capital = true
+
+	var candidates: Array[Vector2i] = []
+	var fallback: Array[Vector2i] = []
+	for y: int in range(sector.height):
+		for x: int in range(sector.width):
+			var c: SectorCell = sector.cell_at(x, y)
+			if c == null or not c.passable:
+				continue
+			fallback.append(Vector2i(x, y))
+			if x < 1 or y < 1 or x > sector.width - 2 or y > sector.height - 2:
+				continue
+			if _area_passable(sector, x, y):
+				candidates.append(Vector2i(x, y))
+
+	var best: Vector2i = Vector2i(-1, -1)
+	if not candidates.is_empty():
+		# Предпочитаем равнину; среди равных — детерминированный случайный выбор.
+		var best_score: float = -INF
+		var center: Vector2 = Vector2(float(sector.width - 1) * 0.5, float(sector.height - 1) * 0.5)
+		for pos: Vector2i in candidates:
+			var c: SectorCell = sector.cell_at_vec(pos)
+			var score: float = 0.0
+			if c.terrain == "land":
+				score += 1.0
+			elif c.terrain == "forest":
+				score += 0.6
+			elif c.terrain == "lowland":
+				score += 0.4
+			# Ближе к середине сектора — немного лучше.
+			score -= Vector2(pos).distance_to(center) * 0.02
+			score += rng.randf() * 0.01
+			if score > best_score:
+				best_score = score
+				best = pos
+	elif not fallback.is_empty():
+		best = fallback[rng.randi_range(0, fallback.size() - 1)]
+	else:
+		# Сектор целиком вода (крайне маловероятно): делаем центральную клетку сушей.
+		best = Vector2i(sector.width / 2, sector.height / 2)
+		var cc: SectorCell = sector.cell_at_vec(best)
+		cc.terrain = "land"
+		cc.passable = true
+		cc.height = 1
+		cc.clear_resource()
+
+	if best.x >= 0:
+		sector.cell_at_vec(best).clear_resource()
+	planet.capital_cell = best
+
+
+static func _area_passable(sector: Sector, cx: int, cy: int) -> bool:
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			var n: SectorCell = sector.cell_at(cx + dx, cy + dy)
+			if n == null or not n.passable:
+				return false
+	return true

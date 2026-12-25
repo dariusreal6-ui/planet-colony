@@ -1,0 +1,38 @@
+{
+  "wood": {
+    "title": "Дерево",
+    "kind": "renewable",
+    "p_base": 0.05,
+    "regen_amount": 1.0,
+    "cell_max": 20.0,
+    "terrain": ["forest"],
+    "density": 0.45,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "color": "#3f7d3a"
+  },
+  "iron": {
+    "title": "Железо",
+    "kind": "finite",
+    "p_base": 0.004,
+    "regen_amount": 1.0,
+    "cell_max": 40.0,
+    "terrain": ["land", "hills", "mountain"],
+    "density": 0.05,
+    "spawn_chance": 0.0004,
+    "requires_tech": "",
+    "color": "#8c8c96"
+  },
+  "metal": {
+    "title": "Металлы",
+    "kind": "finite",
+    "p_base": 0.002,
+    "regen_amount": 1.0,
+    "cell_max": 24.0,
+    "terrain": ["hills", "mountain"],
+    "density": 0.015,
+    "spawn_chance": 0.00015,
+    "requires_tech": "metallurgy",
+    "color": "#c9a227"
+  }
+}

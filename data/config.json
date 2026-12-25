@@ -1,0 +1,33 @@
+{
+  "seed": 20261225,
+  "planet": {
+    "sector_count": 6
+  },
+  "sector": {
+    "width": 16,
+    "height": 16
+  },
+  "tick": {
+    "rate": 10,
+    "max_ticks_per_frame": 5
+  },
+  "resources": {
+    "regen_cycle_ticks": 50,
+    "weights": [1.0, 4.0],
+    "weight_chances": [0.85, 0.15]
+  },
+  "pathfinding": {
+    "max_climb": 1,
+    "climb_cost_penalty": 0.5,
+    "diagonal": true
+  },
+  "generation": {
+    "water_level": 0.26,
+    "hill_level": 0.56,
+    "mountain_level": 0.74,
+    "noise_scale": 0.16,
+    "forest_noise_threshold": 0.58,
+    "start_stock_min": 0.5,
+    "start_stock_max": 1.0
+  }
+}
