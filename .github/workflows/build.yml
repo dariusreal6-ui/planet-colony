@@ -1,0 +1,65 @@
+name: Build release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Godot 4.3
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.3.0
+          use-dotnet: false
+
+      - name: Download export templates
+        run: |
+          curl -sSL -o /tmp/templates.tpz \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          unzip -q -j /tmp/templates.tpz "templates/*" -d ~/.local/share/godot/export_templates/4.3.stable
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Run core tests
+        run: |
+          godot --headless --path . --script res://tests/run_tests.gd 2>&1 | tee test.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Export Linux
+        run: |
+          mkdir -p build/linux build/windows dist
+          godot --headless --path . --export-release "Linux" build/linux/planet-colony.x86_64
+
+      - name: Export Windows
+        run: godot --headless --path . --export-release "Windows Desktop" build/windows/planet-colony.exe
+
+      - name: Pack archives
+        run: |
+          cd build/linux && zip -q -r ../../dist/PlanetColony-linux-x64.zip planet-colony.x86_64 planet-colony.pck && cd ../..
+          cd build/windows && zip -q -r ../../dist/PlanetColony-windows-x64.zip planet-colony.exe planet-colony.console.exe planet-colony.pck && cd ../..
+          ls -la dist
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: planet-colony-builds
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Attach builds to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

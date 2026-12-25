@@ -38,6 +38,9 @@
   остальные команды возвращают явный отказ с причиной.
 - **Генерация мира** — только по `seed` через `DetRng` (xorshift32) и `ValueNoise`; глобальные
   `randf()/randi()` в ядре не используются, поэтому одинаковый seed даёт одинаковую планету.
+  `DetRng.chance()` и `DetRng.pick_weighted()` вызывают `self.randf()` явно: без `self` внутри
+  класса срабатывал встроенный `randf()` движка, и генерация переставала быть детерминированной
+  (тесты это ловят — см. «ГПСЧ (детерминизм)»).
 
 ## Запуск
 
@@ -56,6 +59,25 @@ godot --headless --path . --script res://tests/run_tests.gd
 Код возврата тестов: `0` — всё прошло, `1` — есть провалы.
 
 Управление в окне: `Space` — пауза, `=`, `Esc` — выход. Аргумент `-- --seed=12345` задаёт seed.
+
+## Сборка
+
+Пресеты экспорта лежат в `export_presets.cfg` (Linux и Windows Desktop, x86_64). Нужны
+экспортные шаблоны Godot 4.3 (`Godot_v4.3-stable_export_templates.tpz` → распаковать в
+`~/.local/share/godot/export_templates/4.3.stable/`).
+
+```bash
+# Linux: build/linux/planet-colony.x86_64 + planet-colony.pck
+godot --headless --path . --export-release "Linux" build/linux/planet-colony.x86_64
+
+# Windows: build/windows/planet-colony.exe (+ .console.exe для вывода в консоль) + .pck
+godot --headless --path . --export-release "Windows Desktop" build/windows/planet-colony.exe
+```
+
+Запуск собранной Linux-версии: `./planet-colony.x86_64 --headless --quit-after 90 -- --seed=777`
+(файл `.pck` должен лежать рядом с бинарником). Кнопка `Planet Colony` в CI или вручную —
+`.github/workflows/build.yml` прогоняет тесты, собирает обе платформы и прикладывает архивы
+к релизу по тегу `v*`.
 
 ### Зеркальная проверка без Godot
 

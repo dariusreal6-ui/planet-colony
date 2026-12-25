@@ -1,4 +1,7 @@
 # Godot 4
 .godot/
 *.translation
-export_presets.cfg
+
+# Сборки
+build/
+dist/

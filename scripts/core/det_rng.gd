@@ -42,17 +42,18 @@ func chance(probability: float) -> bool:
 		return false
 	if probability >= 1.0:
 		return true
-	return randf() < probability
+	return self.randf() < probability
 
 
 ## Взвешенный выбор индекса из массива весов (веса > 0).
+## Важно: только self.randf(), иначе внутри класса вызовется глобальный randf() движка.
 func pick_weighted(weights: Array) -> int:
 	var total: float = 0.0
 	for w: Variant in weights:
 		total += maxf(0.0, float(w))
 	if total <= 0.0:
 		return 0
-	var roll: float = randf() * total
+	var roll: float = self.randf() * total
 	var acc: float = 0.0
 	for i: int in range(weights.size()):
 		acc += maxf(0.0, float(weights[i]))

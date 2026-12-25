@@ -58,6 +58,22 @@ static func _test_rng() -> bool:
 
 	var r4: DetRng = DetRng.new(7)
 	t.check(r4.pick_weighted([0.0, 0.0, 3.0]) == 2, "pick_weighted выбирает единственный ненулевой вес")
+
+	# chance() и pick_weighted() обязаны брать случайность из своего потока, а не из глобального RNG.
+	var w_a: DetRng = DetRng.new(SEED_A)
+	var w_b: DetRng = DetRng.new(SEED_A)
+	var same_chance: bool = true
+	var same_pick: bool = true
+	for i: int in range(200):
+		if w_a.chance(0.5) != w_b.chance(0.5):
+			same_chance = false
+		if w_a.pick_weighted([1.0, 2.0, 3.0, 4.0]) != w_b.pick_weighted([1.0, 2.0, 3.0, 4.0]):
+			same_pick = false
+	t.check(same_chance, "chance() детерминирован при одинаковом seed")
+	t.check(same_pick, "pick_weighted() детерминирован при одинаковом seed")
+	var s_before: int = w_a.get_state()
+	w_a.chance(0.5)
+	t.check(w_a.get_state() != s_before, "chance() расходует собственный поток ГПСЧ")
 	return t.finish()
 
 
