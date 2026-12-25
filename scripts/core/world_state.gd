@@ -599,9 +599,19 @@ func state_hash() -> int:
 		if t != null:
 			lines.append("task %d %s %d %.4f/%.4f" % [t.id, t.kind, t.colony_id, t.work_done, t.work_required])
 	# Этап 6: разведка и кулдауны грабежа — состояние симуляции (команды EXPLORE/LOOT_SETTLEMENT).
-	for key: Variant in explored.keys():
-		lines.append("explored %d %s" % [int(key), canonical(explored[key])])
-	for key: Variant in loot_cooldowns.keys():
+	var exp_ids: Array = explored.keys()
+	exp_ids.sort()
+	for key: Variant in exp_ids:
+		var secs: Array = (explored[key] as Dictionary).keys()
+		secs.sort()
+		var parts: PackedStringArray = PackedStringArray()
+		for sid: Variant in secs:
+			if bool((explored[key] as Dictionary)[sid]):
+				parts.append(str(int(sid)))
+		lines.append("explored %d %s" % [int(key), ",".join(parts)])
+	var cd_ids: Array = loot_cooldowns.keys()
+	cd_ids.sort()
+	for key: Variant in cd_ids:
 		lines.append("loot_cd %d %d" % [int(key), int(loot_cooldowns[key])])
 	lines.append("next_ids=%d,%d,%d,%d,%d,%d,%d" % [next_unit_id, next_colony_id, next_task_id, next_building_id, next_stockpile_id, command_queue.count, next_command_seq])
 	var pids: Array[int] = player_ids.duplicate()

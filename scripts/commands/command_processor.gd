@@ -130,7 +130,7 @@ func _execute_internal(command: Command) -> Dictionary:
 		and t != Command.FOUND_SETTLEMENT and t != Command.DESTROY_SETTLEMENT \
 		and t != Command.RENAME_SETTLEMENT and t != Command.LOOT_SETTLEMENT \
 		and t != Command.SEND_RESOURCES and t != Command.SET_ALLIANCE \
-		and t != Command.EXPLORE
+		and t != Command.EXPLORE and t != Command.INVADE_SETTLEMENT
 	if needs_units:
 		if not _owns_units(command.player, command.unit_ids):
 			return {"ok": false, "reason": "not_owner"}
@@ -294,7 +294,7 @@ func _do_attack(command: Command) -> Dictionary:
 	var started: int = 0
 	for uid: int in command.unit_ids:
 		var u: Unit = world.units.get(uid, null) as Unit
-		if u == null or u.sector_id != target.sector_id:
+		if u == null or u.owner != command.player or u.sector_id != target.sector_id:
 			continue
 		u.clear_work_order()
 		u.order_kind = Unit.ORDER_ATTACK
@@ -954,7 +954,7 @@ func _do_invade_settlement(command: Command) -> Dictionary:
 	var attackers: int = 0
 	for uid: int in command.unit_ids:
 		var u: Unit = world.units.get(uid, null) as Unit
-		if u == null or u.sector_id != target.sector_id:
+		if u == null or u.owner != command.player or u.sector_id != target.sector_id:
 			continue
 		var nearest: Unit = _nearest_unit(u, defenders)
 		if nearest == null:
