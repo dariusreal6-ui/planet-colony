@@ -49,10 +49,16 @@ func execute(command: Command) -> Dictionary:
 func _execute_internal(command: Command) -> Dictionary:
 	if command == null:
 		return {"ok": false, "reason": "null command"}
-	if not _owns_units(command.player, command.unit_ids):
+	var t: String = command.type
+	# Команды, которым нужен отряд юнитов, проверяют владение. Стройка/стадия/основание
+	# колонии могут прийти без юнитов (работа — задача, работники подключаются отдельно).
+	var needs_units: bool = t != Command.BUILD and t != Command.UPGRADE_COLONY and t != Command.FOUND_COLONY
+	if needs_units:
+		if not _owns_units(command.player, command.unit_ids):
+			return {"ok": false, "reason": "not owner"}
+	elif not command.unit_ids.is_empty() and not _owns_units(command.player, command.unit_ids):
 		return {"ok": false, "reason": "not owner"}
 	# Обычные сравнения вместо match: константы другого класса надёжнее работают как значения.
-	var t: String = command.type
 	if t == Command.MOVE:
 		return _do_move(command)
 	if t == Command.STOP:
@@ -60,13 +66,17 @@ func _execute_internal(command: Command) -> Dictionary:
 	if t == Command.ATTACK:
 		return {"ok": false, "reason": "combat is stage 3"}
 	if t == Command.PATROL:
-		return {"ok": false, "reason": "patrol is stage 2"}
+		return _do_patrol(command)
 	if t == Command.BUILD:
-		return {"ok": false, "reason": "construction is stage 2"}
+		return _do_build(command)
 	if t == Command.GATHER:
-		return {"ok": false, "reason": "gathering is stage 2"}
+		return _do_gather(command)
 	if t == Command.RESEARCH:
 		return {"ok": false, "reason": "research is stage 5"}
+	if t == Command.FOUND_COLONY:
+		return _do_found_colony(command)
+	if t == Command.UPGRADE_COLONY:
+		return _do_upgrade_colony(command)
 	return {"ok": false, "reason": "unknown command: " + t}
 
 
@@ -86,6 +96,10 @@ func _do_move(command: Command) -> Dictionary:
 	var failed: int = 0
 	for uid: int in command.unit_ids:
 		var u: Unit = world.units[uid]
+		# Новый приказ движения отменяет прежнюю работу и патруль.
+		u.clear_work_order()
+		u.patrol_points.clear()
+		u.patrol_index = 0
 		if sim.movement.issue_move(world, u, command.target_cell):
 			moved += 1
 		else:
@@ -99,3 +113,221 @@ func _do_stop(command: Command) -> Dictionary:
 	for uid: int in command.unit_ids:
 		(world.units[uid] as Unit).clear_orders()
 	return {"ok": true, "reason": "", "stopped": command.unit_ids.size()}
+
+
+# ---------------------------------------------------------------- Этап 2: добыча и патруль
+
+func _do_gather(command: Command) -> Dictionary:
+	var sector_cell: Vector2i = command.target_cell
+	var assigned: int = 0
+	var failed: int = 0
+	var reason: String = ""
+	for uid: int in command.unit_ids:
+		var u: Unit = world.units[uid]
+		var err: String = _assign_gather(u, sector_cell)
+		if err == "":
+			assigned += 1
+		else:
+			failed += 1
+			if reason == "":
+				reason = err
+	if assigned == 0:
+		return {"ok": false, "reason": reason if reason != "" else "cannot gather", "assigned": 0, "failed": failed}
+	return {"ok": true, "reason": "", "assigned": assigned, "failed": failed}
+
+
+## Назначить колонисту добычу в клетке. Возвращает "" при успехе, иначе причину отказа.
+func _assign_gather(u: Unit, cell: Vector2i) -> String:
+	var sector: Sector = world.get_sector(u.sector_id)
+	if sector == null:
+		return "no sector"
+	var c: SectorCell = sector.cell_at_vec(cell)
+	if c == null or c.resource == "":
+		return "no resource"
+	if not world.is_resource_unlocked(c.resource, data):
+		return "resource locked"
+	if u.skill_level("gather") <= 0:
+		return "no gather skill"
+	if world.get_colony(u.colony_id) == null:
+		return "no colony"
+	var spot_ok: bool = _send_near(u, cell)
+	if not spot_ok:
+		return "unreachable"
+	u.order_kind = Unit.ORDER_GATHER
+	u.order_cell = cell
+	u.order_task_id = 0
+	u.patrol_points.clear()
+	return ""
+
+
+func _do_patrol(command: Command) -> Dictionary:
+	var points: Array[Vector2i] = []
+	for p: Variant in (command.params.get("points", []) as Array):
+		var arr: Array = p as Array
+		if arr.size() >= 2:
+			points.append(Vector2i(int(arr[0]), int(arr[1])))
+	if points.size() < 2:
+		return {"ok": false, "reason": "patrol needs 2+ points"}
+	var started: int = 0
+	var failed: int = 0
+	for uid: int in command.unit_ids:
+		var u: Unit = world.units[uid]
+		u.clear_work_order()
+		u.patrol_points = points.duplicate()
+		u.patrol_index = -1
+		if sim.movement.issue_move(world, u, u.patrol_points[0]):
+			u.patrol_index = 0
+			started += 1
+		else:
+			# Первая точка недостижима — пробуем остальные.
+			var ok_any: bool = false
+			for i: int in range(1, points.size()):
+				if sim.movement.issue_move(world, u, points[i]):
+					u.patrol_index = i
+					ok_any = true
+					break
+			if ok_any:
+				started += 1
+			else:
+				u.patrol_points.clear()
+				failed += 1
+	if started == 0:
+		return {"ok": false, "reason": "unreachable", "started": 0, "failed": failed}
+	return {"ok": true, "reason": "", "started": started, "failed": failed}
+
+
+## Отправить юнита в клетку или на соседнюю с ней (по Чебышёву <= 1).
+## Возвращает false, если дойти нельзя. Если юнит уже рядом — путь не нужен.
+func _send_near(u: Unit, target: Vector2i) -> bool:
+	if maxi(absi(u.cell.x - target.x), absi(u.cell.y - target.y)) <= 1:
+		return true
+	var sector: Sector = world.get_sector(u.sector_id)
+	if sector == null:
+		return false
+	for dy: int in range(-1, 2):
+		for dx: int in range(-1, 2):
+			if dx == 0 and dy == 0:
+				continue
+			var spot: Vector2i = Vector2i(target.x + dx, target.y + dy)
+			var c: SectorCell = sector.cell_at_vec(spot)
+			if c == null or not c.passable or not c.is_free():
+				continue
+			if sim.movement.issue_move(world, u, spot):
+				return true
+	return sim.movement.issue_move(world, u, target)
+
+
+# ---------------------------------------------------------------- Этап 2: колонии и стройка
+
+func _do_build(command: Command) -> Dictionary:
+	var colony_id: int = int(command.params.get("colony_id", 0))
+	var colony: Colony = world.get_colony(colony_id)
+	if colony == null:
+		return {"ok": false, "reason": "no colony"}
+	if colony.owner != command.player:
+		return {"ok": false, "reason": "not owner"}
+	var type_id: String = String(command.params.get("type_id", ""))
+	var entry: Dictionary = data.building_entry(type_id)
+	if entry.is_empty():
+		return {"ok": false, "reason": "unknown building"}
+	var tech: String = String(entry.get("requires_tech", ""))
+	if tech != "" and not world.has_tech(tech):
+		return {"ok": false, "reason": "tech required"}
+	var cell: Vector2i = command.target_cell
+	var sector: Sector = world.get_sector(colony.sector_id)
+	if sector == null:
+		return {"ok": false, "reason": "no sector"}
+	var c: SectorCell = sector.cell_at_vec(cell)
+	if c == null or not c.passable:
+		return {"ok": false, "reason": "bad cell"}
+	if not c.is_free():
+		return {"ok": false, "reason": "cell occupied"}
+	var radius: int = int(entry.get("radius", 4))
+	if maxi(absi(cell.x - colony.cell.x), absi(cell.y - colony.cell.y)) > radius:
+		return {"ok": false, "reason": "out of colony radius"}
+	var cost: Dictionary = entry.get("cost", {}) as Dictionary
+	if not colony.pay(cost):
+		return {"ok": false, "reason": "not enough resources"}
+	var building: Building = world.add_building(colony, type_id, colony.sector_id, cell, float(entry.get("work", 0.0)))
+	# Стройплощадка занимает клетку: юниты в неё не входят.
+	if c.is_free():
+		c.occupant_id = building.id
+		c.occupant_kind = "building"
+	var task: WorkTask = world.add_work_task(WorkTask.CONSTRUCT, colony.id, cell, float(entry.get("work", 0.0)), building, colony.sector_id, command.player)
+	var assigned: int = _assign_workers(command.unit_ids, task, cell)
+	return {"ok": true, "reason": "", "building_id": building.id, "task_id": task.id, "workers": assigned}
+
+
+func _do_upgrade_colony(command: Command) -> Dictionary:
+	var colony_id: int = int(command.params.get("colony_id", 0))
+	var colony: Colony = world.get_colony(colony_id)
+	if colony == null:
+		return {"ok": false, "reason": "no colony"}
+	if colony.owner != command.player:
+		return {"ok": false, "reason": "not owner"}
+	var next_entry: Dictionary = colony.next_stage_entry(data)
+	if next_entry.is_empty():
+		return {"ok": false, "reason": "max stage"}
+	for key: Variant in world.work_tasks.keys():
+		var t: WorkTask = world.work_tasks[key]
+		if t.kind == WorkTask.UPGRADE and t.colony_id == colony.id:
+			return {"ok": false, "reason": "upgrade in progress"}
+	var cost: Dictionary = next_entry.get("cost", {}) as Dictionary
+	if not colony.pay(cost):
+		return {"ok": false, "reason": "not enough resources"}
+	var task: WorkTask = world.add_work_task(WorkTask.UPGRADE, colony.id, colony.cell, float(next_entry.get("work", 0.0)), null, colony.sector_id, command.player)
+	var assigned: int = _assign_workers(command.unit_ids, task, colony.cell)
+	return {"ok": true, "reason": "", "task_id": task.id, "workers": assigned}
+
+
+func _do_found_colony(command: Command) -> Dictionary:
+	var cell: Vector2i = command.target_cell
+	if command.unit_ids.is_empty():
+		return {"ok": false, "reason": "no colonist"}
+	var founder: Unit = world.units[command.unit_ids[0]]
+	if not founder.is_colonist():
+		return {"ok": false, "reason": "not a colonist"}
+	var sector: Sector = world.get_sector(founder.sector_id)
+	if sector == null:
+		return {"ok": false, "reason": "no sector"}
+	var c: SectorCell = sector.cell_at_vec(cell)
+	if c == null or not c.passable:
+		return {"ok": false, "reason": "bad cell"}
+	if founder.cell != cell:
+		return {"ok": false, "reason": "colonist must stand on the cell"}
+	var found_cfg: Dictionary = data.colony_cfg("found", {}) as Dictionary
+	var min_dist: int = int(found_cfg.get("min_distance", 4))
+	for key: Variant in world.colonies.keys():
+		var other: Colony = world.colonies[key]
+		if other.sector_id == founder.sector_id:
+			if maxi(absi(other.cell.x - cell.x), absi(other.cell.y - cell.y)) < min_dist:
+				return {"ok": false, "reason": "too close to another colony"}
+	var parent: Colony = world.get_colony(founder.colony_id)
+	if parent == null:
+		return {"ok": false, "reason": "founder has no colony"}
+	if not parent.pay(found_cfg.get("cost", {}) as Dictionary):
+		return {"ok": false, "reason": "not enough resources"}
+	var task: WorkTask = world.add_work_task(WorkTask.FOUND, parent.id, cell, float(found_cfg.get("work", 0.0)), null, founder.sector_id, command.player)
+	var assigned: int = _assign_workers(command.unit_ids, task, cell)
+	return {"ok": true, "reason": "", "task_id": task.id, "workers": assigned}
+
+
+## Подключить перечисленных юнитов к задаче: приказ ORDER_BUILD и путь к месту работы.
+func _assign_workers(unit_ids: Array[int], task: WorkTask, work_cell: Vector2i) -> int:
+	var assigned: int = 0
+	for uid: int in unit_ids:
+		if not world.units.has(uid):
+			continue
+		var u: Unit = world.units[uid]
+		if u.sector_id != task.sector_id:
+			continue
+		if u.skill_level("build") <= 0:
+			continue
+		u.clear_work_order()
+		u.patrol_points.clear()
+		u.order_kind = Unit.ORDER_BUILD
+		u.order_task_id = task.id
+		u.order_cell = work_cell
+		_send_near(u, work_cell)
+		assigned += 1
+	return assigned

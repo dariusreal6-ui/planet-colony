@@ -1,13 +1,18 @@
 class_name Simulation
 extends RefCounted
 ## Фиксированный тик симуляции: вызывает системы в строгом порядке.
-## Порядок: ресурсы -> движение -> бой -> строительство.
+## Порядок: ресурсы -> движение -> добыча -> бой -> строительство -> колонии.
+## Добыча идёт до строительства (собранное попадает на склад в этом же тике),
+## колонии — последними: плодородие учитывает давление добычи за весь тик.
 ## Не зависит от кадров отрисовки, поэтому детерминирован при одинаковом входе.
 
 var world: WorldState = null
 var data: GameData = null
 var systems: Array[SimSystem] = []
 var movement: MovementSystem = null
+var gather: GatherSystem = null
+var construction: ConstructionSystem = null
+var colonies: ColonySystem = null
 
 var _pending_ticks: float = 0.0
 
@@ -17,11 +22,16 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 	data = p_data
 	var regen: ResourceRegenSystem = ResourceRegenSystem.new(p_data)
 	movement = MovementSystem.new(p_data)
-	# Порядок систем фиксирован и важен: ресурсы -> движение -> бой -> строительство.
+	gather = GatherSystem.new(p_data)
+	construction = ConstructionSystem.new(p_data)
+	colonies = ColonySystem.new(p_data)
+	# Порядок систем фиксирован и важен.
 	systems.append(regen)
 	systems.append(movement)
+	systems.append(gather)
 	systems.append(CombatSystem.new())
-	systems.append(ConstructionSystem.new())
+	systems.append(construction)
+	systems.append(colonies)
 
 
 ## Один логический тик. dt фиксирован (1.0 / tick_rate), но передаётся явно.

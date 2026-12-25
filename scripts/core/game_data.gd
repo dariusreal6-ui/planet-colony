@@ -10,6 +10,10 @@ var resources: Dictionary = {}
 var terrain: Dictionary = {}
 var biomes: Dictionary = {}
 var tech_tree: Dictionary = {}
+var colony: Dictionary = {}
+var colonists: Dictionary = {}
+var skills: Dictionary = {}
+var buildings: Dictionary = {}
 
 static var _instance: GameData = null
 
@@ -27,6 +31,10 @@ func load_all(dir: String = DATA_DIR) -> void:
 	terrain = _read_json(dir + "/terrain.json")
 	biomes = _read_json(dir + "/biomes.json")
 	tech_tree = _read_json(dir + "/tech_tree.json")
+	colony = _read_json(dir + "/colony.json")
+	colonists = _read_json(dir + "/colonists.json")
+	skills = _read_json(dir + "/skills.json")
+	buildings = _read_json(dir + "/buildings.json")
 
 
 func _read_json(path: String) -> Dictionary:
@@ -99,3 +107,60 @@ func biome_resource_multiplier(biome_id: String, res_id: String) -> float:
 	var b: Dictionary = biome_entry(biome_id)
 	var mults: Dictionary = b.get("resource_multiplier", {}) as Dictionary
 	return float(mults.get(res_id, 1.0))
+
+
+# ---------- Этап 2: колонии, колонисты, навыки, постройки ----------
+
+func colony_stages() -> Array:
+	return colony.get("stages", []) as Array
+
+
+func colony_cfg(key: String, default_value: Variant = 0.0) -> Variant:
+	return colony.get(key, default_value)
+
+
+func colonist_entry(type_id: String) -> Dictionary:
+	return colonists.get(type_id, {}) as Dictionary
+
+
+func colonist_ids() -> Array[String]:
+	var out: Array[String] = []
+	for key: Variant in colonists.keys():
+		out.append(String(key))
+	return out
+
+
+func skill_entry(skill_id: String) -> Dictionary:
+	return skills.get(skill_id, {}) as Dictionary
+
+
+func skill_rate_per_level(skill_id: String) -> float:
+	return float(skill_entry(skill_id).get("rate_per_level", 0.5))
+
+
+func skill_xp_per_level(skill_id: String) -> float:
+	return float(skill_entry(skill_id).get("xp_per_level", 10.0))
+
+
+func skill_max_level(skill_id: String) -> int:
+	return maxi(1, int(skill_entry(skill_id).get("max_level", 5)))
+
+
+func building_entry(type_id: String) -> Dictionary:
+	return buildings.get(type_id, {}) as Dictionary
+
+
+func building_ids() -> Array[String]:
+	var out: Array[String] = []
+	for key: Variant in buildings.keys():
+		out.append(String(key))
+	return out
+
+
+func building_provides(type_id: String) -> Dictionary:
+	return building_entry(type_id).get("provides", {}) as Dictionary
+
+
+## Стартовые настройки из config.json: сколько колонистов и ресурсов на старте.
+func start_cfg() -> Dictionary:
+	return config.get("start", {}) as Dictionary

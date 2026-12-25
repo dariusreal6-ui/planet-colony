@@ -1,0 +1,16 @@
+{
+  "gather": {
+    "title": "Добыча",
+    "rate_per_level": 0.5,
+    "xp_per_level": 10.0,
+    "max_level": 5,
+    "description": "Скорость сбора: rate_per_level * уровень навыка, единиц ресурса в секунду."
+  },
+  "build": {
+    "title": "Строительство",
+    "rate_per_level": 0.5,
+    "xp_per_level": 8.0,
+    "max_level": 5,
+    "description": "Скорость стройки: rate_per_level * уровень навыка, единиц работы в секунду."
+  }
+}

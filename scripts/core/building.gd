@@ -1,0 +1,13 @@
+class_name Building
+extends RefCounted
+## Постойка колонии (дом, ферма...). Создаётся как стройплощадка и становится готовой,
+## когда ConstructionSystem накопит нужный объём работы.
+
+var id: int = 0
+var colony_id: int = 0
+var type_id: String = ""
+var sector_id: int = 0
+var cell: Vector2i = Vector2i.ZERO
+var complete: bool = false
+var work_done: float = 0.0
+var work_required: float = 0.0

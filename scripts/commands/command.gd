@@ -10,6 +10,9 @@ const PATROL: String = "patrol"
 const BUILD: String = "build"
 const GATHER: String = "gather"
 const RESEARCH: String = "research"
+## Этап 2: основать колонию и поднять её стадию.
+const FOUND_COLONY: String = "found_colony"
+const UPGRADE_COLONY: String = "upgrade_colony"
 
 var type: String = ""
 ## Инициатор: id фракции (игрока).
@@ -53,6 +56,63 @@ static func make_attack(player_id: int, units: Array, target_unit_id: int) -> Co
 	c.player = player_id
 	c.unit_ids = _to_ids(units)
 	c.target_id = target_unit_id
+	return c
+
+
+## Добыча: колонисты идут к клетке с ресурсом и собирают его на склад колонии.
+static func make_gather(player_id: int, units: Array, resource_cell: Vector2i) -> Command:
+	var c: Command = Command.new()
+	c.type = GATHER
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_cell = resource_cell
+	return c
+
+
+## Патруль: юниты ходят по кругу через указанные точки (по порядку).
+static func make_patrol(player_id: int, units: Array, points: Array) -> Command:
+	var c: Command = Command.new()
+	c.type = PATROL
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	var pts: Array = []
+	for p: Variant in points:
+		if p is Vector2i:
+			pts.append([(p as Vector2i).x, (p as Vector2i).y])
+	c.params["points"] = pts
+	return c
+
+
+## Постройка здания в колонии: colony_id — в какой колонии, type_id — тип из buildings.json,
+## cell — клетка стройплощадки.
+static func make_build(player_id: int, colony_id: int, type_id: String, cell: Vector2i, units: Array = []) -> Command:
+	var c: Command = Command.new()
+	c.type = BUILD
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_cell = cell
+	c.params["colony_id"] = colony_id
+	c.params["type_id"] = type_id
+	return c
+
+
+## Основать колонию: колонисты (unit_ids) должны стоять в клетке cell.
+static func make_found_colony(player_id: int, units: Array, cell: Vector2i) -> Command:
+	var c: Command = Command.new()
+	c.type = FOUND_COLONY
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_cell = cell
+	return c
+
+
+## Поднять стадию колонии (стоимость и работа — из colony.json, stages[stage+1]).
+static func make_upgrade_colony(player_id: int, colony_id: int, units: Array = []) -> Command:
+	var c: Command = Command.new()
+	c.type = UPGRADE_COLONY
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.params["colony_id"] = colony_id
 	return c
 
 

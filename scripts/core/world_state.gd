@@ -11,6 +11,16 @@ var tick: int = 0
 var units: Dictionary = {}
 var next_unit_id: int = 1
 
+## Колонии: id -> Colony.
+var colonies: Dictionary = {}
+var next_colony_id: int = 1
+## Задачи на работу: id -> WorkTask.
+var work_tasks: Dictionary = {}
+var next_task_id: int = 1
+## Постройки: id -> Building (владелец — colony_id в самом здании).
+var buildings: Dictionary = {}
+var next_building_id: int = 1
+
 ## Исследованные технологии: id -> true. На этапе 1 дерево общее, флаг shared в tech_tree.json.
 var techs: Dictionary = {}
 
@@ -22,6 +32,98 @@ func get_sector(sector_id: int) -> Sector:
 	if planet == null:
 		return null
 	return planet.get_sector(sector_id)
+
+
+func get_colony(colony_id: int) -> Colony:
+	return colonies.get(colony_id, null) as Colony
+
+
+func get_building(building_id: int) -> Building:
+	return buildings.get(building_id, null) as Building
+
+
+func get_task(task_id: int) -> WorkTask:
+	return work_tasks.get(task_id, null) as WorkTask
+
+
+## Колонии фракции в порядке id (детерминированный обход).
+func colonies_of(owner: int) -> Array[Colony]:
+	var out: Array[Colony] = []
+	var ids: Array = colonies.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var c: Colony = colonies[key]
+		if c.owner == owner:
+			out.append(c)
+	return out
+
+
+## Колония, которой принадлежит клетка (та же секторная клетка центра колонии).
+func colony_at(sector_id: int, cell: Vector2i) -> Colony:
+	var ids: Array = colonies.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var c: Colony = colonies[key]
+		if c.sector_id == sector_id and c.cell == cell:
+			return c
+	return null
+
+
+## Создать колонию в клетке сектора. Не проверяет валидность места — это делает команда.
+func create_colony(owner: int, sector_id: int, cell: Vector2i) -> Colony:
+	var c: Colony = Colony.new()
+	c.id = next_colony_id
+	next_colony_id += 1
+	c.owner = owner
+	c.sector_id = sector_id
+	c.cell = cell
+	c.founded_tick = tick
+	colonies[c.id] = c
+	return c
+
+
+## Поставить задачу на работу над зданием/стадией/основанием колонии.
+## sector_id — где физически идёт работа (для FOUND он задаётся явно).
+func add_work_task(kind: String, colony_id: int, cell: Vector2i, work_required: float, building: Building = null, sector_id: int = -1, owner: int = 0) -> WorkTask:
+	var task: WorkTask = WorkTask.new()
+	task.id = next_task_id
+	next_task_id += 1
+	task.kind = kind
+	task.colony_id = colony_id
+	task.cell = cell
+	task.work_required = maxf(work_required, 0.0)
+	task.building = building
+	task.owner = owner
+	var colony: Colony = get_colony(colony_id)
+	if sector_id >= 0:
+		task.sector_id = sector_id
+	elif colony != null:
+		task.sector_id = colony.sector_id
+	elif building != null:
+		task.sector_id = building.sector_id
+	work_tasks[task.id] = task
+	return task
+
+
+## Создать стройплощадку здания в колонии (без оплаты — оплата в команде).
+func add_building(colony: Colony, type_id: String, sector_id: int, cell: Vector2i, work_required: float) -> Building:
+	var b: Building = Building.new()
+	b.id = next_building_id
+	next_building_id += 1
+	b.colony_id = colony.id
+	b.type_id = type_id
+	b.sector_id = sector_id
+	b.cell = cell
+	b.work_required = maxf(work_required, 0.0)
+	b.complete = b.work_required <= 0.0
+	buildings[b.id] = b
+	colony.buildings.append(b)
+	return b
+
+
+## Убрать все задачи, связанные с колонией/зданием (при отмене или сносе).
+func remove_task(task_id: int) -> void:
+	work_tasks.erase(task_id)
 
 
 func has_tech(tech_id: String) -> bool:
@@ -47,6 +149,28 @@ func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = nul
 		if c != null and c.is_free():
 			c.occupant_id = u.id
 			c.occupant_kind = "unit"
+	return u
+
+
+## Спавн колониста: поля из colonists.json (type_id), базовые навыки из skills.json.
+func spawn_colonist(owner: int, sector_id: int, cell: Vector2i, data: GameData) -> Unit:
+	if data == null:
+		return null
+	var type_id: String = "settler"
+	if data.colonist_entry(type_id).is_empty():
+		var ids: Array[String] = data.colonist_ids()
+		if ids.is_empty():
+			return null
+		type_id = ids[0]
+	var entry: Dictionary = data.colonist_entry(type_id)
+	var u: Unit = spawn_unit(owner, sector_id, cell, data)
+	u.type_id = type_id
+	u.max_hp = float(entry.get("hp", 60.0))
+	u.hp = u.max_hp
+	u.speed = float(entry.get("speed", 2.0))
+	var start_skills: Dictionary = entry.get("skills", {}) as Dictionary
+	for key: Variant in start_skills.keys():
+		u.skills[String(key)] = int(start_skills[key])
 	return u
 
 
