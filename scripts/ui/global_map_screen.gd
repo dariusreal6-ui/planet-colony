@@ -1,0 +1,645 @@
+class_name GlobalMapScreen
+extends Control
+## Глобальная карта планеты (этап 6, фаза визуала): сетка секторов, биомные тайлы
+## (кэшированные 32x32 текстуры VisualAssets с 3 вариациями), цвет границы по фракции
+## владельца, маркер поселения, туман (неразведанные сектора затемнены), подпись под
+## курсором. Меню ПКМ строится ТОЛЬКО из session.commands.query_actions(player, sector):
+## UI не решает, что доступно — только показывает {action, enabled, reason} и отправляет
+## выбранное действие командой в CommandQueue (мир меняется только командами).
+## Отрисовка и меню НИЧЕГО не пишут в WorldState.
+
+signal enter_colony_requested(sector_id: int)
+signal back_requested
+
+const SECTOR_PX: float = 148.0
+const HUD_HEIGHT: int = 54
+const ZOOM_MIN: float = 0.7
+const ZOOM_MAX: float = 2.0
+const ZOOM_STEP: float = 1.15
+const LOCAL_PLAYER: int = 1
+
+## Подписи действий меню ПКМ (тексты интерфейса; доступность — из query_actions).
+const ACTION_TITLES: Dictionary = {
+	"found_settlement": "Основать поселение",
+	"explore": "Разведать",
+	"enter_colony": "Войти в поселение",
+	"rename_settlement": "Переименовать",
+	"send_resources": "Отправить ресурсы",
+	"destroy_settlement": "Уничтожить поселение",
+	"invade_settlement": "Атаковать",
+	"loot_settlement": "Разграбить",
+	"set_alliance": "Предложить союз",
+}
+
+const REASON_TITLES: Dictionary = {
+	"too_close": "слишком далеко от своих поселений",
+	"sector_occupied": "сектор уже занят",
+	"sector_owned": "сектор принадлежит другому",
+	"not enough resources": "не хватает ресурсов",
+	"explored": "уже разведано",
+	"defenders_alive": "живы защитники",
+	"loot_cooldown": "кулдаун после грабежа",
+	"logistics_not_implemented": "логистика ещё не реализована",
+	"alliances_not_implemented": "союзы ещё не реализованы",
+	"combat_not_ready": "бой ещё не готов",
+}
+
+var session: GameSession = null
+var data: GameData = null
+var faction_id: String = "human"
+var selection: SelectionModel = null
+## Хост видов: переключение без загрузки (карта <-> поселение).
+var view_host = null
+
+var _canvas: Control = null
+var _hud: PanelContainer = null
+var _hud_label: Label = null
+var _hint: Label = null
+var _title: Label = null
+var _map_panel: PanelContainer = null
+var _map_list: VBoxContainer = null
+## Меню ПКМ: сектор, список действий (из query_actions) и пункты (кнопки).
+var _menu: PanelContainer = null
+var _menu_box: VBoxContainer = null
+var _menu_items: Array[Dictionary] = []
+var _menu_sector: int = -1
+var _menu_confirm_action: String = ""
+var _rename_edit: LineEdit = null
+var _rename_colony: int = 0
+
+var _selected_sector: int = -1
+## Сектор, из которого пришли на карту (куда вернуться по Esc).
+var _back_sector: int = -1
+var _hover_sector: int = -1
+var _hover_pos: Vector2 = Vector2.ZERO
+var _cam_pan: Vector2 = Vector2.ZERO
+var _zoom: float = 1.0
+var _dragging: bool = false
+var _press_pos: Vector2 = Vector2.ZERO
+var _last_click_sector: int = -1
+var _last_click_time: float = -100.0
+var _now: float = 0.0
+
+
+func setup(p_session: GameSession, p_faction: String = "human", p_selection: SelectionModel = null) -> void:
+	session = p_session
+	data = session.data
+	faction_id = p_faction if p_faction != "" else "human"
+	selection = p_selection if p_selection != null else SelectionModel.new()
+	if _selected_sector < 0 and session.world.planet != null:
+		_selected_sector = session.world.planet.capital_sector_id
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if session == null or _canvas != null:
+		return
+
+	_canvas = Control.new()
+	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
+	_canvas.draw.connect(_draw_map)
+	_canvas.gui_input.connect(_on_map_input)
+	add_child(_canvas)
+
+	_hud = PanelContainer.new()
+	_hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_hud.custom_minimum_size = Vector2(0, HUD_HEIGHT)
+	add_child(_hud)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	_hud.add_child(row)
+
+	_title = UiTheme.label("Карта планеты", 18, UiTheme.ACCENT)
+	row.add_child(_title)
+
+	_hud_label = UiTheme.label("", 16, UiTheme.TEXT)
+	_hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_hud_label)
+
+	var to_colony: Button = UiTheme.button("В поселение", 36)
+	to_colony.custom_minimum_size = Vector2(140, 36)
+	to_colony.pressed.connect(_on_enter_pressed)
+	row.add_child(to_colony)
+
+	var back_btn: Button = UiTheme.button("В меню", 36)
+	back_btn.custom_minimum_size = Vector2(120, 36)
+	back_btn.pressed.connect(func() -> void: back_requested.emit())
+	row.add_child(back_btn)
+
+	# --- Список секторов (вид) ---
+	_map_panel = PanelContainer.new()
+	_map_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_map_panel.offset_left = -252.0
+	_map_panel.offset_top = float(HUD_HEIGHT) + 8.0
+	_map_panel.offset_right = -8.0
+	_map_panel.offset_bottom = 420.0
+	add_child(_map_panel)
+	_map_list = VBoxContainer.new()
+	_map_list.add_theme_constant_override("separation", 4)
+	_map_panel.add_child(_map_list)
+
+	_hint = UiTheme.label("", 14, UiTheme.TEXT_DIM)
+	_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint.position.y = -28
+	add_child(_hint)
+
+	_refresh_list()
+	_update_hud()
+
+
+func _process(delta: float) -> void:
+	if session == null:
+		return
+	# Скрытая карта мир не двигает: симуляцию ведёт видимый вид.
+	if not is_visible_in_tree():
+		return
+	_now += delta
+	session.update(delta)
+	_update_hud()
+	if _canvas != null:
+		_canvas.queue_redraw()
+
+
+# ---------------------------------------------------------------- Координаты карты
+
+func _sector_px() -> float:
+	var m: Dictionary = data.visual_cfg("map", {}) as Dictionary
+	var base: float = SECTOR_PX if m.is_empty() else float(m.get("sector_px", SECTOR_PX))
+	return base * _zoom
+
+
+func _map_origin() -> Vector2:
+	if _canvas == null:
+		return Vector2.ZERO
+	var planet: Planet = session.world.planet
+	var sp: float = _sector_px()
+	var size_now: Vector2 = Vector2(float(planet.columns) * sp, float(planet.rows) * sp)
+	var center: Vector2 = Vector2(_canvas.size.x * 0.5, _canvas.size.y * 0.5 + HUD_HEIGHT * 0.5) + _cam_pan
+	return center - size_now * 0.5
+
+
+func _sector_rect(sector: Sector) -> Rect2:
+	var sp: float = _sector_px()
+	return Rect2(_map_origin() + Vector2(float(sector.grid_pos.x) * sp, float(sector.grid_pos.y) * sp), Vector2(sp, sp))
+
+
+func _sector_at(pos: Vector2) -> int:
+	var planet: Planet = session.world.planet
+	var sp: float = _sector_px()
+	var local: Vector2 = pos - _map_origin()
+	var gx: int = int(floor(local.x / sp))
+	var gy: int = int(floor(local.y / sp))
+	if gx < 0 or gy < 0 or gx >= planet.columns or gy >= planet.rows:
+		return -1
+	var sector: Sector = planet.sector_at(gx, gy)
+	return sector.id if sector != null else -1
+
+
+func _clamp_pan() -> void:
+	if _canvas == null or session.world.planet == null:
+		return
+	var planet: Planet = session.world.planet
+	var sp: float = _sector_px()
+	var half: Vector2 = Vector2(float(planet.columns) * sp, float(planet.rows) * sp) * 0.5
+	var lim: Vector2 = Vector2(maxf(half.x, _canvas.size.x * 0.3), maxf(half.y, _canvas.size.y * 0.3))
+	_cam_pan.x = clampf(_cam_pan.x, -lim.x, lim.x)
+	_cam_pan.y = clampf(_cam_pan.y, -lim.y, lim.y)
+
+
+# ---------------------------------------------------------------- HUD
+
+func _update_hud() -> void:
+	if _hud_label == null or session == null:
+		return
+	var w: WorldState = session.world
+	var clock: GameClock = session.clock
+	var world_seed: int = w.planet.seed_value if w.planet != null else 0
+	var cal_text: String = GameCalendar.bar_text(GameCalendar.info(data, world_seed, w.tick))
+	_hud_label.text = "%s   •   tick %d   •   %s   •   секторов %d" % [
+		cal_text, w.tick, "ПАУЗА" if clock.paused else "x%.1f" % clock.speed, w.planet.sectors.size()]
+	if _hint != null:
+		_hint.text = "ЛКМ — выбрать сектор   •   двойной клик / Enter — войти в поселение   •   ПКМ — действия сектора   •   [Esc] — назад в поселение   •   колесо — масштаб   •   СКМ — сдвиг карты"
+	if _title != null:
+		_title.text = "Карта планеты"
+
+
+func _refresh_list() -> void:
+	if _map_list == null or session == null:
+		return
+	for ch: Node in _map_list.get_children():
+		_map_list.remove_child(ch)
+		ch.queue_free()
+	var w: WorldState = session.world
+	for sec: Sector in w.planet.sectors:
+		var known: bool = w.is_sector_known(LOCAL_PLAYER, sec.id)
+		var colony: Colony = w.colony_in_sector(sec.id)
+		var parts: Array[String] = ["Сектор %d" % (sec.id + 1)]
+		parts.append(String(data.biome_entry(sec.biome).get("title", sec.biome)))
+		if colony != null:
+			var fid: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
+			parts.append("%s — %s" % [String(data.faction_title(fid)), colony.name if colony.name != "" else "поселение"])
+		elif not known:
+			parts.append("не разведан")
+		var b: Button = Button.new()
+		b.text = "  ".join(parts)
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(228, 28)
+		b.disabled = not known and sec.owner != LOCAL_PLAYER
+		var sid: int = sec.id
+		b.pressed.connect(func() -> void: select_sector(sid))
+		_map_list.add_child(b)
+	var total: int = w.planet.sectors.size()
+	if total > 7:
+		_map_list.get_child(6).visible = false
+
+
+## Выбрать сектор (вид): без изменения мира.
+func select_sector(sector_id: int) -> void:
+	_selected_sector = sector_id
+	if _canvas != null:
+		_canvas.queue_redraw()
+
+
+# ---------------------------------------------------------------- Отрисовка
+
+func _draw_map() -> void:
+	if session == null or _canvas == null:
+		return
+	var gs: Control = _canvas
+	gs.draw_rect(Rect2(Vector2.ZERO, gs.size), Color("#060910"))
+	var w: WorldState = session.world
+	var planet: Planet = w.planet
+	if planet == null:
+		return
+	var world_seed: int = planet.seed_value
+	var tile_px: float = 32.0
+	var view: Rect2 = Rect2(Vector2.ZERO, gs.size)
+
+	for sec: Sector in planet.sectors:
+		var rect: Rect2 = _sector_rect(sec).grow(-2.0)
+		if not view.intersects(rect):
+			continue
+		var known: bool = w.is_sector_known(LOCAL_PLAYER, sec.id)
+		# --- Биомные тайлы: кэшированные текстуры 32x32, 3 вариации ---
+		var cols_n: int = maxi(1, int(ceil(rect.size.x / tile_px)))
+		var rows_n: int = maxi(1, int(ceil(rect.size.y / tile_px)))
+		for ty: int in range(rows_n):
+			for tx: int in range(cols_n):
+				var v: int = VisualAssets.variant_for(world_seed, tx + sec.grid_pos.x * 7, ty + sec.grid_pos.y * 5, sec.id)
+				var tex: Texture2D = VisualAssets.biome_tile(data, sec.biome, v)
+				var tr: Rect2 = Rect2(rect.position + Vector2(float(tx), float(ty)) * tile_px, Vector2(tile_px, tile_px))
+				gs.draw_texture_rect(tex, tr.intersection(rect), false)
+
+		# --- Затемнение неразведанного (туман) ---
+		if not known:
+			gs.draw_rect(rect, Color(0.02, 0.03, 0.07, 0.62))
+
+		# --- Граница фракции владельца (цвет из factions.json) ---
+		var bw: float = float((data.visual_cfg("map", {}) as Dictionary).get("border_width", 4))
+		if sec.owner != 0:
+			var fid: String = VisualAssets.faction_for_owner(w, sec.owner, faction_id)
+			gs.draw_rect(rect.grow(-bw * 0.5), data.faction_color(fid), false, bw)
+		gs.draw_rect(rect, Color(UiTheme.PANEL_BORDER, 0.55), false, 1.0)
+
+		# --- Поселение: тень + маркер ---
+		var colony: Colony = w.colony_in_sector(sec.id)
+		if colony != null:
+			var fid2: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
+			var col: Color = data.faction_color(fid2)
+			var mc: Vector2 = rect.get_center()
+			gs.draw_texture_rect(VisualAssets.shadow_texture(48, 18), Rect2(mc + Vector2(-22.0, 8.0), Vector2(44, 16)), false)
+			var mk: Texture2D = VisualAssets.marker_texture(col)
+			gs.draw_texture_rect(mk, Rect2(mc - Vector2(18, 18), Vector2(36, 36)), false)
+			gs.draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, rect.size.y - 8.0),
+				colony.name if colony.name != "" else "Поселение %d" % colony.id, HORIZONTAL_ALIGNMENT_LEFT,
+				rect.size.x - 12.0, 13, Color("#ffe8a3"))
+
+		# --- Подписи сектора ---
+		gs.draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 16.0), "%d" % (sec.id + 1),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.75))
+		if sec.is_capital:
+			gs.draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 30.0), "★",
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ffd166"))
+		if sec.id == _selected_sector:
+			gs.draw_rect(rect.grow(2.0), Color.WHITE, false, 2.5)
+		if sec.id == _hover_sector:
+			gs.draw_rect(rect, Color(UiTheme.ACCENT, 0.9), false, 2.0)
+
+	# --- Подсказка под курсором ---
+	if _hover_sector >= 0:
+		_draw_hover_tip(gs, planet, view)
+
+
+func _draw_hover_tip(gs: Control, planet: Planet, view: Rect2) -> void:
+	var sec: Sector = planet.get_sector(_hover_sector)
+	if sec == null:
+		return
+	var w: WorldState = session.world
+	var lines: PackedStringArray = PackedStringArray()
+	lines.append("Сектор %d — %s" % [sec.id + 1, String(data.biome_entry(sec.biome).get("title", sec.biome))])
+	if not w.is_sector_known(LOCAL_PLAYER, sec.id):
+		lines.append("не разведан")
+	var colony: Colony = w.colony_in_sector(sec.id)
+	if colony != null:
+		var fid: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
+		lines.append("%s: %s (население %d)" % [String(data.faction_title(fid)),
+			colony.name if colony.name != "" else "поселение", colony.population])
+	var font: Font = ThemeDB.fallback_font
+	var width: float = 0.0
+	for ln: String in lines:
+		width = maxf(width, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
+	var box: Rect2 = Rect2(_hover_pos + Vector2(16.0, 12.0), Vector2(width + 18.0, 18.0 * float(lines.size()) + 10.0))
+	box.position.x = clampf(box.position.x, 4.0, maxf(4.0, view.size.x - box.size.x - 4.0))
+	box.position.y = clampf(box.position.y, 4.0, maxf(4.0, view.size.y - box.size.y - 4.0))
+	gs.draw_rect(box, Color(UiTheme.PANEL, 0.94))
+	gs.draw_rect(box, UiTheme.PANEL_BORDER, false, 1.0)
+	for i: int in range(lines.size()):
+		gs.draw_string(font, box.position + Vector2(9.0, 18.0 + 18.0 * float(i)), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.TEXT)
+
+
+# ---------------------------------------------------------------- Ввод
+
+## Клавиатура карты: Enter — войти в поселение выбранного сектора,
+## Esc — закрыть меню действий, иначе вернуться в поселение (без загрузки).
+func _unhandled_input(event: InputEvent) -> void:
+	if session == null or not is_visible_in_tree():
+		return
+	if not (event is InputEventKey):
+		return
+	var key: InputEventKey = event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	var code: int = int(key.keycode)
+	if code == KEY_ESCAPE:
+		if _menu != null:
+			close_menu()
+			return
+		if view_host != null and view_host.has_method("show_colony"):
+			view_host.show_colony(_back_sector if _back_sector >= 0 else session.world.planet.capital_sector_id)
+			return
+		back_requested.emit()
+		return
+	if code == KEY_ENTER or code == KEY_KP_ENTER:
+		_on_enter_pressed()
+
+
+func _on_map_input(event: InputEvent) -> void:
+	if session == null:
+		return
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_zoom = clampf(_zoom * ZOOM_STEP, ZOOM_MIN, ZOOM_MAX)
+			_canvas.queue_redraw()
+			return
+		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_zoom = clampf(_zoom / ZOOM_STEP, ZOOM_MIN, ZOOM_MAX)
+			_canvas.queue_redraw()
+			return
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_press_pos = mb.position
+				_dragging = false
+			else:
+				var sid: int = _sector_at(mb.position)
+				if sid >= 0 and not _dragging:
+					_left_click(sid)
+				_dragging = false
+			return
+		if mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_dragging = mb.pressed
+			return
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			var sid2: int = _sector_at(mb.position)
+			if sid2 >= 0:
+				open_context_menu(sid2, mb.position)
+			else:
+				close_menu()
+			return
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		_hover_pos = mm.position
+		_hover_sector = _sector_at(mm.position)
+		if _dragging:
+			_cam_pan += mm.relative
+			_clamp_pan()
+		elif (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 and _press_pos.distance_to(mm.position) > 6.0:
+			_dragging = true
+		_canvas.queue_redraw()
+
+
+func _left_click(sid: int) -> void:
+	close_menu()
+	select_sector(sid)
+	var is_double: bool = sid == _last_click_sector and (_now - _last_click_time) <= 0.4
+	_last_click_sector = sid
+	_last_click_time = _now
+	if is_double:
+		enter_sector(sid)
+
+
+## Войти в поселение сектора (вид): переключение без загрузки через хост.
+func enter_sector(sector_id: int) -> bool:
+	var w: WorldState = session.world
+	if w.colony_in_sector(sector_id) == null:
+		return false
+	enter_colony_requested.emit(sector_id)
+	if view_host != null and view_host.has_method("show_colony"):
+		view_host.show_colony(sector_id)
+		return true
+	return false
+
+
+func _on_enter_pressed() -> void:
+	if _selected_sector < 0:
+		return
+	if not enter_sector(_selected_sector):
+		_update_hud()
+
+
+# ---------------------------------------------------------------- Меню ПКМ (только query_actions)
+
+## Открыть меню действий сектора: пункты — строго из query_actions(player, sector).
+func open_context_menu(sector_id: int, at: Vector2) -> void:
+	close_menu()
+	if session == null:
+		return
+	_menu_sector = sector_id
+	select_sector(sector_id)
+	_menu = PanelContainer.new()
+	_menu.custom_minimum_size = Vector2(268, 0)
+	add_child(_menu)
+	_menu_box = VBoxContainer.new()
+	_menu_box.add_theme_constant_override("separation", 4)
+	_menu.add_child(_menu_box)
+
+	var w: WorldState = session.world
+	var sec: Sector = w.get_sector(sector_id)
+	var head: Label = UiTheme.label("Сектор %d — %s" % [sector_id + 1,
+		String(data.biome_entry(sec.biome).get("title", sec.biome)) if sec != null else ""], 14, UiTheme.ACCENT)
+	_menu_box.add_child(head)
+
+	_menu_items = session.commands.query_actions(LOCAL_PLAYER, sector_id)
+	_rebuild_menu_items()
+
+	var vp: Vector2 = size if size.x > 0.0 else Vector2(1280, 720)
+	_menu.position = Vector2(clampf(at.x, 8.0, maxf(8.0, vp.x - 276.0)), clampf(at.y, float(HUD_HEIGHT) + 4.0, maxf(float(HUD_HEIGHT) + 4.0, vp.y - 60.0)))
+
+
+## Пересобрать кнопки меню по _menu_items (актуальный список query_actions).
+func _rebuild_menu_items() -> void:
+	if _menu_box == null:
+		return
+	for ch: Node in _menu_box.get_children():
+		if ch is Button:
+			_menu_box.remove_child(ch)
+			ch.queue_free()
+	for item: Dictionary in _menu_items:
+		var action: String = String(item.get("action", ""))
+		var enabled: bool = bool(item.get("enabled", false))
+		var reason: String = String(item.get("reason", ""))
+		var title: String = String(ACTION_TITLES.get(action, action))
+		var cost: Dictionary = item.get("cost", {}) as Dictionary
+		if enabled and not cost.is_empty():
+			var parts: PackedStringArray = PackedStringArray()
+			for k: Variant in cost.keys():
+				parts.append("%s %.0f" % [String(data.resource_entry(String(k)).get("title", String(k))), float(cost[k])])
+			title += " (%s)" % ", ".join(parts)
+		var b: Button = Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(252, 32)
+		b.disabled = not enabled
+		b.text = title if enabled else "%s — %s" % [title, String(REASON_TITLES.get(reason, reason))]
+		b.tooltip_text = "" if enabled else reason
+		b.set_meta("action", action)
+		b.set_meta("enabled", enabled)
+		b.set_meta("reason", reason)
+		var act_now: String = action
+		b.pressed.connect(func() -> void: _on_menu_action(act_now))
+		_menu_box.add_child(b)
+	# Подтверждение разрушения: если выбран пункт с needs_confirm — кнопка «Подтвердить».
+	if _menu_confirm_action != "":
+		var ok_btn: Button = UiTheme.button("Подтвердить: " + String(ACTION_TITLES.get(_menu_confirm_action, _menu_confirm_action)), 34)
+		ok_btn.focus_mode = Control.FOCUS_NONE
+		ok_btn.pressed.connect(func() -> void: _confirm_action())
+		_menu_box.add_child(ok_btn)
+	var cancel: Button = Button.new()
+	cancel.text = "Отмена"
+	cancel.focus_mode = Control.FOCUS_NONE
+	cancel.custom_minimum_size = Vector2(252, 28)
+	cancel.pressed.connect(close_menu)
+	_menu_box.add_child(cancel)
+
+
+## Нажатие пункта меню: только отправка команды (или переход/переименование-ввод).
+func _on_menu_action(action: String) -> void:
+	if session == null or _menu_sector < 0:
+		return
+	var item: Dictionary = {}
+	for it: Dictionary in _menu_items:
+		if String(it.get("action", "")) == action:
+			item = it
+			break
+	if item.is_empty() or not bool(item.get("enabled", false)):
+		return
+	if action == "enter_colony":
+		enter_sector(_menu_sector)
+		close_menu()
+		return
+	if action == Command.RENAME_SETTLEMENT:
+		_open_rename(int(item.get("colony_id", 0)))
+		return
+	if bool(item.get("needs_confirm", false)) and _menu_confirm_action != action:
+		_menu_confirm_action = action
+		_rebuild_menu_items()
+		return
+	_enqueue_action(action, item)
+	close_menu()
+
+
+func _confirm_action() -> void:
+	var action: String = _menu_confirm_action
+	_menu_confirm_action = ""
+	if action == "":
+		return
+	for it: Dictionary in _menu_items:
+		if String(it.get("action", "")) == action:
+			_enqueue_action(action, it)
+			break
+	close_menu()
+
+
+## Отправить команду выбранного действия (единственный путь изменения мира).
+func _enqueue_action(action: String, item: Dictionary) -> void:
+	var cmds: CommandProcessor = session.commands
+	var colony_id: int = int(item.get("colony_id", 0))
+	match action:
+		Command.FOUND_SETTLEMENT:
+			cmds.enqueue(Command.make_found_settlement(LOCAL_PLAYER, _menu_sector))
+		Command.EXPLORE:
+			cmds.enqueue(Command.make_explore(LOCAL_PLAYER, _menu_sector))
+		Command.DESTROY_SETTLEMENT:
+			cmds.enqueue(Command.make_destroy_settlement(LOCAL_PLAYER, colony_id))
+		Command.LOOT_SETTLEMENT:
+			cmds.enqueue(Command.make_loot_settlement(LOCAL_PLAYER, colony_id))
+		Command.SEND_RESOURCES:
+			cmds.enqueue(Command.make_send_resources(LOCAL_PLAYER, colony_id, colony_id, {}))
+		Command.SET_ALLIANCE:
+			cmds.enqueue(Command.make_set_alliance(LOCAL_PLAYER, 2))
+		Command.INVADE_SETTLEMENT:
+			var ids: Array[int] = selection.selected.duplicate()
+			cmds.enqueue(Command.make_invade_settlement(LOCAL_PLAYER, colony_id, ids))
+		_:
+			return
+
+
+## Ввод нового имени поселения (ренейм — только отображаемое имя, не state_hash).
+func _open_rename(colony_id: int) -> void:
+	if colony_id <= 0:
+		return
+	_rename_colony = colony_id
+	_rename_edit = LineEdit.new()
+	var c: Colony = session.world.get_colony(colony_id)
+	_rename_edit.text = c.name if c != null else ""
+	_rename_edit.max_length = int(data.settlement_cfg("rename").get("max_length", 28))
+	_rename_edit.custom_minimum_size = Vector2(252, 30)
+	_rename_edit.text_submitted.connect(func(_t: String) -> void: _apply_rename())
+	_menu_box.add_child(_rename_edit)
+	var ok: Button = UiTheme.button("Сохранить имя", 32)
+	ok.focus_mode = Control.FOCUS_NONE
+	ok.pressed.connect(_apply_rename)
+	_menu_box.add_child(ok)
+	_rename_edit.grab_focus()
+
+
+func _apply_rename() -> void:
+	if _rename_edit == null or session == null or _rename_colony <= 0:
+		return
+	var new_name: String = _rename_edit.text.strip_edges()
+	if new_name != "":
+		session.commands.enqueue(Command.make_rename_settlement(LOCAL_PLAYER, _rename_colony, new_name))
+	_rename_edit = null
+	_rename_colony = 0
+	close_menu()
+
+
+func close_menu() -> void:
+	_menu_confirm_action = ""
+	_rename_edit = null
+	_rename_colony = 0
+	if _menu != null:
+		_menu.queue_free()
+		_menu = null
+		_menu_box = null
+	_menu_sector = -1
+	_menu_items = []
+
+
+## Для тестов/отладки: текущие пункты меню [{"action", "enabled", "reason"}].
+func menu_entries() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for it: Dictionary in _menu_items:
+		out.append({"action": String(it.get("action", "")), "enabled": bool(it.get("enabled", false)),
+			"reason": String(it.get("reason", ""))})
+	return out

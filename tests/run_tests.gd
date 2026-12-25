@@ -13,5 +13,7 @@ func _initialize() -> void:
 	ok = TestStage5.run_all() and ok
 	print("=== Planet Colony: тесты этапа 6 (глобальная карта, query_actions, виды) ===")
 	ok = TestViews.run_all() and ok
+	print("=== Planet Colony: тесты визуала и видов (текстуры, кадр, переключение, меню ПКМ) ===")
+	ok = await TestVisual.run_all(self) and ok
 	print("=== Итог: %s ===" % ("ВСЕ ТЕСТЫ ПРОЙДЕНЫ" if ok else "ЕСТЬ ПРОВАЛЫ"))
 	quit(0 if ok else 1)

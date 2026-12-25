@@ -120,7 +120,7 @@ func setup(p_session: GameSession, p_faction: String = "human") -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if session == null:
+	if session == null or _grid != null:
 		return
 	_cache_colors()
 
@@ -246,11 +246,11 @@ func _set_target_mode(mode: String) -> void:
 func _process(delta: float) -> void:
 	if session == null:
 		return
-	_now += delta
-	# Симуляция идёт всегда — в том числе когда открыт другой вид (карта планеты).
-	session.update(delta)
-	if not is_visible_in_tree():
+	# Скрытый вид внутри ViewHost (открыта карта планеты) мир не двигает: симуляцию ведёт видимый вид.
+	if view_host != null and not is_visible_in_tree():
 		return
+	_now += delta
+	session.update(delta)
 	selection.prune(session.world.units)
 	_pan_camera(delta)
 	_update_hud()
@@ -1056,6 +1056,8 @@ func _select_same_type() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if session == null:
 		return
+	if view_host != null and not is_visible_in_tree():
+		return
 	if not (event is InputEventKey):
 		return
 	var key: InputEventKey = event as InputEventKey
@@ -1069,7 +1071,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _target_mode != "":
 			_set_target_mode("")
 			return
+		# С хостом видов Esc уводит на карту планеты (без загрузки); без хоста — в меню.
+		if view_host != null and view_host.has_method("show_map"):
+			view_host.show_map()
+			return
 		menu_requested.emit()
+		return
+	if code == KEY_ENTER or code == KEY_KP_ENTER:
+		if view_host != null and view_host.has_method("show_map"):
+			view_host.show_map()
 		return
 	if code == KEY_SPACE:
 		session.command_toggle_pause(1)
