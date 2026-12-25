@@ -8,8 +8,12 @@ extends RefCounted
 const DEFAULT_TILE: int = 32
 const DEFAULT_VARIATIONS: int = 3
 
+## Папка с готовыми тайлами (если файлы есть — берутся они, иначе процедурные).
+const TILE_DIR: String = "assets/tiles"
+
 static var _tiles: Dictionary = {}
 static var _sprites: Dictionary = {}
+static var _files: Dictionary = {}
 
 ## Палитра рельефа из data/visual.json (если есть) или цвет из terrain.json.
 static func terrain_color(data: GameData, terrain_id: String) -> Color:
@@ -43,8 +47,64 @@ static func variations(data: GameData) -> int:
 
 
 ## Детерминированный номер вариации тайла для клетки (вид, не симуляция).
-static func variant_for(world_seed: int, x: int, y: int) -> int:
-	return WorldState.fnv1a_32("%d|%d|%d" % [world_seed, x, y]) % 3
+## salt — сдвиг (например, номер сектора), чтобы одинаковые (x, y) в разных секторах
+## выглядели по-разному.
+static func variant_for(world_seed: int, x: int, y: int, salt: int = 0) -> int:
+	return WorldState.fnv1a_32("%d|%d|%d|%d" % [world_seed, x, y, salt]) % 3
+
+
+## Фракция владельца сущности (цвет одежды/границы) по слотам мира.
+static func faction_for_owner(world: WorldState, owner_id: int, fallback: String = "human") -> String:
+	if world != null:
+		for sl: Dictionary in world.slots:
+			if int(sl.get("player_id", -1)) == owner_id:
+				return String(sl.get("faction", fallback))
+	return fallback
+
+
+## Маска краёв клетки для стыков тайлов: биты N=1, E=2, S=4, W=8 — сторона темнеет,
+## если сосед другого типа рельефа (за границей сектора — тоже кромка).
+static func edge_mask(sector: Sector, x: int, y: int) -> int:
+	var c: SectorCell = sector.cell_at(x, y)
+	if c == null:
+		return 0
+	var mask: int = 0
+	if _terrain_differs(sector, x, y - 1, c.terrain):
+		mask |= 1
+	if _terrain_differs(sector, x + 1, y, c.terrain):
+		mask |= 2
+	if _terrain_differs(sector, x, y + 1, c.terrain):
+		mask |= 4
+	if _terrain_differs(sector, x - 1, y, c.terrain):
+		mask |= 8
+	return mask
+
+
+static func _terrain_differs(sector: Sector, x: int, y: int, terrain_id: String) -> bool:
+	var n: SectorCell = sector.cell_at(x, y)
+	if n == null:
+		return true
+	return n.terrain != terrain_id
+
+
+## Готовая картинка тайла из assets/tiles/ (или null, если файла нет).
+static func _tile_file(name_now: String, size: int) -> Image:
+	var path: String = "res://%s/%s" % [TILE_DIR, name_now]
+	if not _files.has(path):
+		var img: Image = null
+		if ResourceLoader.exists(path):
+			var res: Resource = load(path)
+			if res is Texture2D:
+				img = (res as Texture2D).get_image()
+				if img != null:
+					img = img.duplicate() as Image
+					if img.get_format() != Image.FORMAT_RGBA8:
+						img.convert(Image.FORMAT_RGBA8)
+					if img.get_width() != size or img.get_height() != size:
+						img.resize(size, size, Image.INTERPOLATE_NEAREST)
+		_files[path] = img if img != null else false
+	var cached: Variant = _files[path]
+	return cached as Image if cached is Image else null
 
 
 # ---------------------------------------------------------------- Текстуры тайлов
@@ -56,9 +116,15 @@ static func terrain_tile(data: GameData, terrain_id: String, variation: int, mas
 	if _tiles.has(key):
 		return _tiles[key] as Texture2D
 	var size: int = tile_size(data)
-	var base: Color = terrain_color(data, terrain_id)
-	var img: Image = _noise_image(size, base, "terrain|%s|%d" % [terrain_id, variation])
-	_details(img, terrain_id, base, "t|%s|%d" % [terrain_id, variation])
+	var img: Image = _tile_file("%s_%d.png" % [terrain_id, variation], size)
+	if img == null:
+		img = _tile_file("%s.png" % terrain_id, size)
+	if img != null:
+		img = img.duplicate() as Image
+	else:
+		var base: Color = terrain_color(data, terrain_id)
+		img = _noise_image(size, base, "terrain|%s|%d" % [terrain_id, variation])
+		_details(img, terrain_id, base, "t|%s|%d" % [terrain_id, variation])
 	_apply_mask(img, mask, size)
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_tiles[key] = tex
@@ -71,9 +137,13 @@ static func biome_tile(data: GameData, biome_id: String, variation: int) -> Text
 	if _tiles.has(key):
 		return _tiles[key] as Texture2D
 	var size: int = tile_size(data)
-	var base: Color = biome_color(data, biome_id)
-	var img: Image = _noise_image(size, base, "biome|%s|%d" % [biome_id, variation])
-	_details(img, "land", base, "b|%s|%d" % [biome_id, variation])
+	var img: Image = _tile_file("biome_%s_%d.png" % [biome_id, variation], size)
+	if img == null:
+		img = _tile_file("biome_%s.png" % biome_id, size)
+	if img == null:
+		var base: Color = biome_color(data, biome_id)
+		img = _noise_image(size, base, "biome|%s|%d" % [biome_id, variation])
+		_details(img, "land", base, "b|%s|%d" % [biome_id, variation])
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_tiles[key] = tex
 	return tex
@@ -415,3 +485,4 @@ static func marker_texture(color: Color) -> Texture2D:
 static func clear_cache() -> void:
 	_tiles.clear()
 	_sprites.clear()
+	_files.clear()

@@ -68,9 +68,31 @@ static func weather_for(cal: Dictionary, world_seed: int, day_index: int) -> Dic
 	return types[rng.pick_weighted(weights)] as Dictionary
 
 
+## Короткая подпись фазы для верхней панели.
+static func phase_label(info: Dictionary) -> String:
+	var frac: float = float(info.get("frac", 0.0))
+	var share: float = float(info.get("light_share", DEFAULT_LIGHT_SHARE))
+	if frac >= share:
+		return "Ночь"
+	if frac < 0.1 or frac > share - 0.1:
+		return "Рассвет/закат"
+	return "Свет"
+
+
+## Доля ночи для затемнения карты (0..1): плавные сумерки у границ дня.
+static func night_factor(info: Dictionary) -> float:
+	var frac: float = float(info.get("frac", 0.0))
+	var share: float = clampf(float(info.get("light_share", DEFAULT_LIGHT_SHARE)), 0.05, 0.95)
+	if frac < share:
+		return 0.0
+	var ramp: float = clampf((1.0 - share) * 0.15, 0.01, 0.08)
+	var t: float = (frac - share) / maxf(ramp, 0.001)
+	return clampf(t, 0.0, 1.0)
+
+
 ## Строка верхней панели: «Пн, День 3 • Лето • Свет • Дождь».
 static func bar_text(info: Dictionary) -> String:
 	return "%s, %s  •  %s  •  %s  •  %s" % [
 		String(info.get("weekday", "")), String(info.get("date", "")),
-		String(info.get("season", "")), String(info.get("phase", "")), String(info.get("weather", "")),
+		String(info.get("season", "")), phase_label(info), String(info.get("weather", "")),
 	]
