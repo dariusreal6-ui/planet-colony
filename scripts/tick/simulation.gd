@@ -111,22 +111,49 @@ func _maybe_hash() -> void:
 
 ## Продвинуть симуляцию на накопленное время от кадров отрисовки (accumulator pattern).
 ## speed — множитель скорости игры (0 — пауза, 1 — обычная, 2 — ускорение).
+## max_ticks_per_frame — лимит тиков за кадр (config.json tick.max_ticks_per_frame).
 ## Возвращает число выполненных тиков.
 func advance(real_delta: float, speed: float = 1.0, max_ticks_per_frame: int = 5) -> int:
-	if speed <= 0.0:
-		return 0
 	var tick_dt: float = 1.0 / float(data.tick_rate())
+	if speed <= 0.0:
+		# Пауза: тиков нет (мир стоит), но команды темпа (TIME_CONTROL) всё равно
+		# доходят до часов — иначе снять паузу было бы нельзя: тик не растёт,
+		# а команда ждёт своего execute_tick.
+		_drain_time_commands()
+		return 0
 	_pending_ticks += real_delta * speed
 	var done: int = 0
 	while _pending_ticks >= tick_dt and done < max_ticks_per_frame:
 		step(tick_dt)
 		_pending_ticks -= tick_dt
 		done += 1
-	# Ограничение «долга»: после лага симуляция не догоняет рывком.
-	var cap: float = tick_dt * float(max_ticks_per_frame)
-	if _pending_ticks > cap:
-		_pending_ticks = cap
+		# Пауза (или возврат темпа), применённая на шаге 0 этого тика,
+		# останавливает догон в том же кадре.
+		if world.clock != null and world.clock.paused:
+			break
+	# Лимит кадра выбран полностью (или включилась пауза) — остаток отбрасывается:
+	# после сворачивания окна симуляция не догоняет пропущенное рывком.
+	if done >= max_ticks_per_frame or (world.clock != null and world.clock.paused):
+		_pending_ticks = 0.0
 	return done
+
+
+## Сбросить накопленное время кадров (потеря фокуса окна: хвост не копится).
+func discard_pending() -> void:
+	_pending_ticks = 0.0
+
+
+## Команды темпа на паузе: забираем из очереди ТОЛЬКО TIME_CONTROL (в детерминированном
+## порядке execute_tick, player, seq) и применяем через CommandProcessor. Прочие команды
+## остаются в очереди до своего тика — мир на паузе не меняется.
+func _drain_time_commands() -> void:
+	if transport == null or commands == null or transport.queue == null:
+		return
+	var due: Array[Command] = transport.queue.take_type(Command.TIME_CONTROL)
+	for c: Command in due:
+		if c == null:
+			continue
+		commands.execute(c)
 
 
 ## Прогнать N тиков сразу (используется в тестах и headless-режиме).

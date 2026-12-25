@@ -66,22 +66,46 @@ func show_map() -> void:
 	map_view.visible = true
 
 
+## Причина, по которой нельзя войти в поселение сектора ("" — можно войти).
+## Ui показывает её короткой подсказкой вместо тихого перехода в другой сектор.
+func colony_enter_reason(sector_id: int) -> String:
+	if session == null or session.world == null:
+		return "мир ещё не создан"
+	var w: WorldState = session.world
+	if sector_id < 0:
+		return "сектор не выбран"
+	if w.get_sector(sector_id) == null:
+		return "сектора %d не существует" % (sector_id + 1)
+	var colony: Colony = w.colony_in_sector(sector_id)
+	if colony == null:
+		return "в секторе %d нет поселения" % (sector_id + 1)
+	if colony.owner != 1:
+		return "поселение сектора %d не ваше" % (sector_id + 1)
+	return ""
+
+
 ## Показать вид колонии (двойной клик по сектору / Esc с карты / кнопка «В поселение»).
-func show_colony(sector_id: int = -1) -> void:
+## Возвращает true, если переход состоялся (в сектор с поселением).
+func show_colony(sector_id: int = -1) -> bool:
 	if session == null or map_view == null or colony_view == null:
-		return
+		return false
 	var sid: int = sector_id
 	if sid < 0:
 		sid = colony_view.sector_id
 	var w: WorldState = session.world
-	if w != null and w.colony_in_sector(sid) == null and w.planet != null:
-		sid = w.planet.capital_sector_id
+	# Молчаливой подмены сектора нет: без поселения — не переходим (причину
+	# показывает colony_enter_reason). Исключение — сам вызов без аргумента из UX.
+	if w != null and w.colony_in_sector(sid) == null:
+		if sector_id >= 0:
+			return false
+		sid = colony_view.sector_id
 	if sid >= 0 and sid != colony_view.sector_id:
 		colony_view.sector_id = sid
 		colony_view.selection.clear()
 	_showing_map = false
 	map_view.visible = false
 	colony_view.visible = true
+	return true
 
 
 func toggle_view() -> void:

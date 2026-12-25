@@ -60,12 +60,12 @@ var _hud: PanelContainer = null
 var _hud_label: Label = null
 var _sector_label: Label = null
 var _hint: Label = null
-## Панель времени (как в HOI): ◀ пауза/плей ▶ и кнопки x1 / x2 / x4.
-var _time_panel: HBoxContainer = null
-var _btn_slower: TimeIconButton = null
-var _btn_pause: TimeIconButton = null
-var _btn_faster: TimeIconButton = null
-var _speed_buttons: Dictionary = {}  # скорость -> Button
+## Панель времени (как в HOI), общая с картой планеты:
+## ◀ медленнее / пауза-плей / ▶ быстрее и кнопки x1 / x2 / x4. Одна точка управления
+## темпом: кнопки и клавиши Space / = / − отправляют TIME_CONTROL (см. TimePanel).
+var _time_panel: TimePanel = null
+## Есть ли фокус у окна: при потере фокуса мир стоит, темп не меняется.
+var _window_focused: bool = true
 var _selected: Vector2i = Vector2i(-1, -1)
 var _dragging: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
@@ -274,6 +274,9 @@ func _process(delta: float) -> void:
 	# Скрытый вид внутри ViewHost (открыта карта планеты) мир не двигает: симуляцию ведёт видимый вид.
 	if view_host != null and not is_visible_in_tree():
 		return
+	# Окно потеряло фокус (свёрнуто): мир стоит, темп не меняется, кадры не копятся.
+	if not _window_focused:
+		return
 	_now += delta
 	session.update(delta)
 	selection.prune(session.world.units)
@@ -281,6 +284,24 @@ func _process(delta: float) -> void:
 	_update_hud()
 	if _grid != null:
 		_grid.queue_redraw()
+
+
+## Потеря/возврат фокуса окна: мир, часы и скорость НЕ меняются; накопленное
+## время кадров отбрасывается, чтобы после возврата не было рывка.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_window_focused = false
+		_cam_vel = Vector2.ZERO
+		_last_click_time = -100.0
+		_last_group_time = -100.0
+		if session != null:
+			session.discard_pending()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_IN or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_window_focused = true
+		_last_click_time = -100.0
+		_last_group_time = -100.0
+		if session != null:
+			session.discard_pending()
 
 
 ## Камера: плавный разгон и торможение (data/visual.json -> camera.smooth/speed).
@@ -327,7 +348,7 @@ func _update_hud() -> void:
 		return
 	var w: WorldState = session.world
 	var clock: GameClock = session.clock
-	var speed_text: String = "ПАУЗА" if clock.paused else "x%.1f" % clock.speed
+	var speed_text: String = TimePanel.speed_text(clock)
 	var world_seed: int = w.planet.seed_value if w.planet != null else 0
 	var cal_text: String = GameCalendar.bar_text(GameCalendar.info(data, world_seed, w.tick))
 	_hud_label.text = "%s   •   tick %d   •   %s   •   дерево %.0f   железо %.0f   металлы %.0f" % [
@@ -371,88 +392,17 @@ func _refresh_card_info() -> void:
 
 # ---------------------------------------------------------------- Панель времени (как в HOI)
 
-## Собрать панель: [◀] [пауза/плей] [▶]  x1  x2  x4
+## Панель времени — общая с картой планеты (TimePanel): одна точка управления темпом.
 func _build_time_panel() -> Control:
-	_time_panel = HBoxContainer.new()
-	_time_panel.add_theme_constant_override("separation", 4)
-	_time_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-
-	_btn_slower = _make_icon_button("left", "Медленнее (−)")
-	_btn_slower.pressed.connect(_on_time_slower)
-	_time_panel.add_child(_btn_slower)
-
-	_btn_pause = _make_icon_button("pause", "Пауза [Space]")
-	_btn_pause.pressed.connect(_on_time_pause)
-	_time_panel.add_child(_btn_pause)
-
-	_btn_faster = _make_icon_button("right", "Быстрее (=)")
-	_btn_faster.pressed.connect(_on_time_faster)
-	_time_panel.add_child(_btn_faster)
-
-	var gap: Control = Control.new()
-	gap.custom_minimum_size = Vector2(6, 0)
-	_time_panel.add_child(gap)
-
-	for step: Variant in GameClock.SPEED_STEPS:
-		var sp: float = float(step)
-		var b: Button = Button.new()
-		b.text = "x%d" % int(sp)
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(40, 32)
-		b.tooltip_text = "Скорость x%d" % int(sp)
-		b.pressed.connect(func() -> void: _on_time_speed(sp))
-		_time_panel.add_child(b)
-		_speed_buttons[sp] = b
-
+	_time_panel = TimePanel.new()
+	_time_panel.setup(session)
 	return _time_panel
-
-
-func _make_icon_button(kind: String, tooltip: String) -> TimeIconButton:
-	var b: TimeIconButton = TimeIconButton.new()
-	b.kind = kind
-	b.tooltip_text = tooltip
-	return b
 
 
 ## Обновить вид панели по текущим часам мира.
 func _refresh_time_panel() -> void:
-	if _time_panel == null or session == null:
-		return
-	var clock: GameClock = session.clock
-	_btn_pause.set_kind("play" if clock.paused else "pause")
-	_btn_pause.tooltip_text = "Продолжить [Space]" if clock.paused else "Пауза [Space]"
-	_btn_pause.queue_redraw()
-	for step: Variant in _speed_buttons.keys():
-		var sp: float = float(step)
-		var b: Button = _speed_buttons[sp] as Button
-		if b == null:
-			continue
-		b.set_pressed_no_signal(not clock.paused and is_equal_approx(clock.speed, sp))
-
-
-func _on_time_pause() -> void:
-	if session == null:
-		return
-	session.command_toggle_pause(1)
-
-
-func _on_time_faster() -> void:
-	if session == null:
-		return
-	session.command_speed_up(1)
-
-
-func _on_time_slower() -> void:
-	if session == null:
-		return
-	session.command_speed_down(1)
-
-
-func _on_time_speed(speed: float) -> void:
-	if session == null:
-		return
-	session.command_set_speed(1, speed)
+	if _time_panel != null:
+		_time_panel.refresh()
 
 
 # ---------------------------------------------------------------- Камера и координаты
@@ -1111,27 +1061,25 @@ func _unhandled_input(event: InputEvent) -> void:
 	var code: int = int(key.keycode)
 
 	if code == KEY_ESCAPE:
-		if _target_mode != "":
-			_set_target_mode("")
-			return
-		# С хостом видов Esc уводит на карту планеты (без загрузки); без хоста — в меню.
-		if view_host != null and view_host.has_method("show_map"):
-			view_host.show_map()
-			return
-		menu_requested.emit()
+		if _handle_escape():
+			_mark_handled()
 		return
 	if code == KEY_ENTER or code == KEY_KP_ENTER:
 		if view_host != null and view_host.has_method("show_map"):
 			view_host.show_map()
+			_mark_handled()
 		return
 	if code == KEY_SPACE:
-		session.command_toggle_pause(1)
+		_press_pause()
+		_mark_handled()
 		return
 	if code == KEY_EQUAL:
-		session.command_speed_up(1)
+		_press_faster()
+		_mark_handled()
 		return
 	if code == KEY_MINUS:
-		session.command_speed_down(1)
+		_press_slower()
+		_mark_handled()
 		return
 	if code == KEY_TAB:
 		_cycle_subgroup()
@@ -1195,6 +1143,49 @@ func _unhandled_input(event: InputEvent) -> void:
 		_run_command("move", shift)
 	elif code == KEY_T:
 		_run_command("same_type", shift)
+
+
+## Esc в поселении: сначала режим цели, затем переход на карту планеты
+## (без хоста видов — сигнал «В меню», как в тестах экрана). Возвращает true, если обработано.
+func _handle_escape() -> bool:
+	if _target_mode != "":
+		_set_target_mode("")
+		return true
+	# С хостом видов Esc уводит на карту планеты (без загрузки); без хоста — в меню.
+	if view_host != null and view_host.has_method("show_map"):
+		view_host.show_map()
+		return true
+	menu_requested.emit()
+	return true
+
+
+## Отметить событие обработанным: второй вид в том же кадре его уже не получит.
+## В Godot _unhandled_input доходит до всех узлов дерева, пока обработчик не отметит событие.
+func _mark_handled() -> void:
+	if is_inside_tree() and get_viewport() != null:
+		get_viewport().set_input_as_handled()
+
+
+## Клавиши и кнопки темпа идут в тот же TimePanel, что и мышь (одна точка управления).
+func _press_pause() -> void:
+	if _time_panel != null:
+		_time_panel.press_pause()
+	elif session != null:
+		session.command_toggle_pause(1)
+
+
+func _press_faster() -> void:
+	if _time_panel != null:
+		_time_panel.press_faster()
+	elif session != null:
+		session.command_speed_up(1)
+
+
+func _press_slower() -> void:
+	if _time_panel != null:
+		_time_panel.press_slower()
+	elif session != null:
+		session.command_speed_down(1)
 
 
 ## Буква сетки -> id приказа (см. COMMAND_GRID).

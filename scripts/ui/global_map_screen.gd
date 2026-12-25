@@ -67,6 +67,14 @@ var _menu_confirm_action: String = ""
 var _rename_edit: LineEdit = null
 var _rename_colony: int = 0
 
+## Панель времени — та же, что в виде поселения (TimePanel): одна точка управления темпом.
+var _time_panel: TimePanel = null
+## Короткая подсказка с причиной (например, почему нельзя войти в поселение).
+var _notice_text: String = ""
+var _notice_until: float = -1.0
+## Есть ли фокус у окна: при потере фокуса мир стоит, темп не меняется.
+var _window_focused: bool = true
+
 var _selected_sector: int = -1
 ## Сектор, из которого пришли на карту (куда вернуться по Esc).
 var _back_sector: int = -1
@@ -119,13 +127,20 @@ func _ready() -> void:
 	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_hud_label)
 
+	# Панель времени — та же, что в поселении (одна точка управления темпом).
+	_time_panel = TimePanel.new()
+	_time_panel.setup(session)
+	row.add_child(_time_panel)
+
 	var to_colony: Button = UiTheme.button("В поселение", 36)
 	to_colony.custom_minimum_size = Vector2(140, 36)
+	to_colony.focus_mode = Control.FOCUS_NONE
 	to_colony.pressed.connect(_on_enter_pressed)
 	row.add_child(to_colony)
 
 	var back_btn: Button = UiTheme.button("В меню", 36)
 	back_btn.custom_minimum_size = Vector2(120, 36)
+	back_btn.focus_mode = Control.FOCUS_NONE
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	row.add_child(back_btn)
 
@@ -162,11 +177,30 @@ func _process(delta: float) -> void:
 	# Скрытая карта мир не двигает: симуляцию ведёт видимый вид.
 	if not is_visible_in_tree():
 		return
+	# Окно потеряло фокус (свёрнуто): мир стоит, темп не меняется, кадры не копятся.
+	if not _window_focused:
+		return
 	_now += delta
 	session.update(delta)
 	_update_hud()
 	if _canvas != null:
 		_canvas.queue_redraw()
+
+
+## Потеря/возврат фокуса окна: мир, часы и скорость НЕ меняются; накопленное
+## время кадров отбрасывается, чтобы после возврата не было рывка.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_window_focused = false
+		_dragging = false
+		_last_click_time = -100.0
+		if session != null:
+			session.discard_pending()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_IN or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_window_focused = true
+		_last_click_time = -100.0
+		if session != null:
+			session.discard_pending()
 
 
 # ---------------------------------------------------------------- Координаты карты
@@ -225,11 +259,29 @@ func _update_hud() -> void:
 	var world_seed: int = w.planet.seed_value if w.planet != null else 0
 	var cal_text: String = GameCalendar.bar_text(GameCalendar.info(data, world_seed, w.tick))
 	_hud_label.text = "%s   •   tick %d   •   %s   •   секторов %d" % [
-		cal_text, w.tick, "ПАУЗА" if clock.paused else "x%.1f" % clock.speed, w.planet.sectors.size()]
+		cal_text, w.tick, TimePanel.speed_text(clock), w.planet.sectors.size()]
 	if _hint != null:
-		_hint.text = "ЛКМ — сектор   •   двойной клик / Enter — войти   •   ПКМ — действия   •   Esc — назад в поселение   •   колесо — масштаб   •   СКМ — сдвиг"
+		var note: String = notice_text()
+		if note != "":
+			_hint.text = "Нельзя войти в поселение: " + note
+		else:
+			_hint.text = "ЛКМ — сектор   •   двойной клик / Enter — войти   •   ПКМ — действия   •   Esc — войти в своё поселение   •   колесо — масштаб   •   СКМ — сдвиг"
 	if _title != null:
 		_title.text = "Карта планеты"
+
+
+## Короткая подсказка с причиной (показывается несколько секунд).
+func notice(reason: String, seconds: float = 3.0) -> void:
+	_notice_text = reason
+	_notice_until = _now + seconds
+	_update_hud()
+
+
+## Текущая подсказка ("" — нет активной). Для тестов и HUD.
+func notice_text() -> String:
+	if _notice_text == "" or _now > _notice_until:
+		return ""
+	return _notice_text
 
 
 func _refresh_list() -> void:
@@ -382,16 +434,41 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var code: int = int(key.keycode)
 	if code == KEY_ESCAPE:
+		# Порядок Esc: меню ПКМ -> переход между видами.
 		if _menu != null:
 			close_menu()
+			_mark_handled()
 			return
-		if view_host != null and view_host.has_method("show_colony"):
-			view_host.show_colony(_back_sector if _back_sector >= 0 else session.world.planet.capital_sector_id)
-			return
-		back_requested.emit()
+		if _escape_to_colony():
+			_mark_handled()
 		return
 	if code == KEY_ENTER or code == KEY_KP_ENTER:
 		_on_enter_pressed()
+		_mark_handled()
+
+
+## Esc на карте: переход в поселение выбранного своего сектора. Если нельзя —
+## короткая подсказка с причиной (мир и вид не меняются).
+func _escape_to_colony() -> bool:
+	var sid: int = _selected_sector if _selected_sector >= 0 else _back_sector
+	if view_host != null and view_host.has_method("show_colony"):
+		var reason: String = ""
+		if view_host.has_method("colony_enter_reason"):
+			reason = String(view_host.colony_enter_reason(sid))
+		if reason != "":
+			notice(reason)
+			return true
+		view_host.show_colony(sid)
+		return true
+	back_requested.emit()
+	return true
+
+
+## Отметить событие обработанным: оба вида живут рядом, и без этой отметки
+## тот же Esc получил бы и скрытый вид (и тут же вернул бы всё обратно).
+func _mark_handled() -> void:
+	if is_inside_tree() and get_viewport() != null:
+		get_viewport().set_input_as_handled()
 
 
 func _on_map_input(event: InputEvent) -> void:
@@ -465,7 +542,14 @@ func _on_enter_pressed() -> void:
 	if _selected_sector < 0:
 		return
 	if not enter_sector(_selected_sector):
-		_update_hud()
+		var reason: String = ""
+		if view_host != null and view_host.has_method("colony_enter_reason"):
+			reason = String(view_host.colony_enter_reason(_selected_sector))
+		if reason == "":
+			reason = "в секторе %d нет своего поселения" % (_selected_sector + 1)
+		notice(reason)
+		return
+	_update_hud()
 
 
 # ---------------------------------------------------------------- Меню ПКМ (только query_actions)
@@ -615,12 +699,24 @@ func _open_rename(colony_id: int) -> void:
 	_rename_edit.max_length = int(data.settlement_cfg("rename").get("max_length", 28))
 	_rename_edit.custom_minimum_size = Vector2(252, 30)
 	_rename_edit.text_submitted.connect(func(_t: String) -> void: _apply_rename())
+	# Esc внутри поля имени — отмена переименования (поле в фокусе съедает Esc само).
+	_rename_edit.gui_input.connect(_on_rename_input)
 	_menu_box.add_child(_rename_edit)
 	var ok: Button = UiTheme.button("Сохранить имя", 32)
 	ok.focus_mode = Control.FOCUS_NONE
 	ok.pressed.connect(_apply_rename)
 	_menu_box.add_child(ok)
 	_rename_edit.grab_focus()
+
+
+func _on_rename_input(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).pressed and int((event as InputEventKey).keycode) == KEY_ESCAPE:
+		var edit: LineEdit = _rename_edit
+		if edit != null:
+			edit.accept_event()
+		close_menu()
+		if edit != null:
+			edit.release_focus()
 
 
 func _apply_rename() -> void:
@@ -636,6 +732,8 @@ func _apply_rename() -> void:
 
 func close_menu() -> void:
 	_menu_confirm_action = ""
+	if _rename_edit != null and _rename_edit.has_focus():
+		_rename_edit.release_focus()
 	_rename_edit = null
 	_rename_colony = 0
 	if _menu != null:

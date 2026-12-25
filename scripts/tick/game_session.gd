@@ -33,8 +33,14 @@ func _init(seed_value: int = -1, p_data: GameData = null, p_slots: Array[Diction
 ## Скорость берём из общих часов мира: её меняет команда TIME_CONTROL любого игрока.
 ## Команды исполняются внутри тика (шаг 0 Simulation), а не здесь.
 func update(real_delta: float) -> int:
-	var max_ticks: int = int((data.config.get("tick", {}) as Dictionary).get("max_ticks_per_frame", 5))
-	return sim.advance(real_delta, world.clock.effective_speed(), max_ticks)
+	return sim.advance(real_delta, world.clock.effective_speed(), data.max_ticks_per_frame())
+
+
+## Потеря фокуса окна: накопленное время кадров отбрасывается, мир и темп не меняются.
+## Нужно, чтобы после сворачивания окно не «догоняло» пропущенное рывком.
+func discard_pending() -> void:
+	if sim != null:
+		sim.discard_pending()
 
 
 ## Шаг без отрисовки (headless / тесты): N логических тиков.

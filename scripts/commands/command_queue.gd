@@ -69,6 +69,31 @@ func has_pending() -> bool:
 	return count > 0
 
 
+## Забрать из очереди все команды одного типа в детерминированном порядке
+## (execute_tick, player, seq). Нужно для команд темпа на паузе: мир стоит,
+## но снять паузу можно.
+func take_type(type_id: String) -> Array[Command]:
+	var taken: Array[Command] = []
+	for c: Command in all_sorted():
+		if c.type != type_id:
+			continue
+		var key: int = c.execute_tick if c.execute_tick >= 0 else 0
+		if not buckets.has(key):
+			continue
+		var arr: Array = buckets[key] as Array
+		var idx: int = arr.find(c)
+		if idx < 0:
+			continue
+		arr.remove_at(idx)
+		count -= 1
+		if arr.is_empty():
+			buckets.erase(key)
+		taken.append(c)
+	if count < 0:
+		count = 0
+	return taken
+
+
 func pending_at(tick: int) -> int:
 	if not buckets.has(tick):
 		return 0

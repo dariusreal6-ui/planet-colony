@@ -85,8 +85,18 @@ func _read_json(path: String) -> Dictionary:
 
 # ---------- Удобные геттеры с значениями по умолчанию ----------
 
+## Значение по умолчанию для лимита тиков за кадр (config.json tick.max_ticks_per_frame).
+const MAX_TICKS_PER_FRAME_DEFAULT: int = 5
+
+
 func tick_rate() -> int:
 	return maxi(1, int((config.get("tick", {}) as Dictionary).get("rate", 10)))
+
+
+## Лимит тиков за один кадр (config.json tick.max_ticks_per_frame). Всё, что сверх
+## лимита, отбрасывается: после сворачивания окна мир не «догоняет» рывком.
+func max_ticks_per_frame() -> int:
+	return maxi(1, int((config.get("tick", {}) as Dictionary).get("max_ticks_per_frame", MAX_TICKS_PER_FRAME_DEFAULT)))
 
 
 func sector_count() -> int:
