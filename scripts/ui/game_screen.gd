@@ -85,6 +85,7 @@ var _card_grid: GridContainer = null
 var _card_buttons: Dictionary = {}  # id действия -> CommandSlotButton
 var _info_label: Label = null
 var _target_label: Label = null
+var _sector_colonists_btn: Button = null
 
 ## Режим выбора цели: "" | "attack_move" | "move" | "patrol" | "gather" | "build_house" | "build_farm" | "found_colony".
 var _target_mode: String = ""
@@ -146,6 +147,8 @@ func _ready() -> void:
 
 	_hud_label = UiTheme.label("", 16, UiTheme.TEXT)
 	_hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_label.clip_text = true
+	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	hud_row.add_child(_hud_label)
 
 	# --- Панель времени (как в HOI): ◀ пауза/плей ▶ и кнопки x1 / x2 / x4 ---
@@ -160,8 +163,14 @@ func _ready() -> void:
 	add_child(_build_command_card())
 
 	_hint = UiTheme.label("", 14, UiTheme.TEXT_DIM)
-	_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_hint.position.y = -28
+	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint.offset_left = 8.0
+	_hint.offset_right = -264.0
+	_hint.offset_top = -30.0
+	_hint.offset_bottom = -8.0
+	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hint.clip_text = true
+	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_hint)
 	_update_hud()
 
@@ -181,12 +190,18 @@ func _cache_colors() -> void:
 
 func _build_command_card() -> Control:
 	_card = PanelContainer.new()
-	_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_card.custom_minimum_size = Vector2(248, 0)
-	_card.offset_left = -248.0
-	_card.offset_top = -232.0
+	# Прижата к правому нижнему углу и растёт вверх-влево по содержимому (без ручной высоты).
+	_card.anchor_left = 1.0
+	_card.anchor_right = 1.0
+	_card.anchor_top = 1.0
+	_card.anchor_bottom = 1.0
+	_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_card.offset_left = -8.0
 	_card.offset_right = -8.0
-	_card.offset_bottom = -24.0
+	_card.offset_top = -8.0
+	_card.offset_bottom = -8.0
+	_card.custom_minimum_size = Vector2(248, 0)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -218,6 +233,16 @@ func _build_command_card() -> Control:
 		b.pressed.connect(func() -> void: _run_command(cmd_id))
 		_card_grid.add_child(b)
 		_card_buttons[cmd_id] = b
+
+	# Отдельная кнопка «выбрать колонистов сектора»: при переходе в другой сектор
+	# выделение сбрасывается (контрольные группы сохраняются), это удобный способ выбрать всех заново.
+	_sector_colonists_btn = Button.new()
+	_sector_colonists_btn.text = "Колонисты сектора"
+	_sector_colonists_btn.focus_mode = Control.FOCUS_NONE
+	_sector_colonists_btn.tooltip_text = "Выбрать всех колонистов текущего сектора"
+	_sector_colonists_btn.custom_minimum_size = Vector2(216, 26)
+	_sector_colonists_btn.pressed.connect(func() -> void: _select_sector_colonists())
+	col.add_child(_sector_colonists_btn)
 
 	return _card
 
@@ -315,7 +340,7 @@ func _update_hud() -> void:
 			"  ★ столица" if sector.is_capital else "",
 			data.biome_entry(sector.biome).get("title", sector.biome)]
 	if _hint != null:
-		_hint.text = "ЛКМ — выбрать / рамкой — выделить   •   ПКМ — идти   •   [A]+ЛКМ атака-марш   •   [S] стоп   •   [H] держать   •   [P] патруль   •   [M] движение   •   [Ctrl/Shift+1..9] группы   •   [Shift+приказ] очередь   •   [F1] рабочий   •   [F2..F8] закладки   •   [Space] пауза   •   [−]/[=] скорость   •   [Enter] карта   •   [Esc] карта / меню"
+		_hint.text = "ЛКМ — выбор   •   ПКМ — идти   •   A атака-марш   •   S стоп   •   H держать   •   P патруль   •   M движение   •   Ctrl/Shift+1..9 группы   •   F1 рабочий   •   F2..F8 закладки   •   Space пауза   •   −/= скорость   •   Enter карта   •   Esc карта / меню"
 	_hud.queue_redraw()
 	if _hud_label != null:
 		_hud_label.queue_redraw()
@@ -1038,6 +1063,24 @@ func _select_idle_worker() -> int:
 		sector_id = u2.sector_id
 	_refresh_card_info()
 	return next
+
+
+## Кнопка «Колонисты сектора»: выбрать всех колонистов локального игрока в текущем секторе.
+func _select_sector_colonists() -> Array[int]:
+	var ids: Array[int] = []
+	if session == null:
+		return ids
+	var w: WorldState = session.world
+	for u: Unit in w.units_in_sector(sector_id, LOCAL_PLAYER):
+		if u != null and u.is_colonist():
+			ids.append(u.id)
+	ids.sort()
+	if ids.is_empty():
+		selection.clear()
+	else:
+		selection.select_units(ids)
+	_refresh_card_info()
+	return ids
 
 
 ## Ctrl+ЛКМ / двойной клик (или клавиша X): все юниты того же типа на экране.

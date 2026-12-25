@@ -115,6 +115,8 @@ func _ready() -> void:
 
 	_hud_label = UiTheme.label("", 16, UiTheme.TEXT)
 	_hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_label.clip_text = true
+	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_hud_label)
 
 	var to_colony: Button = UiTheme.button("В поселение", 36)
@@ -140,8 +142,14 @@ func _ready() -> void:
 	_map_panel.add_child(_map_list)
 
 	_hint = UiTheme.label("", 14, UiTheme.TEXT_DIM)
-	_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_hint.position.y = -28
+	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint.offset_left = 8.0
+	_hint.offset_right = -8.0
+	_hint.offset_top = -30.0
+	_hint.offset_bottom = -8.0
+	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hint.clip_text = true
+	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_hint)
 
 	_refresh_list()
@@ -219,7 +227,7 @@ func _update_hud() -> void:
 	_hud_label.text = "%s   •   tick %d   •   %s   •   секторов %d" % [
 		cal_text, w.tick, "ПАУЗА" if clock.paused else "x%.1f" % clock.speed, w.planet.sectors.size()]
 	if _hint != null:
-		_hint.text = "ЛКМ — выбрать сектор   •   двойной клик / Enter — войти в поселение   •   ПКМ — действия сектора   •   [Esc] — назад в поселение   •   колесо — масштаб   •   СКМ — сдвиг карты"
+		_hint.text = "ЛКМ — сектор   •   двойной клик / Enter — войти   •   ПКМ — действия   •   Esc — назад в поселение   •   колесо — масштаб   •   СКМ — сдвиг"
 	if _title != null:
 		_title.text = "Карта планеты"
 
@@ -234,7 +242,7 @@ func _refresh_list() -> void:
 	for sec: Sector in w.planet.sectors:
 		var known: bool = w.is_sector_known(LOCAL_PLAYER, sec.id)
 		var colony: Colony = w.colony_in_sector(sec.id)
-		var parts: Array[String] = ["Сектор %d" % (sec.id + 1)]
+		var parts: Array[String] = ["%d." % (sec.id + 1)]
 		parts.append(String(data.biome_entry(sec.biome).get("title", sec.biome)))
 		if colony != null:
 			var fid: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
@@ -245,6 +253,8 @@ func _refresh_list() -> void:
 		b.text = "  ".join(parts)
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(228, 28)
+		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.disabled = not known and sec.owner != LOCAL_PLAYER
 		var sid: int = sec.id
 		b.pressed.connect(func() -> void: select_sector(sid))

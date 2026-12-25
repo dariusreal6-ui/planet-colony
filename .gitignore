@@ -5,3 +5,6 @@
 # Сборки
 build/
 dist/
+
+# Импорт Godot для картинок документации
+docs/screenshots/*.import
