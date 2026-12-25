@@ -24,6 +24,8 @@ var combat: Dictionary = {}
 var settlement_actions: Dictionary = {}
 ## Этап 6: визуальный слой (палитра, размеры) — в симуляции не участвует.
 var visual: Dictionary = {}
+## Этап 6: календарь для отображения (день недели, сезоны, погода, доля света) — визуальный слой.
+var calendar: Dictionary = {}
 
 static var _instance: GameData = null
 
@@ -52,6 +54,7 @@ func load_all(dir: String = DATA_DIR) -> void:
 	combat = _read_json(dir + "/combat.json")
 	settlement_actions = _read_json(dir + "/settlement_actions.json")
 	visual = _read_json(dir + "/visual.json")
+	calendar = _read_json(dir + "/calendar.json")
 
 
 func _read_json(path: String) -> Dictionary:
@@ -292,6 +295,11 @@ func settlement_cfg(key: String) -> Dictionary:
 	if v is Dictionary:
 		return v as Dictionary
 	return {}
+
+
+## Календарь (data/calendar.json) — только для отрисовки верхней панели и света/ночи.
+func calendar_cfg() -> Dictionary:
+	return calendar
 
 
 ## Визуальные константы (data/visual.json) — только для отрисовки.

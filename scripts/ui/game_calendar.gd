@@ -1,0 +1,76 @@
+class_name GameCalendar
+extends RefCounted
+## Календарь для отображения (data/calendar.json): день недели, дата, сезон,
+## фаза света/ночи и погода. Только чтение ticking-а: ничего не пишет в WorldState.
+## Свет: доля суток light_share (0.6) — светло, остальное — ночь.
+## Погода детерминирована по (seed мира, номер дня) через DetRng — не симуляция.
+
+const DEFAULT_LIGHT_SHARE: float = 0.6
+const DEFAULT_WEEKDAYS: Array = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+const DEFAULT_WEATHER: Array = [{"id": "clear", "title": "Ясно", "weight": 1.0}]
+
+
+## Всё, что нужно верхней панели и ночному затемнению.
+static func info(data: GameData, world_seed: int, tick: int) -> Dictionary:
+	var cal: Dictionary = data.calendar_cfg()
+	var tpd: int = maxi(1, data.ticks_per_day())
+	var day_index: int = int(tick / tpd)
+	var frac: float = float(tick % tpd) / float(tpd)
+	var weekdays: Array = cal.get("weekdays", DEFAULT_WEEKDAYS) as Array
+	var dweek: int = maxi(1, int(cal.get("days_per_week", weekdays.size())))
+	var weekday: String = String(weekdays[day_index % mini(dweek, weekdays.size())])
+	var season: Dictionary = season_for(cal, day_index)
+	var share: float = clampf(float(cal.get("light_share", DEFAULT_LIGHT_SHARE)), 0.05, 0.95)
+	var is_night: bool = frac >= share
+	var weather: Dictionary = weather_for(cal, world_seed, day_index)
+	return {
+		"day": day_index + 1,
+		"weekday": weekday,
+		"date": "День %d" % (day_index + 1),
+		"season_id": String(season.get("id", "")),
+		"season": String(season.get("title", "")),
+		"frac": frac,
+		"is_night": is_night,
+		"phase": "Ночь" if is_night else "Свет",
+		"light_share": share,
+		"weather_id": String(weather.get("id", "clear")),
+		"weather": String(weather.get("title", "Ясно")),
+	}
+
+
+## Сезон по номеру дня: цикл seasons[].days (по кругу, если дни вышли за цикл).
+static func season_for(cal: Dictionary, day_index: int) -> Dictionary:
+	var seasons: Array = cal.get("seasons", []) as Array
+	if seasons.is_empty():
+		return {}
+	var total: int = 0
+	for s: Variant in seasons:
+		total += maxi(1, int((s as Dictionary).get("days", 1)))
+	var d: int = day_index % maxi(total, 1)
+	var acc: int = 0
+	for s: Variant in seasons:
+		acc += maxi(1, int((s as Dictionary).get("days", 1)))
+		if d < acc:
+			return s as Dictionary
+	return seasons[0] as Dictionary
+
+
+## Погода дня: взвешенный выбор DetRng по (seed, день). Визуальный слой, не симуляция.
+static func weather_for(cal: Dictionary, world_seed: int, day_index: int) -> Dictionary:
+	var wcfg: Dictionary = cal.get("weather", {}) as Dictionary
+	var types: Array = wcfg.get("types", DEFAULT_WEATHER) as Array
+	if types.is_empty():
+		return DEFAULT_WEATHER[0] as Dictionary
+	var weights: Array = []
+	for t: Variant in types:
+		weights.append(float((t as Dictionary).get("weight", 1.0)))
+	var rng: DetRng = DetRng.new(WorldState.fnv1a_32("%d|weather|%d" % [world_seed, day_index]))
+	return types[rng.pick_weighted(weights)] as Dictionary
+
+
+## Строка верхней панели: «Пн, День 3 • Лето • Свет • Дождь».
+static func bar_text(info: Dictionary) -> String:
+	return "%s, %s  •  %s  •  %s  •  %s" % [
+		String(info.get("weekday", "")), String(info.get("date", "")),
+		String(info.get("season", "")), String(info.get("phase", "")), String(info.get("weather", "")),
+	]
