@@ -40,7 +40,7 @@ static func _test_shared_time() -> bool:
 	t.check(bool(res.get("ok", false)), "TIME_CONTROL принимается от любого игрока, без юнитов")
 	t.check(clock.paused, "toggle_pause ставит паузу")
 	t.near(clock.effective_speed(), 0.0, 1e-6, "на паузе effective_speed = 0")
-	session.commands.process_queue()
+	_flush_commands(session)
 
 	# Команда от другого игрока действует на те же часы (общий темп).
 	session.commands.execute(Command.make_time_resume(3))
@@ -386,18 +386,18 @@ static func _test_screens(tree_root: Window) -> bool:
 	# Пауза по пробелу: идёт через слой команд (общий темп для всех игроков),
 	# поэтому очередь надо обработать — как это делает session.update().
 	game_screen._unhandled_input(_key_event(KEY_SPACE))
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.check(session.clock.paused, "игра: Space ставит паузу (через TIME_CONTROL)")
 	# Снятие паузы тем же путём.
 	game_screen._unhandled_input(_key_event(KEY_SPACE))
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.check(not session.clock.paused, "игра: повторный Space снимает паузу")
 	# Стрелка скорости: [=] быстрее, [−] медленнее.
 	game_screen._unhandled_input(_key_event(KEY_EQUAL))
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.near(session.clock.speed, 2.0, 1e-6, "игра: [=] ускоряет до x2")
 	game_screen._unhandled_input(_key_event(KEY_MINUS))
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.near(session.clock.speed, 1.0, 1e-6, "игра: [-] замедляет обратно до x1")
 	tree_root.remove_child(game_screen)
 	game_screen.queue_free()
@@ -487,6 +487,15 @@ static func _test_selection_model() -> bool:
 
 # ---------------------------------------------------------------- Этап 4: приказы движения
 
+## Прогнать тики, пока очередь команд не опустеет: команды исполняются на своём
+## execute_tick = issued_tick + input_delay (раздел 2.2), а не в момент нажатия.
+static func _flush_commands(session: GameSession) -> void:
+	var guard: int = 0
+	while session.world.command_queue.has_pending() and guard < 256:
+		session.step_ticks(1)
+		guard += 1
+
+
 static func _flat_session() -> GameSession:
 	# Мир из одного плоского сектора 12x12: удобно для проверки приказов.
 	var data: GameData = GameData.get_instance()
@@ -510,6 +519,13 @@ static func _flat_session() -> GameSession:
 	session.world.planet.capital_cell = Vector2i(1, 1)
 	session.world.units.clear()
 	session.world.colonies.clear()
+	session.world.stockpiles.clear()
+	session.world.research.clear()
+	session.world.techs.clear()
+	session.world.production.clear()
+	session.world.work_tasks.clear()
+	session.world.buildings.clear()
+	session.world.command_queue.clear()
 	return session
 
 
@@ -591,7 +607,7 @@ static func _test_unit_orders() -> bool:
 
 	# Чужими юнитами командовать нельзя и для новых приказов.
 	var not_mine: Dictionary = cmds.execute(Command.make_attack_move(99, [u.id], Vector2i(2, 2)))
-	t.equal(String(not_mine.get("reason", "")), "not owner", "ATTACK_MOVE чужим юнитам -> 'not owner'")
+	t.equal(String(not_mine.get("reason", "")), "not_owner", "ATTACK_MOVE чужим юнитам -> 'not_owner'")
 	return t.finish()
 
 
@@ -687,7 +703,7 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	t.equal(screen._target_mode, "attack_move", "A включает режим атака-марша")
 	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(8, 8)), false, false)
 	t.equal(screen._target_mode, "", "после клика режим цели сбрасывается")
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.equal(u1.order_kind, Unit.ORDER_ATTACK_MOVE, "A+ЛКМ: юнит получил атака-марш")
 	t.check(u1.is_moving(), "A+ЛКМ: юнит идёт")
 	t.equal(u2.order_kind, Unit.ORDER_ATTACK_MOVE, "A+ЛКМ: приказ на всех выделенных")
@@ -695,25 +711,25 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	# Shift+A + ЛКМ: второй приказ уходит в очередь.
 	screen._unhandled_input(_key_event_mod(KEY_A, false, true))
 	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(2, 8)), false, false)
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.equal(u1.order_queue.size(), 1, "Shift+приказ: очередь")
 
 	# M — обычное движение (без боя).
 	screen._unhandled_input(_key_event(KEY_M))
 	t.equal(screen._target_mode, "move", "M включает режим движения")
 	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(6, 6)), false, false)
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.equal(u1.order_kind, Unit.ORDER_MOVE, "M+ЛКМ: приказ движения без боя")
 
 	# H — удержание позиции.
 	screen._unhandled_input(_key_event(KEY_H))
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.equal(u1.order_kind, Unit.ORDER_HOLD, "H: удержание позиции")
 	t.check(not u1.is_moving(), "H: юнит остановлен")
 
 	# S — стоп.
 	screen._unhandled_input(_key_event(KEY_S))
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.equal(u1.order_kind, Unit.ORDER_NONE, "S: приказ сброшен")
 	t.check(u1.is_idle(), "S: юнит свободен")
 
@@ -721,7 +737,7 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	screen._unhandled_input(_key_event(KEY_P))
 	t.equal(screen._target_mode, "patrol", "P включает режим патруля")
 	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(10, 10)), false, false)
-	session.commands.process_queue()
+	_flush_commands(session)
 	t.check(u1.patrol_points.size() >= 2, "P+ЛКМ: задан патруль (2+ точки)")
 
 	# --- Контрольные группы ---

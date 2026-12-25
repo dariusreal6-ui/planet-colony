@@ -1,0 +1,35 @@
+{
+  "iron_sword": {
+    "title": "Железный меч",
+    "slot": "weapon",
+    "requires": {"skill": "melee", "min_level": 1},
+    "modifiers": {"damage": 6.0, "armor": 0.0, "work_speed": 0.0},
+    "damage_skill": "melee",
+    "cost": {"iron_ingot": 2.0},
+    "description": "Оружие ближнего боя: +6 к урону."
+  },
+  "iron_armor": {
+    "title": "Железная броня",
+    "slot": "armour",
+    "requires": {},
+    "modifiers": {"damage": 0.0, "armor": 3.0, "work_speed": 0.0},
+    "cost": {"iron_ingot": 3.0},
+    "description": "Броня: поглощает 3 единицы урона в секунду."
+  },
+  "pickaxe": {
+    "title": "Кирка",
+    "slot": "tool",
+    "requires": {"skill": "mining", "min_level": 1},
+    "modifiers": {"damage": 0.0, "armor": 0.0, "work_speed": 0.15},
+    "cost": {"iron_ingot": 1.0},
+    "description": "Инструмент: +15% к скорости работы."
+  },
+  "mining_helmet": {
+    "title": "Шахтёрский шлем",
+    "slot": "headwear",
+    "requires": {},
+    "modifiers": {"damage": 0.0, "armor": 1.0, "work_speed": 0.05},
+    "cost": {"planks": 1.0},
+    "description": "Головной убор: +1 броня, +5% к скорости работы."
+  }
+}

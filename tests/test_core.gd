@@ -503,8 +503,8 @@ static func _test_tick_loop() -> bool:
 	var names: Array[String] = []
 	for sys: SimSystem in sim.systems:
 		names.append(sys.system_name())
-	var expected_names: Array[String] = ["resources", "movement", "gather", "combat", "construction", "colonies"]
-	t.equal(names, expected_names, "порядок систем: ресурсы, движение, добыча, бой, строительство, колонии")
+	var expected_names: Array[String] = ["resources", "movement", "needs", "gather", "skills", "combat", "construction", "production", "research", "colonies"]
+	t.equal(names, expected_names, "порядок систем: ресурсы, движение, потребности, добыча, навыки, бой, стройка, производство, исследования, колонии")
 
 	# Вызов систем в фиксированном порядке внутри одного тика.
 	var probe_world: WorldState = WorldState.new()
@@ -563,7 +563,9 @@ static func _test_commands_and_movement() -> bool:
 
 	var world: WorldState = GameBootstrap.create_world(SEED_A, data)
 	var sim: Simulation = GameBootstrap.create_simulation(world, data)
-	var cmds: CommandProcessor = CommandProcessor.new(world, data, sim)
+	# Процессор сессии — тот же, что использует шаг 0 тика (команды идут через транспорт).
+	var cmds: CommandProcessor = sim.commands
+	var tick_dt0: float = 1.0 / float(data.tick_rate())
 	var sector: Sector = world.planet.capital_sector()
 	var start: Vector2i = world.planet.capital_cell
 
@@ -591,16 +593,20 @@ static func _test_commands_and_movement() -> bool:
 	var unit: Unit = world.spawn_unit(1, sector.id, start)
 	t.equal(sector.cell_at_vec(start).occupant_id, unit.id, "юнит занимает клетку при спавне")
 
-	# Команда движения через слой команд.
+	# Команда движения через слой команд: enqueue -> транспорт -> CommandQueue мира ->
+	# исполнение на execute_tick = issued_tick + input_delay (шаг 0 тика, раздел 2.2).
 	var move_cmd: Command = Command.make_move(1, [unit.id], goal)
 	cmds.enqueue(move_cmd)
-	cmds.process_queue()
-	t.check(unit.is_moving(), "после приказа юнит имеет путь")
+	t.check(not unit.is_moving(), "команда не исполняется в момент нажатия")
+	t.equal(move_cmd.execute_tick, move_cmd.issued_tick + int(data.input_delay()), "execute_tick = issued_tick + input_delay")
+	for i: int in range(int(data.input_delay())):
+		sim.step(tick_dt0)
+	t.check(unit.is_moving(), "после execute_tick юнит имеет путь")
 	t.check(bool(cmds.last_result.get("ok", false)), "команда движения принята")
 
 	# Нельзя командовать чужими юнитами.
 	var bad: Dictionary = cmds.execute(Command.make_move(99, [unit.id], goal))
-	t.check(not bool(bad.get("ok", true)) and String(bad.get("reason", "")) == "not owner", "чужие юниты: отказ 'not owner'")
+	t.check(not bool(bad.get("ok", true)) and String(bad.get("reason", "")) == "not_owner", "чужие юниты: отказ 'not_owner'")
 
 	# Команды будущих этапов возвращают явный отказ, а не падают.
 	var attack_res: Dictionary = cmds.execute(Command.make_attack(1, [unit.id], 0))
@@ -670,7 +676,7 @@ static func _test_commands_and_movement() -> bool:
 	w3.planet.sectors.append(s3)
 	w3.planet.capital_sector_id = 0
 	var sim3: Simulation = Simulation.new(w3, data)
-	var cmds3: CommandProcessor = CommandProcessor.new(w3, data, sim3)
+	var cmds3: CommandProcessor = sim3.commands
 	var u3: Unit = w3.spawn_unit(1, 0, Vector2i(0, 0))
 	for x: int in range(0, 6):
 		_set_blocked(s3, x, 3)

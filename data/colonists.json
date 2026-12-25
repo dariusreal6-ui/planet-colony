@@ -3,7 +3,15 @@
     "title": "Поселенец",
     "hp": 60.0,
     "speed": 2.0,
-    "skills": {"gather": 1, "build": 1},
+    "consumption": 1.0,
+    "skills": {
+      "mining": 1,
+      "construction": 1,
+      "plants": 1,
+      "cooking": 1,
+      "intellectual": 1,
+      "melee": 1
+    },
     "can_found_colony": true,
     "cost": {"wood": 8.0, "iron": 3.0}
   }

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://xl2efehlu37n"
-path="res://.godot/imported/icon_skill_melee.png-5c225ff593b0fff214d7a670b32ca754.ctex"
+uid="uid://c3iqdjdefe1nj"
+path="res://.godot/imported/orc_icon_skill_mining.png-3f2ecb45a5b87945f306c76eb4dc5f27.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/dwarves/icon_skill_melee.png"
-dest_files=["res://.godot/imported/icon_skill_melee.png-5c225ff593b0fff214d7a670b32ca754.ctex"]
+source_file="res://assets/icons/orcs/orc_icon_skill_mining.png"
+dest_files=["res://.godot/imported/orc_icon_skill_mining.png-3f2ecb45a5b87945f306c76eb4dc5f27.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bjrgd8hkdgjj3"
-path="res://.godot/imported/icon_skill_construction.png-f7e52beea0627a10b4668f30c2cb935c.ctex"
+uid="uid://bqhqbt2o8eqgu"
+path="res://.godot/imported/dwarf_icon_skill_construction.png-21249a0a4e5f502472a9854bf89adc4c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/dwarves/icon_skill_construction.png"
-dest_files=["res://.godot/imported/icon_skill_construction.png-f7e52beea0627a10b4668f30c2cb935c.ctex"]
+source_file="res://assets/icons/dwarves/dwarf_icon_skill_construction.png"
+dest_files=["res://.godot/imported/dwarf_icon_skill_construction.png-21249a0a4e5f502472a9854bf89adc4c.ctex"]
 
 [params]
 

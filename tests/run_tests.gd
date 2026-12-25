@@ -9,5 +9,7 @@ func _initialize() -> void:
 	var ok: bool = TestCore.run_all()
 	print("=== Planet Colony: тесты этапа 3 (фракции, настройки, лобби, экраны) ===")
 	ok = TestUi.run_all(root) and ok
+	print("=== Planet Colony: тесты этапа 5 (вертикальный срез) ===")
+	ok = TestStage5.run_all() and ok
 	print("=== Итог: %s ===" % ("ВСЕ ТЕСТЫ ПРОЙДЕНЫ" if ok else "ЕСТЬ ПРОВАЛЫ"))
 	quit(0 if ok else 1)

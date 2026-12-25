@@ -22,6 +22,8 @@ var occupant_kind: String = ""
 
 ## Задел под туман войны (этап 3): id фракций, видевших клетку.
 var explored_by: Array[int] = []
+## Этап 5: предметы, выпавшие на клетку (смерть колониста оставляет экипировку на месте).
+var dropped_items: Array[String] = []
 
 
 func has_resource() -> bool:

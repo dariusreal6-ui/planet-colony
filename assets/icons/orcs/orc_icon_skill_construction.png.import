@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cwd4w1ar4l05o"
-path="res://.godot/imported/icon_skill_shooting.png-4ca1ec31cc92312fb7992f65de766282.ctex"
+uid="uid://c1xvp8k7kipi3"
+path="res://.godot/imported/orc_icon_skill_construction.png-40ba8dc8a3f93935274d2854ca450007.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/dwarves/icon_skill_shooting.png"
-dest_files=["res://.godot/imported/icon_skill_shooting.png-4ca1ec31cc92312fb7992f65de766282.ctex"]
+source_file="res://assets/icons/orcs/orc_icon_skill_construction.png"
+dest_files=["res://.godot/imported/orc_icon_skill_construction.png-40ba8dc8a3f93935274d2854ca450007.ctex"]
 
 [params]
 

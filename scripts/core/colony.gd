@@ -12,12 +12,14 @@ var stage: int = 0
 var population: int = 1
 ## Плодородие F (0..F_max): растёт само, падает от добычи (этап 2).
 var fertility: float = 0.5
-## Склад колонии: res_id -> количество.
+## Склад колонии: res_id -> количество (общий Dictionary со Stockpile.stock, этап 5).
 var stock: Dictionary = {}
 ## Давление добычи за текущий цикл плодородия (H_t в формуле).
 var harvest_pressure: float = 0.0
 var buildings: Array[Building] = []
 var founded_tick: int = 0
+## Этап 5: id склада колонии (Stockpile в WorldState.stockpiles; stock — тот же Dictionary).
+var stockpile_id: int = 0
 
 
 func stock_of(res_id: String) -> float:
@@ -83,6 +85,11 @@ func stage_entry(data: GameData) -> Dictionary:
 	if stage < 0 or stage >= stages.size():
 		return {}
 	return stages[stage] as Dictionary
+
+
+## Сколько еды у колонии (этап 5).
+func food_stock() -> float:
+	return stock_of("food")
 
 
 ## Есть ли следующая стадия (и её описание): {} — колония уже максимальна.

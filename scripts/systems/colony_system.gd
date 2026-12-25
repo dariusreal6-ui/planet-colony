@@ -83,8 +83,13 @@ func run_growth_cycle(world: WorldState) -> void:
 			continue
 		if colony.population >= colony.housing(_data):
 			continue
+		# Рост только если запас еды покрывает население на food_days_required дней (раздел 4.1).
+		var days: float = float(_data.needs_cfg("growth").get("food_days_required", 3.0))
+		var need_food: float = _data.food_for_days(colony.population, days)
+		if colony.stock_of("food") + 1e-6 < need_food:
+			continue
 		var chance: float = rate * (colony.fertility / f_max)
-		if world.rng.chance(chance):
+		if world.rng_for_system(system_name()).chance(chance):
 			if _spawn_colonist(world, colony):
 				colony.population += 1
 				born_last_cycle += 1

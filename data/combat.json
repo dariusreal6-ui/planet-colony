@@ -1,0 +1,8 @@
+{
+  "base_damage": 2.0,
+  "range_melee": 1.0,
+  "armor_absorb": 1.0,
+  "min_damage_ratio": 0.15,
+  "attack_move_range": 1.0,
+  "xp_per_damage": 1.0
+}

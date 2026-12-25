@@ -2,6 +2,46 @@
 
 Версии — это git-теги на `main`. Откатиться на любую версию можно в любой момент.
 
+## v0.5.0 — этап 5 (вертикальный срез): потребности, навыки, производство, экипировка, исследования, заготовки сети
+
+Игрок стартует в поселении, колонисты едят и работают, навыки растут, есть экипировка, исследования и ветка
+технологий для каждого игрока, а все команды уже идут через транспорт и очередь тика.
+
+- **Потребности и еда** (`data/needs.json`, `scripts/systems/needs_system.gd`): `ticks_per_day = 600` в `config.json`;
+  `S` уменьшается на `consumption / ticks_per_day` за тик; ниже порога колонист идёт к складу (отдельная сущность
+  `Stockpile` с `player_id`), ест и возвращается к прежнему приказу; при `S = 0` теряет здоровье. Единая функция
+  `m(S)` (`Unit.satiety_multiplier`) применяется и к работе, и к урону. Рост населения — только если еды на складе
+  хватает на `food_days_required` дней. Ферма производит еду рецептом `grow_food` и требует работника.
+- **Навыки RimWorld** (`data/skills.json`, 12 навыков): `shooting, melee, construction, mining, cooking, plants,
+  animals, crafting, artistic, medicine, social, intellectual`, `max_level = 20`, поле `icon`. Миграция
+  `gather -> mining`, `build -> construction` с сохранением значений (`Unit.SKILL_MIGRATION`). Опыт растёт с уровня 0.
+- **Правило уровня 0**: `"requires": {"skill": ..., "min_level": N}` у ресурсов, зданий, рецептов, предметов;
+  отказ `skill_too_low: intellectual 0 < 1`. Рост с нуля: `TEACH` (учитель ≥ 3, разница ≥ 2, одна колония) и
+  разовые задания `ODD_JOB` (`social`, `construction`).
+- **Производство** (`data/recipes.json`, `scripts/systems/production_system.gd`): 6 рецептов, `bill.max_stock`,
+  шанс брака и качество от уровня навыка, статус простоя здания (`no recipe`, `tech required`, `no worker`, `no input`,
+  `stock full`).
+- **Экипировка** (`data/items.json`): слоты `weapon / armour / tool / headwear`, команды `EQUIP_ITEM` / `UNEQUIP_ITEM`,
+  отказы `no item`, `skill_too_low`, `slot_occupied`, `in_combat`; характеристики — одна функция `Unit.stats(data)`;
+  при смерти предметы остаются на клетке.
+- **Исследования** (`data/tech_tree.json`, `shared: false`): `research_center` с работником `intellectual` потребляет
+  `wood` и производит `research`; прогресс по `player_id`; `START_RESEARCH` проверяет технологию, пререквизиты,
+  research и отсутствие другой активной технологии; металлы открываются владельцу после `metallurgy`.
+- **Мультиплеер-заготовки**: `player_id / target_id / target_type / issued_tick / execute_tick / seq` в команде,
+  `CommandQueue` по тикам, `execute_tick = issued_tick + input_delay (2)`, `"late_command"`, `"not_owner"`,
+  `NetworkTransport` / `LocalTransport`, сиды систем через FNV-1a, `state_hash()` раз в `hash_interval = 10`.
+- **Иконки**: префиксы фракций (`""`, `"orc_"`, `"dwarf_"`), файлы `dwarf_icon_skill_*.png` / `orc_icon_skill_*.png`,
+  запасной набор людей в `IconLibrary`, тест по парам фракция × навык.
+- **Интерфейс**: карточка колониста и панель исследований, все кнопки — через `CommandProcessor`.
+- **Тесты**: было 364 проверки, стало 456 (+9 наборов в `tests/test_stage5.gd`: детерминизм, миграция навыков,
+  потребности, уровень 0, TEACH, экипировка, исследования, иконки, «Сеть-заготовка»).
+- **Ограничения**: нет ENet-транспорта и подключения по сети, межпоселенческой логистики, таверны и найма, союзов,
+  захвата сектора боем, тумана войны, порчи еды, очереди исследований, полноценного редактора рецептов; у дворфов
+  нет иконок artistic / medicine / social / intellectual (берётся набор людей); слой видимости не сделан (данные
+  помечены `"visibility": "private"` и хранятся по `player_id`).
+- **Исправления документации**: README называл `ConstructionSystem` заглушкой — он рабочий с этапа 2 (исправлено);
+  `CombatSystem` был пустым, теперь минимальный бой; стоимость `metallurgy` в `research` больше не блокер.
+
 ## v0.4.0 — этап 4 (управление): иконки фракций, схема управления RTS, контрольные группы, сетка приказов
 
 Архив иконок пользователя (69 PNG, 1024² → 128×128) разложен по фракциям и подключён к UI.

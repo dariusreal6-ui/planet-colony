@@ -1,0 +1,30 @@
+{
+  "satiety": {
+    "start": 1.0,
+    "hunger_threshold": 0.6,
+    "strong_hunger_threshold": 0.25
+  },
+  "eat": {
+    "satiety_gain": 0.25,
+    "food_per_satiety": 2.0
+  },
+  "work": {
+    "threshold": 0.6,
+    "min_multiplier": 0.4
+  },
+  "health": {
+    "hp_loss_per_second_at_zero": 0.5
+  },
+  "growth": {
+    "food_days_required": 3.0
+  },
+  "teaching": {
+    "min_teacher_level": 3,
+    "min_level_gap": 2,
+    "xp_factor_per_second": 0.1
+  },
+  "odd_jobs": {
+    "odd_carry": {"title": "Перенос", "skill": "social", "xp_per_second_factor": 0.2, "max_level": 2},
+    "odd_clean": {"title": "Уборка", "skill": "construction", "xp_per_second_factor": 0.2, "max_level": 2}
+  }
+}

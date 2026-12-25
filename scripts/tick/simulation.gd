@@ -1,18 +1,40 @@
 class_name Simulation
 extends RefCounted
-## Фиксированный тик симуляции: вызывает системы в строгом порядке.
-## Порядок: ресурсы -> движение -> добыча -> бой -> строительство -> колонии.
-## Добыча идёт до строительства (собранное попадает на склад в этом же тике),
-## колонии — последними: плодородие учитывает давление добычи за весь тик.
+## Фиксированный тик симуляции: вызывает системы в строгом порядке (этап 5).
+##
+## ПОРЯДОК СИСТЕМ ТИКА (раздел 3 спецификации):
+##   0. Обработка команд из CommandQueue на текущем тике (раздел 2.6, шаги «а» и «б»)
+##   1. Ресурсы (регенерация)
+##   2. Движение
+##   3. Потребности (сытость, еда, потеря здоровья при S = 0)
+##   4. Добыча
+##   5. Навыки (опыт, обучение, разовые задания)
+##   6. Бой (с учётом m(S) и экипировки)
+##   7. Стройка
+##   8. Производство (рецепты, склады, брак)
+##   9. Исследования
+##  10. Колонии (плодородие, рост населения)
+##  11. Хеш состояния по расписанию (tick % hash_interval == 0)
+##
 ## Не зависит от кадров отрисовки, поэтому детерминирован при одинаковом входе.
 
 var world: WorldState = null
 var data: GameData = null
 var systems: Array[SimSystem] = []
+## Транспорт команд (раздел 2.4). В этой версии — LocalTransport поверх CommandQueue мира.
+var transport: LocalTransport = null
+## Процессор команд для шага 0. GameSession подменяет его на свой (общий объект).
+var commands: CommandProcessor = null
+
 var movement: MovementSystem = null
 var gather: GatherSystem = null
 var construction: ConstructionSystem = null
 var colonies: ColonySystem = null
+var needs: NeedsSystem = null
+var skills: SkillsSystem = null
+var combat: CombatSystem = null
+var production: ProductionSystem = null
+var research: ResearchSystem = null
 
 var _pending_ticks: float = 0.0
 
@@ -20,25 +42,71 @@ var _pending_ticks: float = 0.0
 func _init(p_world: WorldState, p_data: GameData) -> void:
 	world = p_world
 	data = p_data
+	transport = LocalTransport.new(p_world.command_queue, p_data.input_delay())
+	commands = CommandProcessor.new(p_world, p_data, self)
+	commands.transport = transport
+	commands.in_tick = true
+
+	# --- Системы в порядке раздела 3 (шаги 1..10) ---
 	var regen: ResourceRegenSystem = ResourceRegenSystem.new(p_data)
 	movement = MovementSystem.new(p_data)
+	needs = NeedsSystem.new(p_data, movement)
 	gather = GatherSystem.new(p_data)
+	skills = SkillsSystem.new(p_data)
+	combat = CombatSystem.new(p_data)
 	construction = ConstructionSystem.new(p_data)
+	production = ProductionSystem.new(p_data)
+	research = ResearchSystem.new(p_data)
 	colonies = ColonySystem.new(p_data)
-	# Порядок систем фиксирован и важен.
 	systems.append(regen)
 	systems.append(movement)
+	systems.append(needs)
 	systems.append(gather)
-	systems.append(CombatSystem.new())
+	systems.append(skills)
+	systems.append(combat)
 	systems.append(construction)
+	systems.append(production)
+	systems.append(research)
 	systems.append(colonies)
 
 
 ## Один логический тик. dt фиксирован (1.0 / tick_rate), но передаётся явно.
 func step(dt: float) -> void:
 	world.tick += 1
+	# Шаг 0: забрать команды с execute_tick == tick (и опоздавшие), выполнить через CommandProcessor.
+	_process_commands(world.tick)
+	# Шаги 1..10: системы в фиксированном порядке.
 	for sys: SimSystem in systems:
 		sys.tick(world, dt)
+	# Шаг 11: хеш состояния по расписанию.
+	_maybe_hash()
+
+
+## Шаг 0 тика: команды из CommandQueue, отсортированные по (player_id, seq).
+## Опоздавшая команда (execute_tick < текущего тика) отклоняется с причиной "late_command"
+## и не применяется задним числом (раздел 2.2).
+func _process_commands(tick: int) -> void:
+	if transport == null or commands == null:
+		return
+	var due: Array[Command] = transport.poll_commands(tick)
+	for c: Command in due:
+		if c == null:
+			continue
+		if c.execute_tick < tick:
+			commands.record_result(c, {"ok": false, "reason": "late_command"})
+			continue
+		commands.execute(c)
+
+
+## Шаг 11: если tick % hash_interval == 0 — сохранить state_hash и отправить его транспортом.
+func _maybe_hash() -> void:
+	var interval: int = data.hash_interval()
+	if interval <= 0 or world.tick % interval != 0:
+		return
+	var h: int = world.state_hash()
+	world.state_hashes[world.tick] = h
+	if transport != null:
+		transport.send_state_hash(world.tick, h)
 
 
 ## Продвинуть симуляцию на накопленное время от кадров отрисовки (accumulator pattern).
@@ -55,7 +123,6 @@ func advance(real_delta: float, speed: float = 1.0, max_ticks_per_frame: int = 5
 		_pending_ticks -= tick_dt
 		done += 1
 	# Ограничение «долга»: после лага симуляция не догоняет рывком.
-	# Остаток намеренно НЕ обнуляется, а обрезается до капа, иначе уже накопленное время теряется.
 	var cap: float = tick_dt * float(max_ticks_per_frame)
 	if _pending_ticks > cap:
 		_pending_ticks = cap

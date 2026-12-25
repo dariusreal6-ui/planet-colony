@@ -15,6 +15,11 @@ var colonists: Dictionary = {}
 var skills: Dictionary = {}
 var buildings: Dictionary = {}
 var factions: Dictionary = {}
+## Этап 5: потребности, рецепты, предметы, бой.
+var needs: Dictionary = {}
+var recipes: Dictionary = {}
+var items: Dictionary = {}
+var combat: Dictionary = {}
 
 static var _instance: GameData = null
 
@@ -37,6 +42,10 @@ func load_all(dir: String = DATA_DIR) -> void:
 	skills = _read_json(dir + "/skills.json")
 	buildings = _read_json(dir + "/buildings.json")
 	factions = _read_json(dir + "/factions.json")
+	needs = _read_json(dir + "/needs.json")
+	recipes = _read_json(dir + "/recipes.json")
+	items = _read_json(dir + "/items.json")
+	combat = _read_json(dir + "/combat.json")
 
 
 func _read_json(path: String) -> Dictionary:
@@ -197,3 +206,150 @@ func faction_bonuses_active() -> bool:
 
 func _faction_map() -> Dictionary:
 	return factions.get("factions", {}) as Dictionary
+
+
+# ---------- Этап 5: время, задержка ввода, интервал хеша ----------
+
+## Тиков в игровых сутках (config.json ticks_per_day, по умолчанию 600).
+func ticks_per_day() -> int:
+	return maxi(1, int(config.get("ticks_per_day", 600)))
+
+
+## Задержка ввода в тиках: execute_tick = issued_tick + input_delay (по умолчанию 2).
+func input_delay() -> int:
+	return maxi(0, int(config.get("input_delay", 2)))
+
+
+## Интервал хеша состояния в тиках (по умолчанию 10).
+func hash_interval() -> int:
+	return maxi(1, int(config.get("hash_interval", 10)))
+
+
+# ---------- Этап 5: потребности, рецепты, предметы, бой ----------
+
+## Секция needs.json ("satiety", "eat", "work", "health", "growth", "teaching", "odd_jobs").
+func needs_cfg(section: String) -> Dictionary:
+	return needs.get(section, {}) as Dictionary
+
+
+func recipe_entry(recipe_id: String) -> Dictionary:
+	return recipes.get(recipe_id, {}) as Dictionary
+
+
+func recipe_ids() -> Array[String]:
+	var out: Array[String] = []
+	for key: Variant in recipes.keys():
+		out.append(String(key))
+	out.sort()
+	return out
+
+
+## Рецепты, привязанные к зданию type_id.
+func recipes_for_building(type_id: String) -> Array[String]:
+	var out: Array[String] = []
+	for rid: String in recipe_ids():
+		if String(recipe_entry(rid).get("building", "")) == type_id:
+			out.append(rid)
+	return out
+
+
+func item_entry(item_id: String) -> Dictionary:
+	return items.get(item_id, {}) as Dictionary
+
+
+func item_ids() -> Array[String]:
+	var out: Array[String] = []
+	for key: Variant in items.keys():
+		out.append(String(key))
+	out.sort()
+	return out
+
+
+func combat_cfg() -> Dictionary:
+	return combat
+
+
+## Дефолтный навык и минимальный уровень для "requires" ({} — требования нет).
+func requires_of(entry: Dictionary) -> Dictionary:
+	var r: Variant = entry.get("requires", {})
+	if r is Dictionary:
+		return r as Dictionary
+	return {}
+
+
+## Есть ли в записи требование навыка (requires.skill не пуст).
+func requires_skill(entry: Dictionary) -> String:
+	return String(requires_of(entry).get("skill", ""))
+
+
+func requires_level(entry: Dictionary) -> int:
+	return int(requires_of(entry).get("min_level", 0))
+
+
+## Проверка «уровень навыка достаточно высок» (правило уровня 0, п. 4.3).
+func meets_requires(entry: Dictionary, unit_level: int) -> bool:
+	var need: int = requires_level(entry)
+	return unit_level >= need
+
+
+## Текст отказа в формате "skill_too_low: intellectual 0 < 1".
+func requires_failure(entry: Dictionary, unit_level: int) -> String:
+	var skill: String = requires_skill(entry)
+	if skill == "":
+		return ""
+	var need: int = requires_level(entry)
+	if unit_level >= need:
+		return ""
+	return "skill_too_low: %s %d < %d" % [skill, unit_level, need]
+
+
+## Навык, требуемый для работы в здании (work_requires), или {}.
+func building_work_requires(type_id: String) -> Dictionary:
+	var r: Variant = building_entry(type_id).get("work_requires", {})
+	if r is Dictionary:
+		return r as Dictionary
+	return {}
+
+
+## Технология tech_id ({} — нет такой).
+func tech_entry(tech_id: String) -> Dictionary:
+	var techs: Dictionary = tech_tree.get("techs", {}) as Dictionary
+	return techs.get(tech_id, {}) as Dictionary
+
+
+func tech_ids() -> Array[String]:
+	var out: Array[String] = []
+	for key: Variant in (tech_tree.get("techs", {}) as Dictionary).keys():
+		out.append(String(key))
+	out.sort()
+	return out
+
+
+## Общее ли дерево технологий для всех игроков (этап 5: shared: false).
+func tech_shared() -> bool:
+	return bool(tech_tree.get("shared", false))
+
+
+# ---------- Этап 5: иконки навыков ----------
+
+## Поле icon записи навыка (базовое имя файла, например "icon_skill_intellect").
+## Отсортированный список идентификаторов навыков из data/skills.json.
+func skill_ids() -> Array:
+	var ids: Array = skills.keys()
+	ids.sort()
+	return ids
+
+
+func skill_icon(skill_id: String) -> String:
+	return String(skill_entry(skill_id).get("icon", ""))
+
+
+## Префикс иконок фракции из factions.json ("" — люди, "dwarf_", "orc_").
+func faction_icon_prefix(faction_id: String) -> String:
+	return String(faction_entry(faction_id).get("icon_prefix", ""))
+
+
+## Сколько еды нужно, чтобы прокормить население colony дней days (по colonists.json conversion).
+func food_for_days(colony_population: int, days: float, type_id: String = "settler") -> float:
+	var per_day: float = float(colonist_entry(type_id).get("consumption", 1.0))
+	return maxf(float(colony_population) * per_day * days, 0.0)

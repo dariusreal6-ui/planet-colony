@@ -1,0 +1,88 @@
+class_name ResearchSystem
+extends SimSystem
+## Исследования (этап 5, раздел 3 шаг 9 и раздел 4.6).
+##  - дерево технологий у каждого игрока своё (tech_tree.json -> shared: false);
+##  - прогресс активной технологии: player_id -> {tech_id: progress_seconds};
+##  - работает, если у игрока есть готовый research_center с работником (ORDER_PRODUCE рядом,
+##    навык intellectual достаточен), и на складе есть research;
+##  - скорость прогресса = research_rate здания (сек/сек) * число работников;
+##  - research тратится на старте (START_RESEARCH) — стоимость в tech_tree.json;
+##  - когда прогресс >= time: технология открыта (unlock_tech), research очищается.
+## Очереди исследований нет (допущение, раздел 4.6): одна активная технология на игрока.
+
+var _data: GameData = null
+
+
+func _init(data: GameData) -> void:
+	_data = data
+
+
+func system_name() -> String:
+	return "research"
+
+
+func tick(world: WorldState, dt: float) -> void:
+	var players: Array = world.research.keys()
+	players.sort()
+	for key: Variant in players:
+		var pid: int = int(key)
+		_tick_player(world, pid, dt)
+
+
+func _tick_player(world: WorldState, player_id: int, dt: float) -> void:
+	var tech_id: String = world.active_research(player_id)
+	if tech_id == "":
+		return
+	var entry: Dictionary = _data.tech_entry(tech_id)
+	if entry.is_empty():
+		return
+	var rate: float = _research_rate(world, player_id) * dt
+	if rate <= 0.0:
+		return
+	var progress: float = world.research_progress(player_id, tech_id) + rate
+	var need: float = maxf(float(entry.get("time", 1.0)), 0.001)
+	if progress >= need:
+		world.unlock_tech(tech_id, player_id)
+	else:
+		world.set_research_progress(player_id, tech_id, progress)
+
+
+## Суммарная скорость исследований игрока: research_rate зданий с работниками.
+func _research_rate(world: WorldState, player_id: int) -> float:
+	var total: float = 0.0
+	for c: Colony in world.colonies_of(player_id):
+		for b: Building in c.buildings:
+			if not b.complete:
+				continue
+			var entry: Dictionary = _data.building_entry(b.type_id)
+			var rate: float = float(entry.get("research_rate", 0.0))
+			if rate <= 0.0:
+				continue
+			var wr: Dictionary = _data.building_work_requires(b.type_id)
+			var skill: String = data_requires_skill(wr)
+			var workers: int = 0
+			for u: Unit in _workers_at(world, b):
+				if skill != "" and _data.requires_failure(wr, u.skill_level(skill)) != "":
+					continue
+				workers += 1
+			if workers > 0:
+				total += rate * float(workers)
+	return total
+
+
+func _workers_at(world: WorldState, b: Building) -> Array[Unit]:
+	var out: Array[Unit] = []
+	var ids: Array = world.units.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var u: Unit = world.units[key] as Unit
+		if u == null:
+			continue
+		var beside: bool = maxi(absi(u.cell.x - b.cell.x), absi(u.cell.y - b.cell.y)) <= 1
+		if u.sector_id == b.sector_id and beside:
+			out.append(u)
+	return out
+
+
+func data_requires_skill(entry: Dictionary) -> String:
+	return _data.requires_skill(entry)

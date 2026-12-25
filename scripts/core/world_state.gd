@@ -1,7 +1,13 @@
 class_name WorldState
 extends RefCounted
-## Полное состояние мира: планета, тик, юниты, фракции, исследования.
+## Полное состояние мира: планета, тик, юниты, колонии, склады, исследования по игрокам.
 ## Не зависит от узлов сцены: логика работает с этим объектом напрямую.
+##
+## Этап 5 (мультиплеер-заготовка):
+##  - techs / research / production / запись склада хранятся ПО player_id (раздел 2.9);
+##  - command_queue — очередь команд по тикам (раздел 2.2), входит в state_hash;
+##  - state_hash() / player_state_hash(player) — хеш состояния (раздел 2.7);
+##  - system_rngs — отдельный DetRng каждой системы (раздел 2.5).
 
 var planet: Planet = null
 var rng: DetRng = DetRng.new(1)
@@ -20,12 +26,30 @@ var next_task_id: int = 1
 ## Постройки: id -> Building (владелец — colony_id в самом здании).
 var buildings: Dictionary = {}
 var next_building_id: int = 1
+## Склады поселений: id -> Stockpile (у колонии один склад; stock общий с Colony.stock).
+var stockpiles: Dictionary = {}
+var next_stockpile_id: int = 1
 
-## Исследованные технологии: id -> true. На этапе 1 дерево общее, флаг shared в tech_tree.json.
+## Технологии: player_id -> {tech_id: true} (дерево у каждого игрока своё, shared = false).
 var techs: Dictionary = {}
+## Активные исследования: player_id -> {tech_id: progress_seconds} (очереди нет — допущение).
+var research: Dictionary = {}
+## Очередь производства: player_id -> {building_id: {"recipe": recipe_id, "progress": float}}.
+var production: Dictionary = {}
 
-## Id фракций: 0 — нейтральные, 1..4 — игроки (этап 2+ подключит фракции).
+## Очередь команд по тикам (раздел 2.2).
+var command_queue: CommandQueue = CommandQueue.new()
+## Порядковый номер команд (seq): сквозной счётчик мира, входит в хеш состояния.
+var next_command_seq: int = 1
+## Хеши состояния по расписанию: tick -> hash (раздел 2.7).
+var state_hashes: Dictionary = {}
+## ГПСЧ систем: system_name -> DetRng (раздел 2.5).
+var system_rngs: Dictionary = {}
+
+## Игроки (id фракций): 1..N. Слоты из лобби задают порядок.
 var player_ids: Array[int] = [1]
+## Слоты лобби: [{index, player_id, faction, nickname}] (раздел 2.10).
+var slots: Array[Dictionary] = []
 
 ## Игровые часы (скорость и пауза). ЧАСТЬ СОСТОЯНИЯ МИРА, а не отдельного экрана:
 ## темп игры общий для всех игроков, поэтому смена скорости — это команда TIME_CONTROL,
@@ -56,6 +80,10 @@ func get_task(task_id: int) -> WorkTask:
 	return work_tasks.get(task_id, null) as WorkTask
 
 
+func get_stockpile(stockpile_id: int) -> Stockpile:
+	return stockpiles.get(stockpile_id, null) as Stockpile
+
+
 ## Колонии фракции в порядке id (детерминированный обход).
 func colonies_of(owner: int) -> Array[Colony]:
 	var out: Array[Colony] = []
@@ -80,6 +108,7 @@ func colony_at(sector_id: int, cell: Vector2i) -> Colony:
 
 
 ## Создать колонию в клетке сектора. Не проверяет валидность места — это делает команда.
+## Вместе с колонией создаётся её склад (Stockpile) с player_id и общим stock.
 func create_colony(owner: int, sector_id: int, cell: Vector2i) -> Colony:
 	var c: Colony = Colony.new()
 	c.id = next_colony_id
@@ -89,11 +118,71 @@ func create_colony(owner: int, sector_id: int, cell: Vector2i) -> Colony:
 	c.cell = cell
 	c.founded_tick = tick
 	colonies[c.id] = c
+	var sp: Stockpile = Stockpile.new()
+	sp.id = next_stockpile_id
+	next_stockpile_id += 1
+	sp.player_id = owner
+	sp.colony_id = c.id
+	sp.stock = c.stock  # один и тот же Dictionary
+	stockpiles[sp.id] = sp
+	c.stockpile_id = sp.id
 	return c
 
 
+## Склады игрока (по возрастанию id).
+func stockpiles_of(player_id: int) -> Array[Stockpile]:
+	var out: Array[Stockpile] = []
+	var ids: Array = stockpiles.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var sp: Stockpile = stockpiles[key]
+		if sp.player_id == player_id:
+			out.append(sp)
+	return out
+
+
+## Сколько ресурса у игрока суммарно по всем его складам.
+func player_stock_of(player_id: int, res_id: String) -> float:
+	var sum: float = 0.0
+	for sp: Stockpile in stockpiles_of(player_id):
+		sum += sp.stock_of(res_id)
+	return sum
+
+
+## Суммарное количество ресурса по всем складам всех игроков.
+func total_stock_of(res_id: String) -> float:
+	var sum: float = 0.0
+	for key: Variant in stockpiles.keys():
+		sum += (stockpiles[key] as Stockpile).stock_of(res_id)
+	return sum
+
+
+## Хватает ли складов игрока на cost (ничего не меняет).
+func player_can_pay(player_id: int, cost: Dictionary) -> bool:
+	for res_id: Variant in cost.keys():
+		if player_stock_of(player_id, String(res_id)) + 1e-6 < float(cost[res_id]):
+			return false
+	return true
+
+
+## Списать cost со складов игрока (по порядку id). Если не хватает — false и ничего не меняется.
+func player_pay(player_id: int, cost: Dictionary) -> bool:
+	for res_id: Variant in cost.keys():
+		if player_stock_of(player_id, String(res_id)) + 1e-6 < float(cost[res_id]):
+			return false
+	for res_id: Variant in cost.keys():
+		var left: float = float(cost[res_id])
+		for sp: Stockpile in stockpiles_of(player_id):
+			if left <= 0.0:
+				break
+			var have: float = sp.stock_of(String(res_id))
+			var take: float = minf(have, left)
+			sp.stock[String(res_id)] = have - take
+			left -= take
+	return true
+
+
 ## Поставить задачу на работу над зданием/стадией/основанием колонии.
-## sector_id — где физически идёт работа (для FOUND он задаётся явно).
 func add_work_task(kind: String, colony_id: int, cell: Vector2i, work_required: float, building: Building = null, sector_id: int = -1, owner: int = 0) -> WorkTask:
 	var task: WorkTask = WorkTask.new()
 	task.id = next_task_id
@@ -131,18 +220,71 @@ func add_building(colony: Colony, type_id: String, sector_id: int, cell: Vector2
 	return b
 
 
-## Убрать все задачи, связанные с колонией/зданием (при отмене или сносе).
+## Убрать задачу по id.
 func remove_task(task_id: int) -> void:
 	work_tasks.erase(task_id)
 
 
-func has_tech(tech_id: String) -> bool:
-	return bool(techs.get(tech_id, false))
+# ---------------------------------------------------------------- Технологии и исследования (по player_id)
+
+func _player_techs(player_id: int) -> Dictionary:
+	if not techs.has(player_id):
+		techs[player_id] = {}
+	return techs[player_id] as Dictionary
 
 
-func unlock_tech(tech_id: String) -> void:
-	techs[tech_id] = true
+func has_tech(tech_id: String, player_id: int = 1) -> bool:
+	return bool(_player_techs(player_id).get(tech_id, false))
 
+
+func unlock_tech(tech_id: String, player_id: int = 1) -> void:
+	_player_techs(player_id)[tech_id] = true
+	(research.get(player_id, {}) as Dictionary).erase(tech_id)
+
+
+## Активная (изучаемая сейчас) технология игрока ("" — нет). Очереди нет.
+func active_research(player_id: int) -> String:
+	var r: Dictionary = research.get(player_id, {}) as Dictionary
+	var keys: Array = r.keys()
+	keys.sort()
+	if keys.is_empty():
+		return ""
+	return String(keys[0])
+
+
+func research_progress(player_id: int, tech_id: String) -> float:
+	var r: Dictionary = research.get(player_id, {}) as Dictionary
+	return float(r.get(tech_id, 0.0))
+
+
+func start_research(player_id: int, tech_id: String) -> void:
+	if not research.has(player_id):
+		research[player_id] = {}
+	(research[player_id] as Dictionary)[tech_id] = 0.0
+
+
+func set_research_progress(player_id: int, tech_id: String, value: float) -> void:
+	if not research.has(player_id):
+		research[player_id] = {}
+	(research[player_id] as Dictionary)[tech_id] = value
+
+
+func _player_production(player_id: int) -> Dictionary:
+	if not production.has(player_id):
+		production[player_id] = {}
+	return production[player_id] as Dictionary
+
+
+## Доступен ли ресурс для добычи (учитывает requires_tech из resources.json и технологии игрока).
+func is_resource_unlocked(res_id: String, data: GameData, player_id: int = 1) -> bool:
+	var entry: Dictionary = data.resource_entry(res_id)
+	var tech: String = String(entry.get("requires_tech", ""))
+	if tech == "":
+		return true
+	return has_tech(tech, player_id)
+
+
+# ---------------------------------------------------------------- Спавн и удаление юнитов
 
 func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = null) -> Unit:
 	var u: Unit = Unit.new()
@@ -152,6 +294,8 @@ func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = nul
 	u.sector_id = sector_id
 	u.cell = cell
 	u.render_pos = Vector2(cell.x, cell.y)
+	if data != null:
+		u.satiety = float(data.needs_cfg("satiety").get("start", 1.0))
 	units[u.id] = u
 	var sector: Sector = get_sector(sector_id)
 	if sector != null:
@@ -162,7 +306,8 @@ func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = nul
 	return u
 
 
-## Спавн колониста: поля из colonists.json (type_id), базовые навыки из skills.json.
+## Спавн колониста: поля из colonists.json (type_id), стартовые навыки из colonists.json.
+## Старые id навыков (gather/build) мигрируют в новые (mining/construction).
 func spawn_colonist(owner: int, sector_id: int, cell: Vector2i, data: GameData) -> Unit:
 	if data == null:
 		return null
@@ -180,38 +325,179 @@ func spawn_colonist(owner: int, sector_id: int, cell: Vector2i, data: GameData) 
 	u.speed = float(entry.get("speed", 2.0))
 	var start_skills: Dictionary = entry.get("skills", {}) as Dictionary
 	for key: Variant in start_skills.keys():
-		u.skills[String(key)] = int(start_skills[key])
+		u.skills[Unit.migrate_skill_id(String(key))] = int(start_skills[key])
 	return u
 
 
-func remove_unit(unit: Unit) -> void:
+## Удалить юнита. Если drop_items = true, экипировка остаётся на клетке (этап 5, п. 4.5).
+func remove_unit(unit: Unit, drop_items: bool = true) -> void:
 	if unit == null:
 		return
 	var sector: Sector = get_sector(unit.sector_id)
 	if sector != null:
 		var c: SectorCell = sector.cell_at_vec(unit.cell)
-		if c != null and c.occupant_id == unit.id:
-			c.occupant_id = 0
-			c.occupant_kind = ""
+		if c != null:
+			if c.occupant_id == unit.id:
+				c.occupant_id = 0
+				c.occupant_kind = ""
+			if drop_items:
+				for item_id: String in unit.equipped_items():
+					c.dropped_items.append(item_id)
+	unit.equipment = {"weapon": "", "armour": "", "tool": "", "headwear": ""}
 	units.erase(unit.id)
 
 
 func units_of(owner: int) -> Array[Unit]:
 	var out: Array[Unit] = []
-	for key: Variant in units.keys():
+	var ids: Array = units.keys()
+	ids.sort()
+	for key: Variant in ids:
 		var u: Unit = units[key]
 		if u.owner == owner:
 			out.append(u)
 	return out
 
 
-## Доступен ли ресурс для добычи (учитывает requires_tech из resources.json).
-func is_resource_unlocked(res_id: String, data: GameData) -> bool:
-	var entry: Dictionary = data.resource_entry(res_id)
-	var tech: String = String(entry.get("requires_tech", ""))
-	if tech == "":
-		return true
-	return has_tech(tech)
+# ---------------------------------------------------------------- ГПСЧ систем и хеш состояния
+
+## FNV-1a (32 бита) — своя реализация вместо String.hash(): поведение встроенного
+## хеша может меняться между версиями движка.
+static func fnv1a_32(text: String, seed_value: int = 2166136261) -> int:
+	var h: int = seed_value & 0xFFFFFFFF
+	for i: int in range(text.length()):
+		h = (h ^ (text.unicode_at(i) & 0xFF)) & 0xFFFFFFFF
+		h = (h * 16777619) & 0xFFFFFFFF
+	return h
+
+
+## Seed ГПСЧ системы: FNV-1a(world seed, system name).
+static func system_seed(world_seed: int, system_name_value: String) -> int:
+	return fnv1a_32("%d|%s" % [world_seed, system_name_value])
+
+
+## Свой DetRng для системы (создаётся при первом обращении; последовательности
+## существующих систем не зависят от появления новых).
+func rng_for_system(system_name_value: String) -> DetRng:
+	if system_rngs.has(system_name_value):
+		return system_rngs[system_name_value] as DetRng
+	var world_seed: int = planet.seed_value if planet != null else 0
+	var r: DetRng = DetRng.new(system_seed(world_seed, system_name_value))
+	system_rngs[system_name_value] = r
+	return r
+
+
+## Каноническая запись значения: ключи словарей сортируются, float округляется до 1e-4.
+static func canonical(value: Variant) -> String:
+	if value is Dictionary:
+		var d: Dictionary = value
+		var keys: Array[String] = []
+		for k: Variant in d.keys():
+			keys.append(String(k))
+		keys.sort()
+		var parts: Array[String] = []
+		for k: String in keys:
+			parts.append(k + "=" + canonical(d.get(k)))
+		return "{" + ",".join(parts) + "}"
+	if value is Array:
+		var parts2: Array[String] = []
+		for item: Variant in (value as Array):
+			parts2.append(canonical(item))
+		return "[" + ",".join(parts2) + "]"
+	if value is bool:
+		return "1" if bool(value) else "0"
+	if value is float:
+		return "%.4f" % float(value)
+	if value is Vector2i:
+		var v: Vector2i = value
+		return "%d:%d" % [v.x, v.y]
+	return str(value)
+
+
+## Часть хеша, относящаяся только к игроку player_id: его юниты, склады, колонии,
+## здания, технологии/исследования и производство. Прогресс исследований другого
+## игрока эту часть не меняет (раздел 2.9).
+func player_state_hash(player_id: int) -> int:
+	var lines: Array[String] = []
+	var uids: Array = units.keys()
+	uids.sort()
+	for key: Variant in uids:
+		var u: Unit = units[key]
+		if u.owner != player_id:
+			continue
+		var sk: Dictionary = {}
+		for k: Variant in u.skills.keys():
+			sk[String(k)] = int(u.skills[k])
+		var xp: Dictionary = {}
+		for k: Variant in u.skill_xp.keys():
+			xp[String(k)] = float(u.skill_xp[k])
+		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s" % [
+			u.id, u.sector_id, u.cell.x, u.cell.y, u.owner, u.hp, u.satiety,
+			canonical(sk), canonical(xp), canonical(u.equipment), u.order_kind,
+			"%d:%d" % [u.order_cell.x, u.order_cell.y], 1 if u.in_combat else 0,
+			u.order_job, u.order_skill])
+	for sp: Stockpile in stockpiles_of(player_id):
+		lines.append("stockpile %d colony=%d %s" % [sp.id, sp.colony_id, canonical(sp.stock)])
+	for key: Variant in colonies.keys():
+		var c: Colony = colonies[key]
+		if c.owner != player_id:
+			continue
+		lines.append("colony %d sector=%d cell=%d:%d stage=%d pop=%d fert=%.4f stock=%s" % [
+			c.id, c.sector_id, c.cell.x, c.cell.y, c.stage, c.population, c.fertility, canonical(c.stock)])
+		for b: Building in c.buildings:
+			lines.append("b %d %s %d:%d done=%d w=%.4f/%.4f recipe=%s status=%s" % [
+				b.id, b.type_id, b.cell.x, b.cell.y, 1 if b.complete else 0,
+				b.work_done, b.work_required, b.recipe_id, b.idle_reason])
+	lines.append("techs " + canonical(_player_techs(player_id)))
+	lines.append("research " + canonical(research.get(player_id, {}) as Dictionary))
+	lines.append("production " + canonical(_player_production(player_id)))
+	return fnv1a_32("\n".join(lines))
+
+
+## Полный хеш состояния мира (раздел 2.7): сортированные ключи, float округляются до 1e-4.
+## Включает: seed, tick, часы, ресурсы клеток, юнитов (позиция, сытость, навыки,
+## экипировка, здоровье), склады/колонии/здания/технологии по player_id, очередь команд.
+func state_hash() -> int:
+	var lines: Array[String] = []
+	lines.append("seed=%d" % (planet.seed_value if planet != null else 0))
+	lines.append("tick=%d" % tick)
+	lines.append("clock=%s" % canonical({"speed": clock.speed, "paused": clock.paused}))
+	if planet != null:
+		var sectors: Array[Sector] = planet.sectors.duplicate()
+		sectors.sort_custom(func(a: Sector, b: Sector) -> bool: return a.id < b.id)
+		for s: Sector in sectors:
+			lines.append("sector %d biome=%s threat=%.4f" % [s.id, s.biome, s.threat])
+			for c: SectorCell in s.cells:
+				if c.resource == "" and c.dropped_items.is_empty():
+					continue
+				lines.append("cell %d:%d %s %.4f/%d %s" % [
+					c.x, c.y, c.resource, c.amount, c.height, ",".join(c.dropped_items)])
+	var uids: Array = units.keys()
+	uids.sort()
+	for key: Variant in uids:
+		var u: Unit = units[key]
+		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f type=%s" % [
+			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.type_id])
+	for key: Variant in work_tasks.keys():
+		var t: WorkTask = world_task(key)
+		if t != null:
+			lines.append("task %d %s %d %.4f/%.4f" % [t.id, t.kind, t.colony_id, t.work_done, t.work_required])
+	lines.append("next_ids=%d,%d,%d,%d,%d,%d,%d" % [next_unit_id, next_colony_id, next_task_id, next_building_id, next_stockpile_id, command_queue.count, next_command_seq])
+	var pids: Array[int] = player_ids.duplicate()
+	pids.sort()
+	for pid: int in pids:
+		lines.append("player %d part=%d" % [pid, player_state_hash(pid)])
+	# Игроки, которых нет в player_ids, но чьи данные есть в состоянии (страховка).
+	for key: Variant in techs.keys():
+		if not pids.has(int(key)):
+			lines.append("extra player %d part=%d" % [int(key), player_state_hash(int(key))])
+	for c: Command in command_queue.all_sorted():
+		lines.append("cmd " + canonical(c.to_dict()) + " issued=%d exec=%d seq=%d" % [c.issued_tick, c.execute_tick, c.seq])
+	return fnv1a_32("\n".join(lines))
+
+
+## Хелпер для state_hash: задача по ключу словаря work_tasks.
+func world_task(key: Variant) -> WorkTask:
+	return work_tasks.get(key, null) as WorkTask
 
 
 ## Короткая подпись состояния планеты (для отладки и консольных тестов).

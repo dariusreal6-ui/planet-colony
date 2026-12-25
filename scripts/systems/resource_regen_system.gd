@@ -45,11 +45,12 @@ func run_cycle(world: WorldState) -> void:
 	last_cycle_grown = 0
 	if world.planet == null:
 		return
-	var rng: DetRng = world.rng
+	# Свой DetRng системы (раздел 2.5): seed = FNV-1a(seed мира, "resources").
+	var rng: DetRng = world.rng_for_system(system_name())
 	var res_ids: Array[String] = _data.resource_ids()
 	for sector: Sector in world.planet.sectors:
 		for res_id: String in res_ids:
-			if not world.is_resource_unlocked(res_id, _data):
+			if not world.is_resource_unlocked(res_id, _data, 1):
 				continue
 			var entry: Dictionary = _data.resource_entry(res_id)
 			var p_base: float = float(entry.get("p_base", 0.0))

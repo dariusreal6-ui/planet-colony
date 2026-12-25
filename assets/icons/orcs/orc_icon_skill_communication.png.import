@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cndmtm4xm2u83"
-path="res://.godot/imported/icon_skill_intellect.png-f685e8cea9296cfe967a228382e6d5fb.ctex"
+uid="uid://cmh1lhn85phte"
+path="res://.godot/imported/orc_icon_skill_communication.png-e4560766837a26fecb77d4fe7021d0e4.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/orcs/icon_skill_intellect.png"
-dest_files=["res://.godot/imported/icon_skill_intellect.png-f685e8cea9296cfe967a228382e6d5fb.ctex"]
+source_file="res://assets/icons/orcs/orc_icon_skill_communication.png"
+dest_files=["res://.godot/imported/orc_icon_skill_communication.png-e4560766837a26fecb77d4fe7021d0e4.ctex"]
 
 [params]
 

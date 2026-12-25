@@ -9,6 +9,8 @@
     "density": 0.45,
     "spawn_chance": 0.0,
     "requires_tech": "",
+    "requires": {"skill": "mining", "min_level": 1},
+    "spoil_rate": 0,
     "color": "#3f7d3a"
   },
   "iron": {
@@ -21,6 +23,8 @@
     "density": 0.05,
     "spawn_chance": 0.0004,
     "requires_tech": "",
+    "requires": {"skill": "mining", "min_level": 1},
+    "spoil_rate": 0,
     "color": "#8c8c96"
   },
   "metal": {
@@ -33,6 +37,112 @@
     "density": 0.015,
     "spawn_chance": 0.00015,
     "requires_tech": "metallurgy",
+    "requires": {"skill": "mining", "min_level": 1},
+    "spoil_rate": 0,
     "color": "#c9a227"
+  },
+  "food": {
+    "title": "Еда",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#d9a441"
+  },
+  "research": {
+    "title": "Исследования",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#7fa6e8"
+  },
+  "planks": {
+    "title": "Доски",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#b08a4a"
+  },
+  "iron_ingot": {
+    "title": "Железные слитки",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#a8a8b8"
+  },
+  "iron_sword": {
+    "title": "Железный меч",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#d0d6e0"
+  },
+  "iron_armor": {
+    "title": "Железная броня",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#8f98a8"
+  },
+  "pickaxe": {
+    "title": "Кирка",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#e0c27a"
+  },
+  "mining_helmet": {
+    "title": "Шахтёрский шлем",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#f0d070"
   }
 }

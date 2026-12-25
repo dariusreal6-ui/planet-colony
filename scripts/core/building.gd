@@ -11,3 +11,10 @@ var cell: Vector2i = Vector2i.ZERO
 var complete: bool = false
 var work_done: float = 0.0
 var work_required: float = 0.0
+
+## Этап 5: производство в здании (recipes.json). recipe_id = "" — рецепт не выбран.
+var recipe_id: String = ""
+## Статус простоя для UI: "", "no input", "no worker", "stock full", "no recipe", "tech required".
+var idle_reason: String = ""
+## Накопленный прогресс рецепта в секундах.
+var recipe_progress: float = 0.0

@@ -4,6 +4,7 @@
     "human": {
       "title": "Люди",
       "color": "#4a9be8",
+      "icon_prefix": "",
       "description": "Универсальная фракция: ровная экономика и быстрый рост колоний.",
       "bonus": {
         "id": "adaptability",
@@ -15,6 +16,7 @@
     "dwarf": {
       "title": "Дворфы",
       "color": "#c9a227",
+      "icon_prefix": "dwarf_",
       "description": "Крепкие мастера недр: надёжные постройки и богатая добыча железа.",
       "bonus": {
         "id": "craftsmanship",
@@ -26,6 +28,7 @@
     "orc": {
       "title": "Орки",
       "color": "#7fbf4a",
+      "icon_prefix": "orc_",
       "description": "Суровые и многочисленные: быстрее собирают добычу и давят числом.",
       "bonus": {
         "id": "onslaught",

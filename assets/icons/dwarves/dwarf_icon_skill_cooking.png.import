@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dvevwh4lti28b"
-path="res://.godot/imported/icon_skill_cooking.png-05a49ce8a9f6c13889e06528469a0e9e.ctex"
+uid="uid://dlise1ya68on6"
+path="res://.godot/imported/dwarf_icon_skill_cooking.png-f32d6b29f3fb94ac2643261f4b5114c0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/orcs/icon_skill_cooking.png"
-dest_files=["res://.godot/imported/icon_skill_cooking.png-05a49ce8a9f6c13889e06528469a0e9e.ctex"]
+source_file="res://assets/icons/dwarves/dwarf_icon_skill_cooking.png"
+dest_files=["res://.godot/imported/dwarf_icon_skill_cooking.png-f32d6b29f3fb94ac2643261f4b5114c0.ctex"]
 
 [params]
 

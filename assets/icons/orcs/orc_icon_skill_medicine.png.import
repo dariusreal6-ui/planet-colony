@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dctffr35fobtg"
-path="res://.godot/imported/icon_skill_crafting.png-4f52d250512db028941c76b7d5d3cd1b.ctex"
+uid="uid://by1nw2rleldic"
+path="res://.godot/imported/orc_icon_skill_medicine.png-25f5db15b28d6af69256b6859f6a3b71.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/dwarves/icon_skill_crafting.png"
-dest_files=["res://.godot/imported/icon_skill_crafting.png-4f52d250512db028941c76b7d5d3cd1b.ctex"]
+source_file="res://assets/icons/orcs/orc_icon_skill_medicine.png"
+dest_files=["res://.godot/imported/orc_icon_skill_medicine.png-25f5db15b28d6af69256b6859f6a3b71.ctex"]
 
 [params]
 

@@ -3,14 +3,14 @@
 Кооперативная RTS (2–4 игрока) с колониями на одной планете: изометрия с «фейковым 3D»,
 экономика на конечных ресурсах, стадии развития колоний, туман войны и бой.
 
-**Текущий статус: этап 4 — иконки фракций, схема управления RTS, контрольные группы, сетка приказов.**
+**Текущий статус: этап 5 — вертикальный срез: потребности и еда, навыки RimWorld (12), производство, экипировка, исследования и ветка технологий, заготовки сети (LocalTransport).**
 
 Ядро этапа 1 и 2 работает как раньше; сверху добавлен интерфейс: главное меню, настройки,
 меню подключения к кооперативу с лобби и выбором фракций (люди / дворфы / орки),
 игровой экран (сетка сектора + HUD + панель времени как в HOI) и полноценная схема
 управления RTS: выделение рамкой, контрольные группы, закладки камеры, очередь приказов
 и сетка приказов с иконками фракций (`Q W E R / A S D F / Z X C V`).
-Настоящая сеть — этап 7, бой — этап 3.
+Настоящая сеть (ENet) — этап 7; заготовка транспорта (`NetworkTransport`/`LocalTransport`) уже подключена ко всем командам.
 
 ---
 
@@ -123,6 +123,18 @@ tests/           mini_test, test_core, test_ui, run_tests
 tools/           verify_mirror.html (зеркальная проверка алгоритмов)
 ```
 
+### Новые файлы этапа 5
+
+- `data/needs.json` — пороги сытости, еда, m(S), потеря здоровья, рост, TEACH, разовые задания.
+- `data/recipes.json` — рецепты (grow_food, planks, iron_ingot, craft_iron_sword, craft_iron_armor, research_report), поле `bill` (лимит склада), `scrap`, `requires`.
+- `data/items.json` — экипировка: слот, `requires`, модификаторы (урон, броня, скорость работы), стоимость.
+- `data/combat.json` — параметры боя (базовый урон, броня, `xp_per_damage`).
+- `scripts/core/stockpile.gd` — склад поселения (`player_id`), общий словарь с `Colony.stock`.
+- `scripts/commands/command_queue.gd` — очередь команд, индексированная по `execute_tick`.
+- `scripts/net/network_transport.gd`, `scripts/net/local_transport.gd` — интерфейс транспорта и локальная реализация.
+- `scripts/systems/{needs,skills,production,research}_system.gd` — новые системы тика.
+- `tests/test_stage5.gd` — 9 наборов этапа 5 (92 проверки).
+
 ## Архитектура (правила, которых держимся дальше)
 
 - Состояние мира — чистые `RefCounted`-классы (`scripts/core`), без узлов сцены и без `_process`.
@@ -231,13 +243,60 @@ Z  X  C  V      рабочий   тот же тип камера    колони
   (`CommandSlotButton` рисует букву-подсказку), карточка выделения, полоски здоровья.
 - **Тесты**: 4 новых набора в `tests/test_ui.gd` (148 проверок).
 
+
+### Этап 5: клавиши
+
+- `R` — панель исследований (открыть/закрыть), кнопки технологий отправляют `START_RESEARCH` через `CommandProcessor`.
+- `C` — карточка колониста (сытость, навыки с иконками, слоты экипировки); кнопки экипировки отправляют `EQUIP_ITEM` / `UNEQUIP_ITEM`.
+- `Space` — по-прежнему пауза (`TIME_CONTROL`, команда через общий путь).
+
+## Что сделано (этап 5 — вертикальный срез)
+
+- **Потребности и еда**: `data/needs.json`; `S` уменьшается на `consumption / ticks_per_day` каждый тик
+  (`ticks_per_day = 600` в `config.json`); ниже `hunger_threshold` колонист идёт к складу и ест
+  (`eat_resume` возвращает прежний приказ); при `S = 0` теряется здоровье (`hp_loss_per_second_at_zero`).
+  Единая функция `Unit.satiety_multiplier(data)` даёт `m(S)`, она же используется в работе (`stats()["work_speed"]`)
+  и в бою (`stats()["damage"]`). Рост населения — только если на складе лежит `food_days_required` дней еды.
+  Ферма (`farm`) производит еду рецептом `grow_food` и требует работника.
+- **Навыки RimWorld** (`data/skills.json`): 12 навыков (`shooting, melee, construction, mining, cooking, plants,
+  animals, crafting, artistic, medicine, social, intellectual`), `max_level = 20`, у каждого `icon`, `title`,
+  `rate_per_level`, `xp_per_level`, `description`. Миграция старых сейвов/юнитов: `gather -> mining`, `build -> construction`
+  (`Unit.SKILL_MIGRATION`), значения сохраняются.
+- **Правило уровня 0**: у работ в данных есть `"requires": {"skill": ..., "min_level": N}` (ресурсы, здания, рецепты,
+  предметы, стройка, добыча); `CommandProcessor` отказывает с причиной вида `skill_too_low: intellectual 0 < 1`.
+  Рост с нуля: `TEACH` (учитель ≥ 3, разница ≥ 2, одна колония) и разовые задания `ODD_JOB` (`odd_carry` — social,
+  `odd_clean` — construction, до порога из `needs.json`).
+- **Производство**: `ProductionSystem`, рецепты из `recipes.json`, `bill.max_stock`, шанс брака и качество от уровня
+  навыка, статус простоя здания (`Building.idle_reason`): `no recipe`, `tech required`, `no worker`, `no input`, `stock full`.
+  Вход списывается со склада игрока в начале цикла (`WorldState.player_pay`).
+- **Экипировка**: 4 слота (`weapon`, `armour`, `tool`, `headwear`); `EQUIP_ITEM` / `UNEQUIP_ITEM`; отказы
+  `no item`, `skill_too_low: ...`, `slot_occupied: <slot>`, `in_combat`. Характеристики — одна функция `Unit.stats(data)`
+  (база + навыки + предметы + m(S)). При смерти предметы остаются на клетке (`SectorCell.dropped_items`).
+- **Исследования и технологии**: `research_center` требует работника с `intellectual`, потребляет `wood` и производит
+  `research` (рецепт `research_report`); `tech_tree.json` с `shared: false`; прогресс хранится по `player_id`
+  (`WorldState.research`), `START_RESEARCH` проверяет существование технологии, пререквизиты, наличие research и
+  отсутствие другой активной технологии (очереди нет). Металлы (`metal`) открываются только владельцу после `metallurgy`.
+- **Мультиплеер-заготовки**: команда несёт `player_id, target_id, target_type, params, issued_tick, execute_tick, seq`;
+  `CommandQueue` индексирована по тикам; `execute_tick = issued_tick + input_delay` (`config.json`, 2); опоздавшая команда
+  отклоняется с `"late_command"`; чужая сущность — `"not_owner"`; `NetworkTransport` / `LocalTransport`; сид каждой
+  системы — FNV-1a от сида мира и имени системы (`WorldState.rng_for_system`); `WorldState.state_hash()` раз в
+  `hash_interval` тиков; лобби-слоты дают одинаковый стартовый мир (`GameBootstrap.apply_slots`).
+- **Порядок систем тика** (в коде `Simulation._init` и в шапке `tests/test_core.gd`):
+  `0 commands -> 1 resources -> 2 movement -> 3 needs -> 4 gather -> 5 skills -> 6 combat -> 7 construction ->
+  8 production -> 9 research -> 10 colonies -> 11 state_hash по расписанию`.
+- **Иконки**: путь = префикс фракции (`factions.json`: люди `""`, орки `"orc_"`, дворфы `"dwarf_"`) + `icon`;
+  файлы `dwarf_icon_skill_*.png` / `orc_icon_skill_*.png`; если у фракции файла нет — `IconLibrary` берёт набор людей
+  и не падает (`IconLibrary.icon_source` возвращает `own`/`fallback`). У дворфов нет artistic, medicine, social, intellectual.
+- **Интерфейс**: карточка колониста (сытость + предупреждение о голоде, навыки с уровнями и иконками, уровень 0 серым,
+  слоты экипировки) и панель исследований (locked / available / researching / researched, очки research); все кнопки
+  отправляют команды через `CommandProcessor.enqueue()`.
+- **Тесты**: 9 новых наборов в `tests/test_stage5.gd` (92 проверки), всего 456.
+
 ## Что осталось / следующие этапы
 
-- Этап 2 (доделать): стартовая колония и колонисты в `GameBootstrap`, цикл патруля.
-- Этап 3: бой (урон, броня, дальность, укрытия) и туман войны — `ATTACK` пока заглушка,
-  поэтому атака-марш и удержание работают как приказы движения/остановки.
+- ~~Этап 2 (доделать): стартовая колония и колонисты в `GameBootstrap`~~ — сделано в этапе 5 (колония, склад и колонисты стартуют из слотов лобби).
+- Этап 3: бой минимальный (`CombatSystem`: урон, броня, `m(S)`, опыт), без дальности/укрытий; туман войны не сделан.
 - Камера: `Space` — прыжок к последнему событию (пока оставляем паузой по договорённости).
 - Позже: бонусы фракций в экономике (`bonuses_active: true`), настоящее сетевое лобби (этап 7).
-- Этап 4: влияние и контроль секторов. Этап 5: экономика и исследования.
+- ~~Этап 5: экономика и исследования~~ — сделано (см. «Что сделано (этап 5)»). Не сделано: ENet-транспорт, межпоселенческая логистика, таверна и найм, союзы, захват сектора боем, туман войны, порча еды, очередь исследований, полноценный редактор рецептов.
 - Этап 6: ИИ-фракции и цели. Этап 7: кооператив (ENet).
-- Заглушки `CombatSystem` и `ConstructionSystem` намеренно пустые.

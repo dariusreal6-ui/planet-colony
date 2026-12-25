@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bpgk8ryqad5b"
-path="res://.godot/imported/icon_skill_shooting.png-41427939a10bbff0634d924db8451ee2.ctex"
+uid="uid://brrj34kt6e0ns"
+path="res://.godot/imported/orc_icon_skill_crafting.png-2a80c105aaf2814023a4362cc1c4a62b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/orcs/icon_skill_shooting.png"
-dest_files=["res://.godot/imported/icon_skill_shooting.png-41427939a10bbff0634d924db8451ee2.ctex"]
+source_file="res://assets/icons/orcs/orc_icon_skill_crafting.png"
+dest_files=["res://.godot/imported/orc_icon_skill_crafting.png-2a80c105aaf2814023a4362cc1c4a62b.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b6uisdvhfwh8t"
-path="res://.godot/imported/icon_skill_art.png-1311a0dfc3683293dd2a91b329d8d9c1.ctex"
+uid="uid://c42rq5aqlkhsk"
+path="res://.godot/imported/dwarf_icon_skill_animal_husbandry.png-f7d760724a63419f3608f579be69c738.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/orcs/icon_skill_art.png"
-dest_files=["res://.godot/imported/icon_skill_art.png-1311a0dfc3683293dd2a91b329d8d9c1.ctex"]
+source_file="res://assets/icons/dwarves/dwarf_icon_skill_animal_husbandry.png"
+dest_files=["res://.godot/imported/dwarf_icon_skill_animal_husbandry.png-f7d760724a63419f3608f579be69c738.ctex"]
 
 [params]
 

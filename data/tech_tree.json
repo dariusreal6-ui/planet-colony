@@ -1,21 +1,32 @@
 {
-  "shared": true,
+  "shared": false,
   "techs": {
     "metallurgy": {
       "title": "Металлургия",
       "level": 1,
       "cost": {"research": 40, "wood": 20},
+      "time": 60.0,
       "requires": [],
       "unlocks": ["resource:metal"],
-      "description": "Открывает добычу металлов."
+      "description": "Открывает добычу металлов в секторах владельца."
     },
     "forestry": {
       "title": "Лесоводство",
       "level": 1,
       "cost": {"research": 25, "wood": 10},
+      "time": 40.0,
       "requires": [],
       "unlocks": [],
-      "description": "Повышает восстановление дерева (пока только задел)."
+      "description": "Задел на бонус к восстановлению дерева (пока без эффекта)."
+    },
+    "blacksmithing": {
+      "title": "Кузнечное дело",
+      "level": 2,
+      "cost": {"research": 50, "iron_ingot": 4},
+      "time": 80.0,
+      "requires": ["metallurgy"],
+      "unlocks": ["recipe:craft_iron_sword", "recipe:craft_iron_armor"],
+      "description": "Открывает ковку железного меча и железной брони в мастерской."
     }
   }
 }

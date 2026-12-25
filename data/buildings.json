@@ -5,7 +5,8 @@
     "work": 15.0,
     "radius": 4,
     "provides": {"housing": 4},
-    "requires_tech": ""
+    "requires_tech": "",
+    "requires": {"skill": "construction", "min_level": 1}
   },
   "farm": {
     "title": "Ферма",
@@ -13,6 +14,32 @@
     "work": 12.0,
     "radius": 4,
     "provides": {"fertility_g": 0.01},
-    "requires_tech": ""
+    "requires_tech": "",
+    "requires": {"skill": "construction", "min_level": 1},
+    "work_requires": {"skill": "plants", "min_level": 1},
+    "default_recipe": "grow_food"
+  },
+  "workshop": {
+    "title": "Мастерская",
+    "cost": {"wood": 25.0, "iron": 5.0},
+    "work": 20.0,
+    "radius": 4,
+    "provides": {},
+    "requires_tech": "",
+    "requires": {"skill": "construction", "min_level": 1},
+    "work_requires": {"skill": "crafting", "min_level": 1},
+    "default_recipe": ""
+  },
+  "research_center": {
+    "title": "Исследовательский центр",
+    "cost": {"wood": 30.0, "iron": 10.0, "planks": 5.0},
+    "work": 25.0,
+    "radius": 4,
+    "provides": {},
+    "requires_tech": "",
+    "requires": {"skill": "construction", "min_level": 1},
+    "work_requires": {"skill": "intellectual", "min_level": 1},
+    "default_recipe": "research_report",
+    "research_rate": 0.5
   }
 }

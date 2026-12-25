@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://onvs4c4scqxh"
-path="res://.godot/imported/icon_skill_communication.png-85da1f7153fb4cdd085cdbf152db3710.ctex"
+uid="uid://dp5lwf57wupff"
+path="res://.godot/imported/orc_icon_skill_cooking.png-d678d46188b4b4ba0701d3f600508072.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/orcs/icon_skill_communication.png"
-dest_files=["res://.godot/imported/icon_skill_communication.png-85da1f7153fb4cdd085cdbf152db3710.ctex"]
+source_file="res://assets/icons/orcs/orc_icon_skill_cooking.png"
+dest_files=["res://.godot/imported/orc_icon_skill_cooking.png-d678d46188b4b4ba0701d3f600508072.ctex"]
 
 [params]
 

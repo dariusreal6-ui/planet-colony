@@ -1,8 +1,10 @@
 class_name ConstructionSystem
 extends SimSystem
-## Строительство (этап 2): задачи на работу (WorkTask) копят прогресс,
+## Строительство (этап 2, обновлено на этапе 5): задачи на работу (WorkTask) копят прогресс,
 ## пока рядом с ними стоят колонисты с приказом ORDER_BUILD.
-## Навык build ускоряет стройку: работа в секунду = rate_per_level * уровень навыка.
+## Навык стройки — construction (миграция build -> construction, раздел 4.2).
+## Работа в секунду = rate_per_level(construction) * уровень * work_speed из Unit.stats()
+## (m(S) + предметы). Правило уровня 0: у стройки requires из colony.json build.requires.
 ## Когда задача доходит до work_required: здание достраивается (kind == CONSTRUCT)
 ## или колония поднимается на следующую стадию (kind == UPGRADE).
 
@@ -46,12 +48,17 @@ func _collect_work(world: WorldState, task: WorkTask, dt: float) -> float:
 			continue
 		if _chebyshev(u.cell, task.cell) > 1:
 			continue
-		var level: int = u.skill_level("build")
+		var level: int = u.skill_level("construction")
+		var build_cfg: Dictionary = _data.colony_cfg("build", {}) as Dictionary
+		var req: Variant = build_cfg.get("requires", null)
+		if req is Dictionary and _data.requires_failure(req as Dictionary, level) != "":
+			continue
 		if level <= 0:
 			continue
-		var rate: float = _data.skill_rate_per_level("build") * float(level)
+		var speed_mult: float = float(u.stats(_data).get("work_speed", 1.0))
+		var rate: float = _data.skill_rate_per_level("construction") * float(level) * speed_mult
 		total += rate * dt
-		u.add_skill_xp("build", rate * dt, _data)
+		u.add_skill_xp("construction", rate * dt, _data)
 	return total
 
 

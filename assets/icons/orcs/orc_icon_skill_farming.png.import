@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c3xn36607swpb"
-path="res://.godot/imported/icon_skill_farming.png-f43e728401ff98fe789c363e735eb5a5.ctex"
+uid="uid://csq33ex0hwyr4"
+path="res://.godot/imported/orc_icon_skill_farming.png-fcf04f4107e1c6251e801da59e80376a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/icons/dwarves/icon_skill_farming.png"
-dest_files=["res://.godot/imported/icon_skill_farming.png-f43e728401ff98fe789c363e735eb5a5.ctex"]
+source_file="res://assets/icons/orcs/orc_icon_skill_farming.png"
+dest_files=["res://.godot/imported/orc_icon_skill_farming.png-fcf04f4107e1c6251e801da59e80376a.ctex"]
 
 [params]
 

@@ -21,6 +21,21 @@ const UPGRADE_COLONY: String = "upgrade_colony"
 ## Этап 3: общий темп игры — пауза и скорость x1 / x2 / x4.
 ## Команда ОТ ЛЮБОГО игрока меняет одни и те же часы мира (см. WorldState.clock).
 const TIME_CONTROL: String = "time_control"
+## Этап 5: обучение, экипировка, рецепт здания, исследование, разовое задание.
+const TEACH: String = "teach"
+const EQUIP_ITEM: String = "equip_item"
+const UNEQUIP_ITEM: String = "unequip_item"
+const START_RESEARCH: String = "start_research"
+const SET_RECIPE: String = "set_recipe"
+const ODD_JOB: String = "odd_job"
+## Типы целей команды (target_type) для проверки авторитета (раздел 2.3).
+const TARGET_UNIT: String = "unit"
+const TARGET_BUILDING: String = "building"
+const TARGET_COLONY: String = "colony"
+const TARGET_STOCKPILE: String = "stockpile"
+const TARGET_SECTOR: String = "sector"
+const TARGET_TECH: String = "tech"
+const TARGET_JOB: String = "job"
 
 ## Действия команды TIME_CONTROL (params["action"]).
 const TIME_PAUSE: String = "pause"
@@ -38,8 +53,15 @@ var unit_ids: Array[int] = []
 ## Целевая позиция (клетка в секторе unit.sector_id) / целевая клетка ресурса.
 var target_cell: Vector2i = Vector2i(-1, -1)
 var target_id: int = 0
+## Тип целевой сущности (target_type, раздел 2.1/2.3): "" | unit | building | colony | ...
+var target_type: String = ""
 ## Произвольные параметры (например, id здания при построике).
 var params: Dictionary = {}
+## Этап 5 (раздел 2.1): тик нажатия, тик применения и порядковый номер команды.
+## issued_tick/execute_tick = -1 — «не задано»: тик подставит CommandProcessor/транспорт.
+var issued_tick: int = -1
+var execute_tick: int = -1
+var seq: int = 0
 
 
 static func _to_ids(units: Array) -> Array[int]:
@@ -199,26 +221,109 @@ static func make_time_speed_down(player_id: int) -> Command:
 	return _make_time(player_id, TIME_SPEED_DOWN)
 
 
+# ---------------------------------------------------------------- Этап 5: новые команды
+
+## Обучение: учитель (teacher_id) учит ученика (student_id) навыку skill.
+## Проверки (уровень учителя, разница уровней, одно поселение) — в CommandProcessor и SkillsSystem.
+static func make_teach(player_id: int, teacher_id: int, student_id: int, skill: String = "") -> Command:
+	var c: Command = Command.new()
+	c.type = TEACH
+	c.player = player_id
+	c.unit_ids = _to_ids([teacher_id])
+	c.target_id = student_id
+	c.target_type = TARGET_UNIT
+	c.params["skill"] = skill
+	return c
+
+
+## Надеть предмет item_id на колониста unit_id (предмет списывается со склада игрока).
+static func make_equip_item(player_id: int, unit_id: int, item_id: String) -> Command:
+	var c: Command = Command.new()
+	c.type = EQUIP_ITEM
+	c.player = player_id
+	c.unit_ids = _to_ids([unit_id])
+	c.target_id = unit_id
+	c.target_type = TARGET_UNIT
+	c.params["item_id"] = item_id
+	return c
+
+
+## Снять предмет из слота slot (weapon / armour / tool / headwear) — он вернётся на склад.
+static func make_unequip_item(player_id: int, unit_id: int, slot: String) -> Command:
+	var c: Command = Command.new()
+	c.type = UNEQUIP_ITEM
+	c.player = player_id
+	c.unit_ids = _to_ids([unit_id])
+	c.target_id = unit_id
+	c.target_type = TARGET_UNIT
+	c.params["slot"] = slot
+	return c
+
+
+## Начать исследование технологии tech_id (дерево у каждого игрока своё, shared: false).
+static func make_start_research(player_id: int, tech_id: String) -> Command:
+	var c: Command = Command.new()
+	c.type = START_RESEARCH
+	c.player = player_id
+	c.params["tech_id"] = tech_id
+	c.target_type = TARGET_TECH
+	return c
+
+
+## Задать рецепт здания building_id и (необязательно) назначить работников unit_ids.
+static func make_set_recipe(player_id: int, building_id: int, recipe_id: String, units: Array = []) -> Command:
+	var c: Command = Command.new()
+	c.type = SET_RECIPE
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_id = building_id
+	c.target_type = TARGET_BUILDING
+	c.params["building_id"] = building_id
+	c.params["recipe_id"] = recipe_id
+	return c
+
+
+## Разовое задание без требования навыка (needs.json odd_jobs: перенос, уборка).
+static func make_odd_job(player_id: int, units: Array, job_id: String) -> Command:
+	var c: Command = Command.new()
+	c.type = ODD_JOB
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.params["job_id"] = job_id
+	c.target_type = TARGET_JOB
+	return c
+
+
 ## Команда в сериализуемый словарь (для сети/реплеев).
 func to_dict() -> Dictionary:
 	return {
 		"type": type,
-		"player": player,
+		"player_id": player,
 		"units": Array(unit_ids),
 		"cell": [target_cell.x, target_cell.y],
-		"target": target_id,
+		"target_id": target_id,
+		"target_type": target_type,
 		"params": params.duplicate(true),
+		"issued_tick": issued_tick,
+		"execute_tick": execute_tick,
+		"seq": seq,
 	}
 
 
+## Полный round-trip без потерь (раздел 2.1). from_dict понимает и старые ключи
+## ("player", "target") — на случай сохранённых команд.
 static func from_dict(d: Dictionary) -> Command:
 	var c: Command = Command.new()
 	c.type = String(d.get("type", ""))
-	c.player = int(d.get("player", 0))
+	c.player = int(d.get("player_id", d.get("player", 0)))
 	c.unit_ids.assign(d.get("units", []))
 	var cell: Array = d.get("cell", [-1, -1]) as Array
 	if cell.size() >= 2:
 		c.target_cell = Vector2i(int(cell[0]), int(cell[1]))
-	c.target_id = int(d.get("target", 0))
+	c.target_id = int(d.get("target_id", d.get("target", 0)))
+	c.target_type = String(d.get("target_type", ""))
 	c.params = (d.get("params", {}) as Dictionary).duplicate(true)
+	c.issued_tick = int(d.get("issued_tick", -1))
+	c.execute_tick = int(d.get("execute_tick", -1))
+	c.seq = int(d.get("seq", 0))
 	return c
