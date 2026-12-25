@@ -12,6 +12,13 @@
       "intellectual": 1,
       "melee": 1
     },
+    "profiles": [
+      {"gender": "female", "age": 28},
+      {"gender": "male", "age": 35},
+      {"gender": "male", "age": 41}
+    ],
+    "genders": ["female", "male"],
+    "age_range": [18, 40],
     "can_found_colony": true,
     "cost": {"wood": 8.0, "iron": 3.0}
   }

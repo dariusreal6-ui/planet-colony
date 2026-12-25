@@ -23,6 +23,14 @@ const ORDER_ATTACK: String = "attack"
 const SKILL_MIGRATION: Dictionary = {"gather": "mining", "build": "construction"}
 ## Слоты экипировки (items.json -> slot).
 const EQUIP_SLOTS: Array[String] = ["weapon", "armour", "tool", "headwear"]
+## Виды дня для расписания (data/schedule.json day_kinds): будний день и выходной.
+const DAY_KIND_WEEKDAY: String = "weekday"
+const DAY_KIND_WEEKEND: String = "weekend"
+## Блоки расписания (data/schedule.json blocks).
+const BLOCK_SLEEP: String = "sleep"
+const BLOCK_WORK: String = "work"
+const BLOCK_REST: String = "rest"
+const BLOCK_FREE: String = "free"
 
 var id: int = 0
 var owner: int = 1
@@ -76,6 +84,20 @@ var patrol_index: int = 0
 
 ## Очередь отложенных приказов (клавиша Shift): [{"kind": String, "x": int, "y": int}, ...].
 var order_queue: Array[Dictionary] = []
+
+# ---------------------------------------------------------------- Колонисты: имя, расписание, приоритеты
+
+## Имя колониста (data/names.json; назначается детерминированно при спавне).
+var name: String = ""
+## Пол: "male" / "female" (data/names.json -> gender_order).
+var gender: String = ""
+## Возраст в годах.
+var age: int = 0
+## Расписание: day_kind ("weekday"/"weekend") -> массив блоков по часам суток (24).
+## Часы суток: hour_of_day = (tick % ticks_per_day) / (ticks_per_day / 24), без float-дробей.
+var schedule: Dictionary = {}
+## Приоритеты работ: work_type (data/work_priorities.json) -> int (0 — выключено, 1..max).
+var priorities: Dictionary = {}
 
 
 func is_moving() -> bool:
@@ -243,3 +265,165 @@ func clear_orders() -> void:
 	patrol_index = 0
 	order_queue.clear()
 	eat_resume = {}
+
+
+# ---------------------------------------------------------------- Этап A: время суток
+
+## Час суток для тика: (tick % ticks_per_day) * hours_per_day / ticks_per_day.
+## Только целые числа: дробей для выбора блока расписания нет.
+static func hour_of_day(tick: int, data: GameData) -> int:
+	var tpd: int = maxi(1, data.ticks_per_day())
+	var hours: int = data.schedule_hours_per_day()
+	return int(((tick % tpd) * hours) / tpd) % hours
+
+
+## Индекс дня недели для тика (0..days_per_week-1).
+static func weekday_index(tick: int, data: GameData) -> int:
+	var tpd: int = maxi(1, data.ticks_per_day())
+	return int(tick / tpd) % data.days_per_week()
+
+
+## Вид дня для тика: "weekend", если день недели — выходной (schedule.weekend_weekday_index), иначе "weekday".
+static func day_kind_at(tick: int, data: GameData) -> String:
+	return data.day_kind_for_weekday(weekday_index(tick, data))
+
+
+## Расписание по умолчанию: шаблоны всех видов дня из data/schedule.json (копии массивов).
+static func default_schedule(data: GameData) -> Dictionary:
+	var out: Dictionary = {}
+	for kind: String in data.day_kind_ids():
+		var tpl: Array[String] = data.day_kind_template(kind)
+		if tpl.is_empty():
+			continue
+		var arr: Array = []
+		for b: String in tpl:
+			arr.append(b)
+		out[kind] = arr
+	return out
+
+
+## Приоритеты по умолчанию: все виды работ со значением default из data/work_priorities.json (0 — выключено).
+static func default_priorities(data: GameData) -> Dictionary:
+	var out: Dictionary = {}
+	var value: int = data.work_priority_default()
+	for w: String in data.work_type_ids():
+		out[w] = value
+	return out
+
+
+# ---------------------------------------------------------------- Этап A: расписание и приоритеты колониста
+
+## Блок расписания в час hour для вида дня day_kind ("" — данных нет).
+func schedule_block_at(day_kind: String, hour: int) -> String:
+	var arr: Variant = schedule.get(day_kind, null)
+	if not (arr is Array):
+		return ""
+	var list: Array = arr as Array
+	if hour < 0 or hour >= list.size():
+		return ""
+	return String(list[hour])
+
+
+## Поставить блок в час hour вида дня day_kind. Возвращает true, если значение изменилось.
+func set_schedule_block(day_kind: String, hour: int, block: String) -> bool:
+	var arr: Variant = schedule.get(day_kind, null)
+	if not (arr is Array):
+		return false
+	var list: Array = arr as Array
+	if hour < 0 or hour >= list.size():
+		return false
+	if String(list[hour]) == block:
+		return false
+	list[hour] = block
+	return true
+
+
+## Сколько часов блока block в шаблоне вида дня.
+func schedule_hours(day_kind: String, block: String) -> int:
+	var arr: Variant = schedule.get(day_kind, null)
+	if not (arr is Array):
+		return 0
+	var n: int = 0
+	for b: Variant in (arr as Array):
+		if String(b) == block:
+			n += 1
+	return n
+
+
+## Часы сна в шаблоне вида дня.
+func sleep_hours(day_kind: String) -> int:
+	return schedule_hours(day_kind, BLOCK_SLEEP)
+
+
+## Приоритет вида работы (0 — выключено; нет записи — 0).
+func priority_of(work_type: String) -> int:
+	return int(priorities.get(work_type, 0))
+
+
+## Поставить приоритет вида работы. Возвращает true, если значение изменилось.
+func set_priority(work_type: String, value: int) -> bool:
+	if priorities.has(work_type) and int(priorities[work_type]) == value:
+		return false
+	priorities[work_type] = value
+	return true
+
+
+# ---------------------------------------------------------------- Этап A: сериализация юнита
+
+## Юнит в словарь (сохранение/сеть). from_dict(to_dict()) — полный round-trip.
+func to_dict() -> Dictionary:
+	return {
+		"id": id,
+		"owner": owner,
+		"sector_id": sector_id,
+		"type_id": type_id,
+		"colony_id": colony_id,
+		"cell": [cell.x, cell.y],
+		"hp": hp,
+		"max_hp": max_hp,
+		"satiety": satiety,
+		"equipment": equipment.duplicate(true),
+		"skills": skills.duplicate(true),
+		"skill_xp": skill_xp.duplicate(true),
+		"name": name,
+		"gender": gender,
+		"age": age,
+		"schedule": schedule.duplicate(true),
+		"priorities": priorities.duplicate(true),
+		"order_kind": order_kind,
+		"order_cell": [order_cell.x, order_cell.y],
+		"order_task_id": order_task_id,
+		"order_job": order_job,
+		"order_skill": order_skill,
+	}
+
+
+## Восстановить юнит из словаря to_dict().
+func from_dict(d: Dictionary) -> void:
+	id = int(d.get("id", 0))
+	owner = int(d.get("owner", 0))
+	sector_id = int(d.get("sector_id", 0))
+	type_id = String(d.get("type_id", ""))
+	colony_id = int(d.get("colony_id", 0))
+	var c: Array = d.get("cell", [0, 0]) as Array
+	if c.size() >= 2:
+		cell = Vector2i(int(c[0]), int(c[1]))
+	render_pos = Vector2(cell.x, cell.y)
+	hp = float(d.get("hp", 0.0))
+	max_hp = float(d.get("max_hp", 0.0))
+	satiety = float(d.get("satiety", 1.0))
+	equipment = (d.get("equipment", {}) as Dictionary).duplicate(true)
+	skills = (d.get("skills", {}) as Dictionary).duplicate(true)
+	skill_xp = (d.get("skill_xp", {}) as Dictionary).duplicate(true)
+	name = String(d.get("name", ""))
+	gender = String(d.get("gender", ""))
+	age = int(d.get("age", 0))
+	schedule = (d.get("schedule", {}) as Dictionary).duplicate(true)
+	priorities = (d.get("priorities", {}) as Dictionary).duplicate(true)
+	order_kind = String(d.get("order_kind", ""))
+	var oc: Array = d.get("order_cell", [-1, -1]) as Array
+	if oc.size() >= 2:
+		order_cell = Vector2i(int(oc[0]), int(oc[1]))
+	order_task_id = int(d.get("order_task_id", 0))
+	order_job = String(d.get("order_job", ""))
+	order_skill = String(d.get("order_skill", ""))

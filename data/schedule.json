@@ -1,0 +1,38 @@
+{
+  "hours_per_day": 24,
+  "blocks": {
+    "sleep": {"title": "Сон", "color_key": "night", "color": [16, 24, 48]},
+    "work": {"title": "Работа", "color_key": "land", "color": [143, 174, 94]},
+    "rest": {"title": "Отдых", "color_key": "hills", "color": [156, 140, 91]},
+    "free": {"title": "Свободное время", "color_key": "warm_light", "color": [255, 196, 110]}
+  },
+  "block_order": ["sleep", "work", "rest", "free"],
+  "min_sleep_hours_per_day": 6,
+  "day_kind_order": ["weekday", "weekend"],
+  "weekend_weekday_index": 6,
+  "day_kinds": {
+    "weekday": {
+      "title": "Будний день",
+      "template": [
+        "sleep", "sleep", "sleep", "sleep", "sleep", "sleep",
+        "rest", "rest",
+        "work", "work", "work", "work", "work", "work", "work", "work", "work", "work",
+        "free", "free",
+        "rest", "rest",
+        "sleep", "sleep"
+      ]
+    },
+    "weekend": {
+      "title": "Выходной",
+      "template": [
+        "sleep", "sleep", "sleep", "sleep", "sleep", "sleep", "sleep",
+        "rest", "rest",
+        "free", "free", "free", "free",
+        "work", "work", "work", "work",
+        "free", "free", "free",
+        "rest", "rest",
+        "sleep", "sleep"
+      ]
+    }
+  }
+}

@@ -189,6 +189,11 @@ func _execute_internal(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "not_implemented"}
 	if t == Command.EXPLORE:
 		return _do_explore(command)
+	# Этап A: приоритеты работ и расписание колониста.
+	if t == Command.SET_PRIORITY:
+		return _do_set_priority(command)
+	if t == Command.SET_SCHEDULE:
+		return _do_set_schedule(command)
 	return {"ok": false, "reason": "unknown command: " + t}
 
 
@@ -1005,6 +1010,76 @@ func _do_explore(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "no sector"}
 	world.mark_explored(command.player, sector_id)
 	return {"ok": true, "reason": "", "sector_id": sector_id}
+
+
+# ---------------------------------------------------------------- Этап A: приоритеты и расписание
+
+## Колонист-цель команды управления (unit_id из params, иначе target_id, иначе первый unit_ids).
+func _command_colonist(command: Command) -> Unit:
+	var uid: int = int(command.params.get("unit_id", command.target_id))
+	if uid <= 0 and not command.unit_ids.is_empty():
+		uid = command.unit_ids[0]
+	return world.units.get(uid, null) as Unit
+
+
+## SET_PRIORITY(unit_id, work_type, value): приоритет вида работы колониста.
+## Проверки: владение (not_owner), вид работы из data/work_priorities.json, значение 0..max,
+## правило уровня 0: вид работы с requires по навыку нельзя включить при низком навыке
+## (причина "skill_too_low: <навык> <есть> < <нужно>"). Отказ всегда с причиной.
+func _do_set_priority(command: Command) -> Dictionary:
+	var u: Unit = _command_colonist(command)
+	if u == null:
+		return {"ok": false, "reason": "no such colonist"}
+	if u.owner != command.player:
+		return {"ok": false, "reason": "not_owner"}
+	var work_type: String = String(command.params.get("work_type", ""))
+	if not data.has_work_type(work_type):
+		return {"ok": false, "reason": "unknown work type: " + work_type}
+	var value: int = int(command.params.get("value", 0))
+	if not data.is_valid_priority(value):
+		return {"ok": false, "reason": "bad_priority: %d (нужно 0 или %d..%d)" % [value, data.work_priority_min(), data.work_priority_max()]}
+	# Правило уровня 0: включить работу, требующую навыка, при слишком низком навыке нельзя.
+	# Выключить (0) можно всегда — это снятие ограничения.
+	if value > 0:
+		var fail: String = data.requires_failure(data.work_type_entry(work_type), u.skill_level(data.requires_skill(data.work_type_entry(work_type))))
+		if fail != "":
+			return {"ok": false, "reason": fail}
+	u.set_priority(work_type, value)
+	return {"ok": true, "reason": "", "unit_id": u.id, "work_type": work_type, "value": value}
+
+
+## SET_SCHEDULE(unit_id, day_kind, hour, block): блок расписания в час hour вида дня day_kind.
+## Проверки: владение (not_owner), вид дня из data/schedule.json, час в пределах суток,
+## блок из списка, сон не меньше min_sleep_hours_per_day часов в сутках этого вида дня.
+func _do_set_schedule(command: Command) -> Dictionary:
+	var u: Unit = _command_colonist(command)
+	if u == null:
+		return {"ok": false, "reason": "no such colonist"}
+	if u.owner != command.player:
+		return {"ok": false, "reason": "not_owner"}
+	var day_kind: String = String(command.params.get("day_kind", ""))
+	if data.day_kind_entry(day_kind).is_empty():
+		return {"ok": false, "reason": "unknown day kind: " + day_kind}
+	var hours: int = data.schedule_hours_per_day()
+	var hour: int = int(command.params.get("hour", -1))
+	if hour < 0 or hour >= hours:
+		return {"ok": false, "reason": "bad_hour: %d (нужно 0..%d)" % [hour, hours - 1]}
+	var block: String = String(command.params.get("block", ""))
+	if not data.has_schedule_block(block):
+		return {"ok": false, "reason": "unknown block: " + block}
+	var current: String = u.schedule_block_at(day_kind, hour)
+	if current == "":
+		return {"ok": false, "reason": "no schedule data"}
+	# Сон не меньше минимума: если меняем sleep на другой блок, считаем часы сна после замены.
+	var min_sleep: int = data.min_sleep_hours_per_day()
+	if block != Unit.BLOCK_SLEEP:
+		var sleep_after: int = u.sleep_hours(day_kind)
+		if current == Unit.BLOCK_SLEEP:
+			sleep_after -= 1
+		if sleep_after < min_sleep:
+			return {"ok": false, "reason": "sleep_below_min: %d < %d" % [sleep_after, min_sleep]}
+	u.set_schedule_block(day_kind, hour, block)
+	return {"ok": true, "reason": "", "unit_id": u.id, "day_kind": day_kind, "hour": hour, "block": block}
 
 
 # ---------------------------------------------------------------- Этап 6: query_actions (меню ПКМ)

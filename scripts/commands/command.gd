@@ -43,6 +43,11 @@ const INVADE_SETTLEMENT: String = "invade_settlement"
 const SEND_RESOURCES: String = "send_resources"
 const SET_ALLIANCE: String = "set_alliance"
 const EXPLORE: String = "explore"
+## Этап A (управление колонистами): приоритет вида работы и блок расписания.
+## SET_PRIORITY — приоритет work_type (0 — выключено, 1..4) для одного колониста;
+## SET_SCHEDULE — блок расписания (sleep/work/rest/free) в час hour для вида дня day_kind.
+const SET_PRIORITY: String = "set_priority"
+const SET_SCHEDULE: String = "set_schedule"
 
 ## Типы целей команды (target_type) для проверки авторитета (раздел 2.3).
 const TARGET_UNIT: String = "unit"
@@ -389,6 +394,36 @@ static func make_explore(player_id: int, sector_id: int) -> Command:
 	c.type = EXPLORE
 	c.player = player_id
 	c.params["sector_id"] = sector_id
+	return c
+
+
+## Этап A: приоритет вида работы work_type для колониста unit_id.
+## value: 0 — выключено, 1..work_priority_max (4).
+static func make_set_priority(player_id: int, unit_id: int, work_type: String, value: int) -> Command:
+	var c: Command = Command.new()
+	c.type = SET_PRIORITY
+	c.player = player_id
+	c.unit_ids = _to_ids([unit_id])
+	c.target_id = unit_id
+	c.target_type = TARGET_UNIT
+	c.params["unit_id"] = unit_id
+	c.params["work_type"] = work_type
+	c.params["value"] = value
+	return c
+
+
+## Этап A: блок расписания block в час hour (0..hours_per_day-1) вида дня day_kind.
+static func make_set_schedule(player_id: int, unit_id: int, day_kind: String, hour: int, block: String) -> Command:
+	var c: Command = Command.new()
+	c.type = SET_SCHEDULE
+	c.player = player_id
+	c.unit_ids = _to_ids([unit_id])
+	c.target_id = unit_id
+	c.target_type = TARGET_UNIT
+	c.params["unit_id"] = unit_id
+	c.params["day_kind"] = day_kind
+	c.params["hour"] = hour
+	c.params["block"] = block
 	return c
 
 

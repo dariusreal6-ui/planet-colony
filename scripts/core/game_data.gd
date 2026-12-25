@@ -26,6 +26,12 @@ var settlement_actions: Dictionary = {}
 var visual: Dictionary = {}
 ## Этап 6: календарь для отображения (день недели, сезоны, погода, доля света) — визуальный слой.
 var calendar: Dictionary = {}
+## Этап A (управление колонистами): расписание дня (блоки, шаблоны будней и выходных).
+var schedule: Dictionary = {}
+## Этап A: виды работ и приоритеты (0 — выключено, 1..4).
+var work_priorities: Dictionary = {}
+## Этап A: пул имён колонистов по полу.
+var names: Dictionary = {}
 
 static var _instance: GameData = null
 
@@ -55,6 +61,9 @@ func load_all(dir: String = DATA_DIR) -> void:
 	settlement_actions = _read_json(dir + "/settlement_actions.json")
 	visual = _read_json(dir + "/visual.json")
 	calendar = _read_json(dir + "/calendar.json")
+	schedule = _read_json(dir + "/schedule.json")
+	work_priorities = _read_json(dir + "/work_priorities.json")
+	names = _read_json(dir + "/names.json")
 
 
 func _read_json(path: String) -> Dictionary:
@@ -300,6 +309,196 @@ func settlement_cfg(key: String) -> Dictionary:
 ## Календарь (data/calendar.json) — только для отрисовки верхней панели и света/ночи.
 func calendar_cfg() -> Dictionary:
 	return calendar
+
+
+## Дней в неделе (calendar.json days_per_week, по умолчанию 7).
+func days_per_week() -> int:
+	return maxi(1, int(calendar.get("days_per_week", 7)))
+
+
+# ---------- Этап A: расписание, приоритеты работ, имена колонистов ----------
+
+## Расписание дня (data/schedule.json): blocks, block_order, day_kinds, min_sleep_hours_per_day.
+func schedule_cfg() -> Dictionary:
+	return schedule
+
+
+## Список идентификаторов блоков расписания в порядке block_order (sleep, work, rest, free).
+func schedule_block_ids() -> Array[String]:
+	var out: Array[String] = []
+	var order: Variant = schedule.get("block_order", [])
+	if order is Array:
+		for b: Variant in (order as Array):
+			out.append(String(b))
+	if out.is_empty():
+		var keys: Array = (schedule.get("blocks", {}) as Dictionary).keys()
+		keys.sort()
+		for k: Variant in keys:
+			out.append(String(k))
+	return out
+
+
+## Запись блока расписания ({} — нет такого блока).
+func schedule_block(block_id: String) -> Dictionary:
+	return (schedule.get("blocks", {}) as Dictionary).get(block_id, {}) as Dictionary
+
+
+## Есть ли такой блок в data/schedule.json.
+func has_schedule_block(block_id: String) -> bool:
+	return not schedule_block(block_id).is_empty()
+
+
+## Заглавие блока (для подписей UI). Если данных нет — пустая строка (UI покажет «недоступно»).
+func schedule_block_title(block_id: String) -> String:
+	var e: Dictionary = schedule_block(block_id)
+	if e.is_empty():
+		return ""
+	return String(e.get("title", block_id))
+
+
+## Минимальное число часов сна в сутках (schedule.min_sleep_hours_per_day).
+func min_sleep_hours_per_day() -> int:
+	return maxi(0, int(schedule.get("min_sleep_hours_per_day", 0)))
+
+
+## Количество часов в сутках для сетки расписания (schedule.hours_per_day, по умолчанию 24).
+func schedule_hours_per_day() -> int:
+	return maxi(1, int(schedule.get("hours_per_day", 24)))
+
+
+## Виды дня в порядке day_kind_order: ["weekday", "weekend"].
+func day_kind_ids() -> Array[String]:
+	var out: Array[String] = []
+	var order: Variant = schedule.get("day_kind_order", [])
+	if order is Array:
+		for k: Variant in (order as Array):
+			out.append(String(k))
+	if out.is_empty():
+		var keys: Array = (schedule.get("day_kinds", {}) as Dictionary).keys()
+		keys.sort()
+		for k2: Variant in keys:
+			out.append(String(k2))
+	return out
+
+
+## Запись вида дня: {"title": ..., "template": [блок по часам]} ({} — нет такого).
+func day_kind_entry(day_kind: String) -> Dictionary:
+	return (schedule.get("day_kinds", {}) as Dictionary).get(day_kind, {}) as Dictionary
+
+
+## Шаблон расписания вида дня (массив блоков по часам суток, пусто — нет данных).
+func day_kind_template(day_kind: String) -> Array[String]:
+	var out: Array[String] = []
+	var tpl: Variant = day_kind_entry(day_kind).get("template", [])
+	if tpl is Array:
+		for b: Variant in (tpl as Array):
+			out.append(String(b))
+	return out
+
+
+## Индекс дня недели, который считается выходным (schedule.weekend_weekday_index, 6 = воскресенье).
+func weekend_weekday_index() -> int:
+	return int(schedule.get("weekend_weekday_index", 6))
+
+
+## Вид дня по индексу дня недели: выходной -> "weekend", иначе "weekday".
+func day_kind_for_weekday(weekday_index: int) -> String:
+	if weekday_index == weekend_weekday_index():
+		return Unit.DAY_KIND_WEEKEND
+	return Unit.DAY_KIND_WEEKDAY
+
+
+## Правила приоритетов работ (data/work_priorities.json).
+func work_priorities_cfg() -> Dictionary:
+	return work_priorities
+
+
+## Список видов работ в порядке order (mining, construction, ...).
+func work_type_ids() -> Array[String]:
+	var out: Array[String] = []
+	var order: Variant = work_priorities.get("order", [])
+	if order is Array and not (order as Array).is_empty():
+		for w: Variant in (order as Array):
+			out.append(String(w))
+		return out
+	var keys: Array = (work_priorities.get("works", {}) as Dictionary).keys()
+	keys.sort()
+	for k: Variant in keys:
+		out.append(String(k))
+	return out
+
+
+## Запись вида работы ({} — нет такого).
+func work_type_entry(work_type: String) -> Dictionary:
+	return (work_priorities.get("works", {}) as Dictionary).get(work_type, {}) as Dictionary
+
+
+## Есть ли такой вид работы.
+func has_work_type(work_type: String) -> bool:
+	return not work_type_entry(work_type).is_empty()
+
+
+## Заглавие вида работы (для UI).
+func work_type_title(work_type: String) -> String:
+	var e: Dictionary = work_type_entry(work_type)
+	if e.is_empty():
+		return ""
+	return String(e.get("title", work_type))
+
+
+## Приоритет по умолчанию (0 — выключено; иначе в диапазоне min..max).
+func work_priority_default() -> int:
+	var v: int = int(work_priorities.get("default", 0))
+	if v == 0:
+		return 0
+	return clampi(v, work_priority_min(), work_priority_max())
+
+
+func work_priority_min() -> int:
+	return int(work_priorities.get("min", 1))
+
+
+## Максимальный приоритет (4). Значение 0 — «выключено».
+func work_priority_max() -> int:
+	return maxi(1, int(work_priorities.get("max", 4)))
+
+
+## Допустим ли приоритет value: 0 (выключено) или min..max.
+func is_valid_priority(value: int) -> bool:
+	return value == 0 or (value >= work_priority_min() and value <= work_priority_max())
+
+
+## Требуемый навык вида работы ({} — требования нет).
+func work_type_requires(work_type: String) -> Dictionary:
+	return requires_of(work_type_entry(work_type))
+
+
+## Пул имён колонистов (data/names.json).
+func names_cfg() -> Dictionary:
+	return names
+
+
+## Список имён для пола gender ("male"/"female").
+func names_for_gender(gender: String) -> Array[String]:
+	var out: Array[String] = []
+	var arr: Variant = names.get(gender, [])
+	if arr is Array:
+		for n: Variant in (arr as Array):
+			out.append(String(n))
+	return out
+
+
+## Порядок полов (names.json gender_order, по умолчанию ["male", "female"]).
+func gender_ids() -> Array[String]:
+	var out: Array[String] = []
+	var order: Variant = names.get("gender_order", [])
+	if order is Array:
+		for g: Variant in (order as Array):
+			out.append(String(g))
+	if out.is_empty():
+		out.append("male")
+		out.append("female")
+	return out
 
 
 ## Визуальные константы (data/visual.json) — только для отрисовки.

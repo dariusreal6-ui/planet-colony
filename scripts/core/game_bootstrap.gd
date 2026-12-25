@@ -111,13 +111,13 @@ static func _spawn_colonists(world: WorldState, colony: Colony, sector: Sector, 
 				var c: SectorCell = sector.cell_at_vec(spot)
 				if c == null or not c.passable or not c.is_free():
 					continue
-				var u: Unit = world.spawn_colonist(colony.owner, colony.sector_id, spot, GameData.get_instance())
+				var u: Unit = world.spawn_colonist(colony.owner, colony.sector_id, spot, GameData.get_instance(), placed)
 				if u == null:
 					continue
 				u.colony_id = colony.id
 				placed += 1
 	if placed == 0:
-		var u2: Unit = world.spawn_colonist(colony.owner, colony.sector_id, colony.cell, GameData.get_instance())
+		var u2: Unit = world.spawn_colonist(colony.owner, colony.sector_id, colony.cell, GameData.get_instance(), 0)
 		if u2 != null:
 			u2.colony_id = colony.id
 

@@ -425,7 +425,11 @@ func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = nul
 
 ## Спавн колониста: поля из colonists.json (type_id), стартовые навыки из colonists.json.
 ## Старые id навыков (gather/build) мигрируют в новые (mining/construction).
-func spawn_colonist(owner: int, sector_id: int, cell: Vector2i, data: GameData) -> Unit:
+## Этап A: профиль (пол/возраст) и имя, расписание и приоритеты работ.
+##  - profile_index >= 0 — стартовый колонист: пол и возраст берутся из colonists.json -> profiles[profile_index];
+##  - иначе (рождение в игре и любые другие) — пол, возраст и имя через DetRng, засеянный
+##    FNV-1a от seed мира и id юнита: результат одинаков на всех машинах.
+func spawn_colonist(owner: int, sector_id: int, cell: Vector2i, data: GameData, profile_index: int = -1) -> Unit:
 	if data == null:
 		return null
 	var type_id: String = "settler"
@@ -443,7 +447,40 @@ func spawn_colonist(owner: int, sector_id: int, cell: Vector2i, data: GameData) 
 	var start_skills: Dictionary = entry.get("skills", {}) as Dictionary
 	for key: Variant in start_skills.keys():
 		u.skills[Unit.migrate_skill_id(String(key))] = int(start_skills[key])
+	u.schedule = Unit.default_schedule(data)
+	u.priorities = Unit.default_priorities(data)
+	_assign_profile(u, entry, data, profile_index)
 	return u
+
+
+## Пол, возраст и имя колониста. Стартовый профиль — из colonists.json (profiles[index]),
+## остальные — детерминированно через DetRng(FNV-1a(seed мира | id юнита)).
+func _assign_profile(u: Unit, entry: Dictionary, data: GameData, profile_index: int) -> void:
+	var world_seed: int = planet.seed_value if planet != null else 0
+	var rng: DetRng = DetRng.new(fnv1a_32("%d|unit|%d" % [world_seed, u.id]))
+	var profile: Dictionary = {}
+	var profiles: Array = entry.get("profiles", []) as Array
+	if profile_index >= 0 and profile_index < profiles.size():
+		profile = profiles[profile_index] as Dictionary
+	var genders: Array = entry.get("genders", []) as Array
+	if genders.is_empty():
+		genders = data.gender_ids()
+	var gender: String = String(profile.get("gender", ""))
+	if gender == "" and not genders.is_empty():
+		gender = String(genders[rng.randi_range(0, genders.size() - 1)])
+	var age: int = int(profile.get("age", 0))
+	if age <= 0:
+		var age_range: Array = entry.get("age_range", [18, 40]) as Array
+		var lo: int = int(age_range[0]) if age_range.size() >= 2 else 18
+		var hi: int = int(age_range[1]) if age_range.size() >= 2 else 40
+		if hi < lo:
+			hi = lo
+		age = rng.randi_range(lo, hi)
+	u.gender = gender
+	u.age = age
+	var pool_names: Array[String] = data.names_for_gender(gender)
+	if not pool_names.is_empty():
+		u.name = pool_names[rng.randi_range(0, pool_names.size() - 1)]
 
 
 ## Удалить юнита. Если drop_items = true, экипировка остаётся на клетке (этап 5, п. 4.5).
@@ -547,11 +584,12 @@ func player_state_hash(player_id: int) -> int:
 		var xp: Dictionary = {}
 		for k: Variant in u.skill_xp.keys():
 			xp[String(k)] = float(u.skill_xp[k])
-		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s" % [
+		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s prof=%s sched=%s prio=%s" % [
 			u.id, u.sector_id, u.cell.x, u.cell.y, u.owner, u.hp, u.satiety,
 			canonical(sk), canonical(xp), canonical(u.equipment), u.order_kind,
 			"%d:%d" % [u.order_cell.x, u.order_cell.y], 1 if u.in_combat else 0,
-			u.order_job, u.order_skill])
+			u.order_job, u.order_skill,
+			"%s|%s|%d" % [u.name, u.gender, u.age], canonical(u.schedule), canonical(u.priorities)])
 	for sp: Stockpile in stockpiles_of(player_id):
 		lines.append("stockpile %d colony=%d %s" % [sp.id, sp.colony_id, canonical(sp.stock)])
 	for key: Variant in colonies.keys():
@@ -594,6 +632,8 @@ func state_hash() -> int:
 		var u: Unit = units[key]
 		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f type=%s" % [
 			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.type_id])
+		lines.append("unit_extra %d prof=%s|%s|%d sched=%s prio=%s" % [
+			u.id, u.name, u.gender, u.age, canonical(u.schedule), canonical(u.priorities)])
 	for key: Variant in work_tasks.keys():
 		var t: WorkTask = world_task(key)
 		if t != null:
