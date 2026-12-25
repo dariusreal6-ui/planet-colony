@@ -107,7 +107,9 @@ func _show_lobby() -> void:
 func _show_game() -> void:
 	_show_background(false)
 	var screen: GameScreen = GameScreen.new()
-	screen.setup(session)
+	# Фракция локального игрока задаёт набор иконок в сетке приказов (этап 4).
+	var fid: String = settings.faction if settings != null else "human"
+	screen.setup(session, fid)
 	screen.menu_requested.connect(_on_game_to_menu)
 	_screen_root.add_child(screen)
 

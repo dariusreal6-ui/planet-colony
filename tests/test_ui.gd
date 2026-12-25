@@ -14,6 +14,10 @@ static func run_all(tree_root: Window) -> bool:
 	ok = _test_lobby_state() and ok
 	ok = _test_shared_time() and ok
 	ok = _test_screens(tree_root) and ok
+	ok = _test_selection_model() and ok
+	ok = _test_unit_orders() and ok
+	ok = _test_icons() and ok
+	ok = _test_control_scheme(tree_root) and ok
 	return ok
 
 
@@ -406,3 +410,376 @@ static func _key_event(keycode: Key) -> InputEventKey:
 	ev.keycode = keycode
 	ev.pressed = true
 	return ev
+
+
+# ---------------------------------------------------------------- Этап 4: выделение и группы
+
+static func _test_selection_model() -> bool:
+	var t: MiniTest = MiniTest.new("Выделение, группы, закладки, подгруппы")
+
+	var sm: SelectionModel = SelectionModel.new()
+	t.check(sm.is_empty(), "новая модель: ничего не выбрано")
+
+	sm.select_units([3, 1, 2, 1])
+	t.equal(sm.count(), 3, "выбор без дублей")
+	t.check(sm.has_unit(1) and sm.has_unit(3), "выбранные юниты в модели")
+
+	sm.add_units([4])
+	t.equal(sm.count(), 4, "add_units дополняет выделение")
+	sm.toggle_unit(4)
+	t.check(not sm.has_unit(4), "toggle снимает выделение")
+	sm.toggle_unit(4)
+	t.equal(sm.count(), 4, "toggle возвращает юнита")
+
+	# Группы: Ctrl+цифра назначает, Shift+цифра добавляет.
+	sm.clear()
+	sm.select_units([1, 2])
+	sm.assign_group(1, sm.selected)
+	t.equal(sm.group_of(1), [1, 2] as Array[int], "Ctrl+1: группа из выбранных")
+	sm.select_units([5])
+	sm.add_to_group(1, sm.selected)
+	t.equal(sm.group_of(1), [1, 2, 5] as Array[int], "Shift+1: добавление к группе")
+	sm.add_to_group(1, [5, 6])
+	t.equal(sm.group_of(1), [1, 2, 5, 6] as Array[int], "повторное добавление без дублей")
+	sm.clear()
+	var picked: Array[int] = sm.select_group(1)
+	t.equal(picked, [1, 2, 5, 6] as Array[int], "цифра 1: выбор группы")
+	t.equal(sm.count(), 4, "выделение стало группой")
+	t.check(sm.select_group(9).is_empty(), "пустая группа -> пустой выбор")
+	t.check(not sm.has_group(9), "has_group для пустой группы = false")
+	# Замена группы.
+	sm.assign_group(2, [7])
+	t.equal(sm.group_of(2), [7] as Array[int], "назначение новой группы")
+	# Мусорные номера не ломают модель.
+	sm.assign_group(0, [1])
+	t.check(not sm.has_group(0), "группа 0 не создаётся")
+
+	# prune убирает погибших.
+	sm.select_units([1, 2])
+	sm.groups[3] = [1, 2] as Array[int]
+	sm.prune({1: "u1"})
+	t.equal(sm.selected, [1] as Array[int], "prune убирает несуществующих из выделения")
+	t.equal(sm.group_of(3), [1] as Array[int], "prune чистит и группы")
+
+	# Закладки камеры.
+	t.check(not sm.has_bookmark(2), "закладки ещё нет")
+	sm.save_bookmark(2, 3, Vector2(10, -5), 1.25)
+	t.check(sm.has_bookmark(2), "закладка сохранена")
+	var bm: Dictionary = sm.bookmark(2)
+	t.equal(int(bm.get("sector", -1)), 3, "закладка: сектор")
+	t.near(float(bm.get("zoom", 0.0)), 1.25, 1e-6, "закладка: масштаб")
+
+	# Подгруппы (Tab): два типа юнитов в выделении.
+	sm.select_units([1, 2, 3])
+	var type_of: Dictionary = {1: "settler", 2: "settler", 3: "scout"}
+	var sub: Array[int] = sm.cycle_subgroup(type_of)
+	t.equal(sm.subgroup_count(), 2, "две подгруппы в выделении")
+	t.equal(sub, [1, 2] as Array[int], "Tab: первая подгруппа — первый тип")
+	var sub2: Array[int] = sm.cycle_subgroup(type_of)
+	t.equal(sub2, [3] as Array[int], "Tab: следующая подгруппа")
+	var sub3: Array[int] = sm.cycle_subgroup(type_of)
+	t.equal(sub3, [1, 2] as Array[int], "Tab: по кругу обратно")
+	# Один тип — Tab ничего не меняет.
+	sm.select_units([1, 2])
+	t.equal(sm.cycle_subgroup(type_of), [1, 2] as Array[int], "один тип: Tab не меняет выделение")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- Этап 4: приказы движения
+
+static func _flat_session() -> GameSession:
+	# Мир из одного плоского сектора 12x12: удобно для проверки приказов.
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = GameSession.new(20261225, data)
+	var sector: Sector = Sector.new()
+	sector.id = 0
+	sector.width = 12
+	sector.height = 12
+	sector.biome = "plains"
+	for y: int in range(12):
+		for x: int in range(12):
+			var c: SectorCell = SectorCell.new()
+			c.x = x
+			c.y = y
+			c.terrain = "land"
+			c.height = 1
+			c.passable = true
+			sector.cells.append(c)
+	session.world.planet.sectors = [sector] as Array[Sector]
+	session.world.planet.capital_sector_id = 0
+	session.world.planet.capital_cell = Vector2i(1, 1)
+	session.world.units.clear()
+	session.world.colonies.clear()
+	return session
+
+
+static func _test_unit_orders() -> bool:
+	var data: GameData = GameData.get_instance()
+	var t: MiniTest = MiniTest.new("Приказы: атака-марш, удержание, очередь (Shift)")
+
+	var session: GameSession = _flat_session()
+	var w: WorldState = session.world
+	var cmds: CommandProcessor = session.commands
+
+	var u: Unit = w.spawn_unit(1, 0, Vector2i(1, 1))
+	var target: Vector2i = Vector2i(9, 9)
+
+	# Атака-марш: юнит идёт, приказ помечен ORDER_ATTACK_MOVE.
+	var res: Dictionary = cmds.execute(Command.make_attack_move(1, [u.id], target))
+	t.check(bool(res.get("ok", false)), "ATTACK_MOVE принимается")
+	t.equal(u.order_kind, Unit.ORDER_ATTACK_MOVE, "приказ движения помечен как атака-марш")
+	t.check(u.is_moving(), "юнит получил путь")
+	t.check(not u.is_idle(), "идущий юнит не бездействует")
+
+	# Shift-очередь: второй и третий приказы не заменяют первый, а встают в очередь.
+	var q1: Dictionary = cmds.execute(Command.make_move(1, [u.id], Vector2i(9, 1), true))
+	t.check(bool(q1.get("ok", false)), "Shift+движение: приказ в очередь")
+	t.equal(int(q1.get("queued", 0)), 1, "Shift+движение: поставлен в очередь, а не выполняется")
+	t.equal(u.order_kind, Unit.ORDER_ATTACK_MOVE, "текущий приказ не заменён")
+	t.equal(u.order_queue.size(), 1, "в очереди один приказ")
+	cmds.execute(Command.make_hold_position(1, [u.id], true))
+	t.equal(u.order_queue.size(), 2, "Shift+H добавляет удержание в очередь")
+
+	# Прогоняем тики: юнит проходит первую точку, затем вторую, затем встаёт на HOLD.
+	var tick_dt: float = 1.0 / float(data.tick_rate())
+	var guard: int = 0
+	var route: Array[Vector2i] = []
+	while guard < 4000 and (u.is_moving() or not u.order_queue.is_empty()):
+		session.sim.step(tick_dt)
+		guard += 1
+		if route.is_empty() or route[route.size() - 1] != u.cell:
+			route.append(u.cell)
+	t.equal(u.cell, Vector2i(9, 1), "юнит дошёл до второй точки из очереди")
+	t.equal(u.order_kind, Unit.ORDER_HOLD, "последний приказ очереди — удержание")
+	t.check(not u.is_moving(), "после HOLD юнит стоит")
+	t.check(guard < 4000, "цепочка приказов завершилась за разумное время")
+
+	# Удержание: юнит не двигается даже по следующему обычному приказу? Нет —
+	# обычный (не Shift) приказ заменяет удержание, а сам HOLD не даёт пути.
+	cmds.execute(Command.make_hold_position(1, [u.id]))
+	t.check(not u.is_moving(), "HOLD: юнит стоит на месте")
+	t.equal(u.order_kind, Unit.ORDER_HOLD, "HOLD: приказ удержания выставлен")
+	t.check(not u.is_idle(), "юнит на HOLD не считается бездействующим")
+
+	# STOP снимает всё: путь, работу, очередь и удержание.
+	cmds.execute(Command.make_move(1, [u.id], Vector2i(1, 1), true))
+	cmds.execute(Command.make_stop(1, [u.id]))
+	t.check(not u.is_moving(), "STOP останавливает юнита")
+	t.equal(u.order_kind, Unit.ORDER_NONE, "STOP сбрасывает приказ")
+	t.check(u.order_queue.is_empty(), "STOP очищает очередь")
+	t.check(u.is_idle(), "после STOP юнит свободен (F1 его найдёт)")
+
+	# Обычный (без Shift) приказ движения заменяет очередь.
+	cmds.execute(Command.make_move(1, [u.id], Vector2i(9, 9)))
+	cmds.execute(Command.make_move(1, [u.id], Vector2i(1, 9), true))
+	t.equal(u.order_queue.size(), 1, "в очереди один приказ")
+	cmds.execute(Command.make_move(1, [u.id], Vector2i(9, 1)))
+	t.check(u.order_queue.is_empty(), "новый приказ без Shift очищает очередь")
+	t.equal(u.order_kind, Unit.ORDER_MOVE, "обычный приказ движения — ORDER_MOVE")
+
+	# ATTACK по-прежнему честно отказывает (бой — этап 3).
+	var atk: Dictionary = cmds.execute(Command.make_attack(1, [u.id], 0))
+	t.check(not bool(atk.get("ok", true)), "ATTACK всё ещё заглушка этапа 3")
+
+	# Сериализация новых команд.
+	var am: Command = Command.make_attack_move(1, [u.id], Vector2i(3, 4), true)
+	var am2: Command = Command.from_dict(am.to_dict())
+	t.equal(am2.type, Command.ATTACK_MOVE, "round-trip ATTACK_MOVE: тип")
+	t.check(bool(am2.params.get("append", false)), "round-trip ATTACK_MOVE: флаг Shift")
+	var hp: Command = Command.make_hold_position(1, [u.id])
+	t.equal(Command.from_dict(hp.to_dict()).type, Command.HOLD_POSITION, "round-trip HOLD_POSITION: тип")
+
+	# Чужими юнитами командовать нельзя и для новых приказов.
+	var not_mine: Dictionary = cmds.execute(Command.make_attack_move(99, [u.id], Vector2i(2, 2)))
+	t.equal(String(not_mine.get("reason", "")), "not owner", "ATTACK_MOVE чужим юнитам -> 'not owner'")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- Этап 4: иконки
+
+static func _test_icons() -> bool:
+	var t: MiniTest = MiniTest.new("Иконки фракций (assets/icons)")
+
+	t.equal(IconLibrary.folder_for("human"), "humans", "фракция human -> папка humans")
+	t.equal(IconLibrary.folder_for("dwarf"), "dwarves", "фракция dwarf -> папка dwarves")
+	t.equal(IconLibrary.folder_for("orc"), "orcs", "фракция orc -> папка orcs")
+
+	for fid: String in ["human", "dwarf", "orc"]:
+		var tex_attack: Texture2D = IconLibrary.texture(fid, "icon_attack")
+		t.check(tex_attack != null, "у фракции %s есть иконка атаки" % fid)
+		var tex_logo: Texture2D = IconLibrary.texture(fid, "logo_faction_" + IconLibrary.folder_for(fid))
+		t.check(tex_logo != null, "у фракции %s есть логотип" % fid)
+		t.check(IconLibrary.texture(fid, "icon_skill_crafting") != null, "у фракции %s есть иконка ремесла" % fid)
+		t.check(IconLibrary.texture(fid, "ui_health_bar") != null, "у фракции %s есть полоска здоровья" % fid)
+
+	# Подмена по смыслу: у дворфов нет icon_pickup — берём icon_skill_construction.
+	var dwarf_pickup: Texture2D = IconLibrary.texture("dwarf", "icon_pickup")
+	t.check(dwarf_pickup != null, "icon_pickup для дворфов подменяется доступной иконкой")
+	# Нет такой иконки нигде — null, без ошибок.
+	t.check(IconLibrary.texture("human", "icon_does_not_exist") == null, "неизвестная иконка -> null")
+	# Все иконки из сетки приказов существуют для каждой фракции.
+	for entry: Dictionary in GameScreen.COMMAND_GRID:
+		var icon_name: String = String(entry.get("icon", ""))
+		for fid: String in ["human", "dwarf", "orc"]:
+			t.check(IconLibrary.texture(fid, icon_name) != null,
+				"сетка приказов: иконка %s есть у фракции %s" % [icon_name, fid])
+	return t.finish()
+
+
+# ---------------------------------------------------------------- Этап 4: схема управления на экране
+
+static func _key_event_mod(keycode: Key, ctrl: bool = false, shift: bool = false) -> InputEventKey:
+	var ev: InputEventKey = InputEventKey.new()
+	ev.keycode = keycode
+	ev.pressed = true
+	ev.ctrl_pressed = ctrl
+	ev.shift_pressed = shift
+	return ev
+
+
+static func _test_control_scheme(tree_root: Window) -> bool:
+	var data: GameData = GameData.get_instance()
+	var t: MiniTest = MiniTest.new("Схема управления (этап 4)")
+
+	var session: GameSession = _flat_session()
+	var w: WorldState = session.world
+	var u1: Unit = w.spawn_colonist(1, 0, Vector2i(1, 1), data)
+	var u2: Unit = w.spawn_colonist(1, 0, Vector2i(2, 1), data)
+	u1.type_id = "settler"
+	u2.type_id = "settler"
+
+	var screen: GameScreen = GameScreen.new()
+	screen.setup(session, "dwarf")
+	_attach(tree_root, screen)
+	t.equal(screen.faction_id, "dwarf", "экран получает фракцию игрока (набор иконок)")
+	t.check(screen._card != null and screen._card_grid != null, "сетка приказов создана")
+	t.equal(screen._card_buttons.size(), GameScreen.COMMAND_GRID.size(), "в сетке приказов все кнопки")
+	var b_attack: Button = screen._card_buttons.get("attack_move", null) as Button
+	t.check(b_attack != null and b_attack.icon != null, "кнопка атака-марша с иконкой")
+	# Подсказка с клавишей: буква сетки Q/W/E/R ... зеркалит расположение 4x3.
+	var grid_cols: int = screen._card_grid.columns
+	t.equal(grid_cols, 4, "сетка приказов — 4 колонки (Q W E R / A S D F / Z X C V)")
+	t.equal(String(GameScreen.COMMAND_GRID[0].get("hotkey", "")), "Q", "первая клетка сетки — Q")
+	t.equal(String(GameScreen.COMMAND_GRID[4].get("hotkey", "")), "A", "вторая строка сетки начинается с A")
+	t.equal(String(GameScreen.COMMAND_GRID[8].get("hotkey", "")), "Z", "третья строка сетки начинается с Z")
+
+	# --- Выделение: клик по юниту ---
+	var center1: Vector2 = screen._cell_center(w.get_sector(0), u1.cell)
+	screen._finish_left_press(center1, false, false)
+	t.equal(screen.selection.count(), 1, "ЛКМ по юниту: выбран один")
+	t.check(screen.selection.has_unit(u1.id), "выбран именно этот юнит")
+
+	# Shift+клик — добавить.
+	var center2: Vector2 = screen._cell_center(w.get_sector(0), u2.cell)
+	screen._finish_left_press(center2, true, false)
+	t.equal(screen.selection.count(), 2, "Shift+ЛКМ добавляет к выделению")
+
+	# Ctrl+ЛКМ — все того же типа на экране.
+	screen.selection.clear()
+	screen._finish_left_press(center1, false, false)
+	screen._finish_left_press(center2, false, true)
+	t.equal(screen.selection.count(), 2, "Ctrl+ЛКМ: все юниты того же типа")
+
+	# --- Приказы с клавиатуры ---
+	# A + ЛКМ: режим атака-марша, клик по клетке — команда ATTACK_MOVE.
+	screen.selection.select_units([u1.id, u2.id])
+	screen._unhandled_input(_key_event(KEY_A))
+	t.equal(screen._target_mode, "attack_move", "A включает режим атака-марша")
+	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(8, 8)), false, false)
+	t.equal(screen._target_mode, "", "после клика режим цели сбрасывается")
+	session.commands.process_queue()
+	t.equal(u1.order_kind, Unit.ORDER_ATTACK_MOVE, "A+ЛКМ: юнит получил атака-марш")
+	t.check(u1.is_moving(), "A+ЛКМ: юнит идёт")
+	t.equal(u2.order_kind, Unit.ORDER_ATTACK_MOVE, "A+ЛКМ: приказ на всех выделенных")
+
+	# Shift+A + ЛКМ: второй приказ уходит в очередь.
+	screen._unhandled_input(_key_event_mod(KEY_A, false, true))
+	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(2, 8)), false, false)
+	session.commands.process_queue()
+	t.equal(u1.order_queue.size(), 1, "Shift+приказ: очередь")
+
+	# M — обычное движение (без боя).
+	screen._unhandled_input(_key_event(KEY_M))
+	t.equal(screen._target_mode, "move", "M включает режим движения")
+	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(6, 6)), false, false)
+	session.commands.process_queue()
+	t.equal(u1.order_kind, Unit.ORDER_MOVE, "M+ЛКМ: приказ движения без боя")
+
+	# H — удержание позиции.
+	screen._unhandled_input(_key_event(KEY_H))
+	session.commands.process_queue()
+	t.equal(u1.order_kind, Unit.ORDER_HOLD, "H: удержание позиции")
+	t.check(not u1.is_moving(), "H: юнит остановлен")
+
+	# S — стоп.
+	screen._unhandled_input(_key_event(KEY_S))
+	session.commands.process_queue()
+	t.equal(u1.order_kind, Unit.ORDER_NONE, "S: приказ сброшен")
+	t.check(u1.is_idle(), "S: юнит свободен")
+
+	# P — патруль: две точки (своя клетка и цель).
+	screen._unhandled_input(_key_event(KEY_P))
+	t.equal(screen._target_mode, "patrol", "P включает режим патруля")
+	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(10, 10)), false, false)
+	session.commands.process_queue()
+	t.check(u1.patrol_points.size() >= 2, "P+ЛКМ: задан патруль (2+ точки)")
+
+	# --- Контрольные группы ---
+	screen.selection.select_units([u1.id, u2.id])
+	screen._unhandled_input(_key_event_mod(KEY_1, true, false))
+	t.equal(screen.selection.group_of(1), [u1.id, u2.id] as Array[int], "Ctrl+1 назначает группу")
+	screen.selection.select_units([u2.id])
+	screen._unhandled_input(_key_event_mod(KEY_1, false, true))
+	t.equal(screen.selection.group_of(1).size(), 2, "Shift+1 добавляет к группе без дублей")
+	screen.selection.clear()
+	screen._unhandled_input(_key_event(KEY_1))
+	t.equal(screen.selection.count(), 2, "1 выбирает группу")
+
+	# --- Закладки камеры ---
+	var pan_before: Vector2 = screen._cam_pan
+	screen._unhandled_input(_key_event_mod(KEY_F3, true, false))
+	t.check(screen.selection.has_bookmark(3), "Ctrl+F3 сохраняет закладку камеры")
+	screen._unhandled_input(_key_event_mod(KEY_F1, false, false))
+	screen._unhandled_input(_key_event(KEY_F3))
+	t.check(screen.selection.has_bookmark(3), "F3 прыгает к закладке")
+	t.near(screen._cam_pan.x, pan_before.x, 1e-3, "прыжок к закладке возвращает камеру")
+
+	# --- F1: свободный рабочий ---
+	# Сначала останавливаем всех, чтобы в мире были бездействующие юниты.
+	for uid: int in [u1.id, u2.id]:
+		w.units[uid].clear_orders()
+	screen.selection.clear()
+	screen._unhandled_input(_key_event(KEY_F1))
+	t.equal(screen.selection.count(), 1, "F1 выбирает бездействующего рабочего")
+	t.equal(screen._target_mode, "", "F1 не оставляет режим цели")
+
+	# --- Tab: подгруппы ---
+	var u3: Unit = w.spawn_colonist(1, 0, Vector2i(3, 1), data)
+	u3.type_id = "scout"
+	screen.selection.select_units([u1.id, u2.id, u3.id])
+	screen._unhandled_input(_key_event(KEY_TAB))
+	t.equal(screen.selection.subgroup_count(), 2, "Tab: две подгруппы в выделении")
+	t.check(screen.selection.count() < 3, "Tab: выделение сужено до одной подгруппы")
+
+	# --- Esc в режиме цели не выходит в меню ---
+	var exit_flag: Array[bool] = [false]
+	screen.menu_requested.connect(func() -> void: exit_flag[0] = true)
+	screen._run_command("move", false)
+	t.equal(screen._target_mode, "move", "клик по иконке «движение» включает режим цели")
+	screen._unhandled_input(_key_event(KEY_ESCAPE))
+	t.equal(screen._target_mode, "", "Esc отменяет режим цели")
+	t.check(not exit_flag[0], "Esc в режиме цели не уходит в меню")
+
+	# --- Двойное нажатие цифры группы переносит камеру ---
+	screen._run_command("idle_worker", false)
+	screen.selection.select_units([u1.id, u2.id])
+	screen._unhandled_input(_key_event_mod(KEY_2, true, false))
+	screen._now = 100.0
+	screen._unhandled_input(_key_event(KEY_2))
+	t.check(screen._last_group_digit == 2, "первое нажатие 2 запоминает группу")
+	screen._unhandled_input(_key_event(KEY_2))
+	t.equal(screen._last_group_digit, 0, "двойное нажатие 2 переносит камеру и сбрасывает счётчик")
+
+	tree_root.remove_child(screen)
+	screen.queue_free()
+	return t.finish()

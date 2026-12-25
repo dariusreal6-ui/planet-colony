@@ -63,6 +63,10 @@ func _execute_internal(command: Command) -> Dictionary:
 	# Обычные сравнения вместо match: константы другого класса надёжнее работают как значения.
 	if t == Command.MOVE:
 		return _do_move(command)
+	if t == Command.ATTACK_MOVE:
+		return _do_attack_move(command)
+	if t == Command.HOLD_POSITION:
+		return _do_hold_position(command)
 	if t == Command.STOP:
 		return _do_stop(command)
 	if t == Command.ATTACK:
@@ -123,22 +127,63 @@ func _owns_units(player: int, unit_ids: Array[int]) -> bool:
 	return true
 
 
+## Этап 4: приказ движения. shift = params["append"] — Shift+действие: не заменять
+## текущий приказ, а поставить в очередь юнита (см. MovementSystem._take_queued_order).
 func _do_move(command: Command) -> Dictionary:
+	return _do_move_kind(command, Unit.ORDER_MOVE)
+
+
+## Атака-марш (A + ЛКМ): юнит идёт в точку и атакует врагов на пути.
+## Бой — этап 3, поэтому пока это тот же марш, но с приказом ORDER_ATTACK_MOVE:
+## система боя будет выбирать цели только у юнитов с этим приказом.
+func _do_attack_move(command: Command) -> Dictionary:
+	return _do_move_kind(command, Unit.ORDER_ATTACK_MOVE)
+
+
+func _do_move_kind(command: Command, order_kind: String) -> Dictionary:
+	var append: bool = bool(command.params.get("append", false))
 	var moved: int = 0
+	var queued: int = 0
 	var failed: int = 0
 	for uid: int in command.unit_ids:
 		var u: Unit = world.units[uid]
-		# Новый приказ движения отменяет прежнюю работу и патруль.
+		if append and not u.is_idle():
+			# Shift: приказ в очередь — выполнится после текущего.
+			u.order_queue.append({"kind": order_kind, "x": command.target_cell.x, "y": command.target_cell.y})
+			queued += 1
+			continue
+		# Новый приказ движения отменяет прежнюю работу, патруль и очередь.
 		u.clear_work_order()
 		u.patrol_points.clear()
 		u.patrol_index = 0
+		u.order_queue.clear()
+		u.order_kind = order_kind
+		u.order_cell = command.target_cell
 		if sim.movement.issue_move(world, u, command.target_cell):
 			moved += 1
 		else:
+			u.order_kind = Unit.ORDER_NONE
+			u.order_cell = Vector2i(-1, -1)
 			failed += 1
-	if moved == 0:
+	if moved == 0 and queued == 0:
 		return {"ok": false, "reason": "unreachable", "moved": 0, "failed": failed}
-	return {"ok": true, "reason": "", "moved": moved, "failed": failed}
+	return {"ok": true, "reason": "", "moved": moved, "queued": queued, "failed": failed}
+
+
+## H (Hold Position): юнит стоит на месте и не преследует врагов.
+func _do_hold_position(command: Command) -> Dictionary:
+	var append: bool = bool(command.params.get("append", false))
+	var held: int = 0
+	for uid: int in command.unit_ids:
+		var u: Unit = world.units[uid]
+		if append and not u.is_idle():
+			u.order_queue.append({"kind": Unit.ORDER_HOLD, "x": u.cell.x, "y": u.cell.y})
+			continue
+		u.clear_orders()
+		u.order_kind = Unit.ORDER_HOLD
+		u.order_cell = u.cell
+		held += 1
+	return {"ok": true, "reason": "", "held": held}
 
 
 func _do_stop(command: Command) -> Dictionary:

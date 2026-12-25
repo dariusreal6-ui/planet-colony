@@ -5,6 +5,11 @@ extends RefCounted
 const ORDER_NONE: String = ""
 const ORDER_GATHER: String = "gather"
 const ORDER_BUILD: String = "build"
+## Этап 4: приказы движения. MOVE — идти и не вступать в бой; ATTACK_MOVE — идти
+## и атаковать встреченных врагов (бой подключается на этапе 3); HOLD — стоять и не преследовать.
+const ORDER_MOVE: String = "move"
+const ORDER_ATTACK_MOVE: String = "attack_move"
+const ORDER_HOLD: String = "hold"
 
 var id: int = 0
 var owner: int = 1
@@ -43,9 +48,24 @@ var patrol_points: Array[Vector2i] = []
 ## Индекс точки, к которой юнит сейчас идёт.
 var patrol_index: int = 0
 
+## Очередь отложенных приказов (клавиша Shift): [{"kind": String, "x": int, "y": int}, ...].
+## Приказ из очереди берётся, когда юнит закончил движение по текущему приказу.
+var order_queue: Array[Dictionary] = []
+
 
 func is_moving() -> bool:
 	return not path.is_empty()
+
+
+## Свободен ли юнит: никуда не идёт, не занят работой, не патрулирует и не имеет
+## отложенных приказов (для клавиши F1 — выбор бездействующего рабочего).
+func is_idle() -> bool:
+	return not is_moving() and order_kind == ORDER_NONE and patrol_points.is_empty() and order_queue.is_empty()
+
+
+## Приказы движения (не работа): по окончании пути можно взять следующий из очереди.
+func is_move_order() -> bool:
+	return order_kind == ORDER_MOVE or order_kind == ORDER_ATTACK_MOVE
 
 
 func next_cell() -> Vector2i:
@@ -103,3 +123,4 @@ func clear_orders() -> void:
 	clear_work_order()
 	patrol_points.clear()
 	patrol_index = 0
+	order_queue.clear()

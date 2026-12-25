@@ -7,6 +7,11 @@ const MOVE: String = "move"
 const STOP: String = "stop"
 const ATTACK: String = "attack"
 const PATROL: String = "patrol"
+## Этап 4 (схема управления): атака-марш и удержание позиции.
+## ATTACK_MOVE — идти в точку и атаковать встреченных врагов (бой — этап 3).
+## HOLD_POSITION — стоять на месте и не преследовать отступающих.
+const ATTACK_MOVE: String = "attack_move"
+const HOLD_POSITION: String = "hold_position"
 const BUILD: String = "build"
 const GATHER: String = "gather"
 const RESEARCH: String = "research"
@@ -44,12 +49,39 @@ static func _to_ids(units: Array) -> Array[int]:
 	return ids
 
 
-static func make_move(player_id: int, units: Array, cell: Vector2i) -> Command:
+## append = true (клавиша Shift): приказ НЕ заменяет текущий, а встаёт в очередь юнита
+## и выполняется после окончания предыдущего.
+static func make_move(player_id: int, units: Array, cell: Vector2i, append: bool = false) -> Command:
 	var c: Command = Command.new()
 	c.type = MOVE
 	c.player = player_id
 	c.unit_ids = _to_ids(units)
 	c.target_cell = cell
+	if append:
+		c.params["append"] = true
+	return c
+
+
+## Атака-марш: идти в точку, атакуя врагов на пути.
+static func make_attack_move(player_id: int, units: Array, cell: Vector2i, append: bool = false) -> Command:
+	var c: Command = Command.new()
+	c.type = ATTACK_MOVE
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_cell = cell
+	if append:
+		c.params["append"] = true
+	return c
+
+
+## Удержание позиции: остановиться и не преследовать врагов.
+static func make_hold_position(player_id: int, units: Array, append: bool = false) -> Command:
+	var c: Command = Command.new()
+	c.type = HOLD_POSITION
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	if append:
+		c.params["append"] = true
 	return c
 
 
@@ -71,17 +103,19 @@ static func make_attack(player_id: int, units: Array, target_unit_id: int) -> Co
 
 
 ## Добыча: колонисты идут к клетке с ресурсом и собирают его на склад колонии.
-static func make_gather(player_id: int, units: Array, resource_cell: Vector2i) -> Command:
+static func make_gather(player_id: int, units: Array, resource_cell: Vector2i, append: bool = false) -> Command:
 	var c: Command = Command.new()
 	c.type = GATHER
 	c.player = player_id
 	c.unit_ids = _to_ids(units)
 	c.target_cell = resource_cell
+	if append:
+		c.params["append"] = true
 	return c
 
 
 ## Патруль: юниты ходят по кругу через указанные точки (по порядку).
-static func make_patrol(player_id: int, units: Array, points: Array) -> Command:
+static func make_patrol(player_id: int, units: Array, points: Array, append: bool = false) -> Command:
 	var c: Command = Command.new()
 	c.type = PATROL
 	c.player = player_id
@@ -91,6 +125,8 @@ static func make_patrol(player_id: int, units: Array, points: Array) -> Command:
 		if p is Vector2i:
 			pts.append([(p as Vector2i).x, (p as Vector2i).y])
 	c.params["points"] = pts
+	if append:
+		c.params["append"] = true
 	return c
 
 
