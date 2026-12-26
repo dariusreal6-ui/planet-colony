@@ -275,10 +275,10 @@ static func hex_tile(data: GameData, terrain_id: String, variation: int, sample:
 			# Кромка в стиле референса: сплошная тёмная «тушевая» линия по всему
 			# периметру гекса (у соседей — общая линия-шов) с мягким внутренним
 			# переходом на 1–2 пикселя.
-			if d > 0.455:
+			if d > 0.44:
 				c = Color("#1c1712")
-			elif d > 0.428:
-				c = c.lerp(Color("#1c1712"), clampf((d - 0.428) / 0.027, 0.0, 1.0))
+			elif d > 0.413:
+				c = c.lerp(Color("#1c1712"), clampf((d - 0.413) / 0.027, 0.0, 1.0))
 			img.set_pixel(x, y, c)
 	_details_hex(img, terrain_id, base, rng)
 	# Стереть всё, что детали нарисовали за пределами шестиугольника.

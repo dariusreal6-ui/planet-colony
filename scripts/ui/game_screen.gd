@@ -844,6 +844,19 @@ func _draw_grid() -> void:
 			var sample: Vector2 = HexGrid.to_pixel(HexGrid.offset_to_axial(x, y), 1.0)
 			gs.draw_texture_rect(VisualAssets.hex_tile(data, c.terrain, v, sample), rect, false)
 
+	# --- 1a) Второй проход — перерисовка стыков: контур по ПОЛНОЙ границе каждого
+	# гекса поверх всех плиток. Соседние плитки делят одну общую линию шва
+	# (как в референсе): светлыe просветы и перерезанные соседями кромки исключены.
+	var ink: Color = Color("#1c1712")
+	for y6: int in range(sector.height):
+		for x6: int in range(sector.width):
+			if not _in_island(sector, x6, y6):
+				continue
+			if sector.cell_at(x6, y6) == null:
+				continue
+			var sc: Vector2 = origin + _hex_offset(x6, y6, px) + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y)
+			gs.draw_polyline(_hex_outline_local(_iso_pts(HexGrid.polygon(sc, px))), ink, 2.0, true)
+
 	# --- 1b) Реки (вид): извилистые ленты вдоль узкой полосы шума — тёмный берег
 	# и светлая сердцевина, как в референсе. Ничего не пишут в мир.
 	var inz: ValueNoise = _island_noise(world_seed)
