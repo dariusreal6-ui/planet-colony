@@ -24,7 +24,8 @@ var _sel_rings: Array[MeshInstance3D] = []
 var _build_ghost: Node3D = null
 var _ghost_key: String = ""
 var _building_ring: MeshInstance3D = null
-var _zoom: float = 17.0
+## Этап R: стартовый масштаб крупнее — гексы колонии занимают больше экрана.
+var _zoom: float = 13.5
 var _az: float = 0.7853982
 var _mid: Vector3 = Vector3.ZERO
 var _built_sid: int = -1
