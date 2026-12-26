@@ -64,10 +64,21 @@ var slots: Array[Dictionary] = []
 ## которая меняет этот объект, а симуляция читает его же.
 var clock: GameClock = GameClock.new()
 
+## Журнал решений (этап 2, отладка): последние ≤ 50 записей «почему колонист так делает».
+## НЕ входит в state_hash и не влияет на симуляцию — чисто отладочная подсказка.
+var decision_log: DecisionLog = DecisionLog.new()
+
 
 ## Часы игры (общие для всех игроков).
 func time_clock() -> GameClock:
 	return clock
+
+
+## Записать причину решения колониста в журнал отладки (не в state_hash).
+func log_decision(unit: Unit, kind: String, reason: String) -> void:
+	if unit == null or reason == "":
+		return
+	decision_log.add(tick, unit.id, kind, reason)
 
 
 func get_sector(sector_id: int) -> Sector:

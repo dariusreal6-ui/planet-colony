@@ -54,7 +54,9 @@ func _gather_one(world: WorldState, u: Unit, dt: float) -> void:
 	if skill == "":
 		skill = "mining"
 	var level: int = u.skill_level(skill)
-	if _data.requires_failure(entry, level) != "":
+	var fail: String = _data.requires_failure(entry, level)
+	if fail != "":
+		world.log_decision(u, "gather", "навык %s %d < %d — добыча недоступна" % [skill, level, _data.requires_level(entry)])
 		return
 	var speed_mult: float = float(u.stats(_data).get("work_speed", 1.0))
 	var rate: float = _data.skill_rate_per_level(skill) * float(level) * speed_mult
