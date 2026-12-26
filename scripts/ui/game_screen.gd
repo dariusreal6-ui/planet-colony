@@ -86,6 +86,7 @@ const HudHealthOverlay = preload("res://scripts/ui/hud_health_overlay.gd")
 const HudWorldOverlay = preload("res://scripts/ui/hud_world_overlay.gd")
 const HudDisplaySettings = preload("res://scripts/ui/hud_display_settings.gd")
 const HudJournalPanel = preload("res://scripts/ui/hud_journal_panel.gd")
+const HudBuildingMenu = preload("res://scripts/ui/hud_building_menu.gd")
 const HudScheduleStrip = preload("res://scripts/ui/hud_schedule_strip.gd")
 const HudCalendarPopup = preload("res://scripts/ui/hud_calendar_popup.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
@@ -158,6 +159,12 @@ var _building_demolish_btn: Button = null
 var _display_popup: PanelContainer = null
 var _journal: PanelContainer = null
 var _card_fade_tween: Tween = null
+var _building_menu: PanelContainer = null
+var _tile_tip: PanelContainer = null
+var _tile_tip_head: Label = null
+var _tile_tip_body: Label = null
+var _tile_tip_lines: Array[String] = []
+var _tile_tip_cell: Vector2i = Vector2i(-1, -1)
 var _dragging: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_now: Vector2 = Vector2.ZERO
@@ -276,6 +283,7 @@ func _ready() -> void:
 	_grid.mouse_filter = Control.MOUSE_FILTER_STOP
 	_grid.draw.connect(_draw_grid)
 	_grid.gui_input.connect(_on_grid_input)
+	_grid.mouse_exited.connect(_hide_tile_tooltip)
 	add_child(_grid)
 
 	# --- Новый HUD: верхняя панель: «Карта», сектор/календарь/склад,
@@ -423,6 +431,17 @@ func _ready() -> void:
 	_journal = HudJournalPanel.new()
 	_journal.setup(session, data)
 	add_child(_journal)
+
+	# --- Карточка выбранного здания (для всех типов зданий), draggable, справа.
+	_building_menu = HudBuildingMenu.new()
+	_building_menu.setup(session, data, LOCAL_PLAYER)
+	_building_menu.close_requested.connect(_close_building_menu)
+	_building_menu.move_requested.connect(_on_building_menu_move)
+	_building_menu.demolish_requested.connect(_on_building_menu_demolish)
+	_building_menu.stop_requested.connect(_on_building_menu_stop)
+	_building_menu.colonist_selected.connect(_on_building_menu_colonist)
+	_building_menu.eject_requested.connect(_on_building_menu_eject)
+	add_child(_building_menu)
 
 	# --- Календарь, окно строительства и древо технологий (модальные оверлеи сверху) ---
 	_calendar_popup = HudCalendarPopup.new()
@@ -670,6 +689,7 @@ func _select_building_for_actions(building_id: int) -> void:
 		_view3d.set_selected_building(session.world, _selected_building_id)
 	if _world_overlay != null:
 		_world_overlay.queue_redraw()
+	_sync_building_menu()
 
 
 ## Войти в режим переноса выбранного здания: ЛКМ по свободной клетке — перенести, Esc — отмена.
@@ -691,6 +711,7 @@ func _begin_move_building(building_id: int) -> void:
 	_refresh_building_actions()
 	if _world_overlay != null:
 		_world_overlay.queue_redraw()
+	_sync_building_menu()
 
 
 func _on_building_demolish_pressed() -> void:
@@ -1534,6 +1555,7 @@ func _set_target_mode(mode: String) -> void:
 		"move_building": "Перенос: укажите клетку (ЛКМ), [Esc] — отмена",
 	}
 	_target_label.text = String(titles.get(mode, ""))
+	_sync_building_menu()
 
 
 # ---------------------------------------------------------------- Главный цикл кадра
@@ -1563,6 +1585,13 @@ func _process(delta: float) -> void:
 	_follow_selected_traveler()
 	if _hint != null:
 		_hint.visible = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open()
+	# Подсказка по гексу: скрыть, если курсор ушёл на HUD/панель или открыта модалка.
+	if _tile_tip != null and _tile_tip.visible:
+		var hov: Control = get_viewport().gui_get_hovered_control()
+		if _dragging or _is_modal_open() or (_display_popup != null and _display_popup.visible) \
+				or (_calendar_popup != null and _calendar_popup.visible) \
+				or (hov != null and hov != _grid and not _grid.is_ancestor_of(hov)):
+			_hide_tile_tooltip()
 	# Health overlay — 30 Гц, а не каждый кадр (позиции юнитов меняются плавно).
 	if _health_overlay != null and _health_overlay.visible:
 		_health_redraw_acc += delta
@@ -1699,8 +1728,9 @@ func _update_hud() -> void:
 	_refresh_card_info()
 	_refresh_colonist_panel()
 	_refresh_building_actions()
+	_sync_building_menu()
 	if _journal != null:
-		var journal_vis: bool = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open() and not (_calendar_popup != null and _calendar_popup.visible)
+		var journal_vis: bool = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open() and not (_calendar_popup != null and _calendar_popup.visible) and not (_building_menu != null and _building_menu.visible)
 		if _journal.visible != journal_vis:
 			_journal.visible = journal_vis
 		if journal_vis:
@@ -2754,6 +2784,291 @@ func _ensure_3d() -> void:
 	_world_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_world_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_grid.add_child(_world_overlay)
+	# Всплывающая подсказка по наведённому гексу — над миром, под HUD-панелями.
+	if _tile_tip == null:
+		_tile_tip = _build_tile_tooltip()
+		_grid.add_child(_tile_tip)
+
+
+# ---------------------------------------------------------------- Карточка здания (v9)
+
+## Синхронизировать карточку выбранного здания с _selected_building_id:
+## открыть/обновить для своего здания, закрыть при снятии выбора, в режиме переноса,
+## модалках/попапе настроек. Старую нижнюю панель действий здания прячем, пока карточка видна.
+func _sync_building_menu() -> void:
+	if _building_menu == null or session == null:
+		return
+	if _selected_building_id != 0 and session.world.get_building(_selected_building_id) == null:
+		_selected_building_id = 0
+		if _view3d != null:
+			_view3d.set_selected_building(session.world, 0)
+		if _world_overlay != null:
+			_world_overlay.queue_redraw()
+	var b: Building = _selected_own_building()
+	var allow: bool = b != null and _target_mode != "move_building" and not _is_modal_open() \
+		and not (_calendar_popup != null and _calendar_popup.visible) \
+		and not (_display_popup != null and _display_popup.visible)
+	if allow:
+		if _colony_panel != null and _colony_panel.is_open():
+			_colony_panel.set_open(false)
+		_building_menu.open_for(b)
+		if _building_bar != null:
+			_building_bar.visible = false
+	elif _building_menu.visible:
+		_building_menu.close_card()
+
+
+func _close_building_menu() -> void:
+	if _building_menu != null:
+		_building_menu.close_card()
+	_selected_building_id = 0
+	_pending_demolish_id = 0
+	_building_notice_text = ""
+	_building_notice_until = 0
+	if _view3d != null:
+		_view3d.set_selected_building(session.world, 0)
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
+	_refresh_building_actions()
+	_refresh_card_info()
+
+
+func _menu_assigned_units(b: Building) -> Array[Unit]:
+	var out: Array[Unit] = []
+	if session == null or b == null:
+		return out
+	var inside: Dictionary = {}
+	var sec: Sector = session.world.get_sector(b.sector_id)
+	var c: SectorCell = sec.cell_at_vec(b.cell) if sec != null else null
+	if c != null:
+		for uid0: int in c.unit_ids:
+			inside[uid0] = true
+	var keys: Array = session.world.units.keys()
+	keys.sort()
+	for key: Variant in keys:
+		var u: Unit = session.world.units[key] as Unit
+		if u == null or u.owner != LOCAL_PLAYER or not u.is_colonist() or u.is_dead():
+			continue
+		var involves: bool = inside.has(u.id) or u.order_task_id == b.id
+		if not involves and u.order_cell == b.cell:
+			involves = [Unit.ORDER_BUILD, Unit.ORDER_MINE, Unit.ORDER_PRODUCE, Unit.ORDER_HAUL, Unit.ORDER_SLEEP, Unit.ORDER_GATHER, Unit.ORDER_REST].has(u.order_kind)
+		if involves:
+			out.append(u)
+	return out
+
+
+## Свободная проходимая клетка рядом с клеткой (для «вывести из здания»).
+func _free_adjacent_cell(cell: Vector2i) -> Vector2i:
+	var sec: Sector = session.world.get_sector(sector_id)
+	if sec == null:
+		return Vector2i(-1, -1)
+	for r: int in range(1, 3):
+		for dy: int in range(-r, r + 1):
+			for dx: int in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var spot: Vector2i = cell + Vector2i(dx, dy)
+				var c: SectorCell = sec.cell_at_vec(spot)
+				if c != null and c.passable and c.is_free() and c.resource == "":
+					return spot
+	for r2: int in range(1, 4):
+		for dy2: int in range(-r2, r2 + 1):
+			for dx2: int in range(-r2, r2 + 1):
+				if maxi(absi(dx2), absi(dy2)) != r2:
+					continue
+				var spot2: Vector2i = cell + Vector2i(dx2, dy2)
+				var c2: SectorCell = sec.cell_at_vec(spot2)
+				if c2 != null and c2.passable and c2.is_free():
+					return spot2
+	return Vector2i(-1, -1)
+
+
+## Снять работников с задания (STOP) и вывести из клетки здания, если они внутри.
+func _stop_workers_at(b: Building, uids: Array[int]) -> void:
+	for uid: int in uids:
+		var u: Unit = session.world.units.get(uid, null) as Unit
+		if u == null:
+			continue
+		session.commands.enqueue(Command.make_stop(LOCAL_PLAYER, [uid]))
+		if u.cell == b.cell:
+			var spot: Vector2i = _free_adjacent_cell(b.cell)
+			if spot.x >= 0:
+				session.commands.enqueue(Command.make_move(LOCAL_PLAYER, [uid], spot, false))
+
+
+func _on_building_menu_move(building_id: int) -> void:
+	if session == null:
+		return
+	var b: Building = session.world.get_building(building_id)
+	if b == null or not b.complete:
+		return
+	_selected_building_id = building_id
+	_pending_demolish_id = 0
+	_begin_move_building(building_id)
+	_sync_building_menu()
+
+
+func _on_building_menu_demolish(building_id: int) -> void:
+	if session == null:
+		return
+	var b: Building = session.world.get_building(building_id)
+	if b == null or not b.complete:
+		return
+	_selected_building_id = building_id
+	_pending_demolish_id = 0
+	_building_notice_check = "dismantle"
+	_notice_wait = 3
+	_notice_prev = JSON.stringify(session.commands.last_result)
+	session.commands.enqueue(Command.make_dismantle_building(LOCAL_PLAYER, building_id))
+	_refresh_building_actions()
+	_sync_building_menu()
+
+
+func _on_building_menu_stop(building_id: int) -> void:
+	if session == null:
+		return
+	var b: Building = session.world.get_building(building_id)
+	if b == null or b.type_id == "house":
+		return
+	var units: Array[Unit] = _menu_assigned_units(b)
+	if units.is_empty():
+		return
+	var ids: Array[int] = []
+	for u: Unit in units:
+		ids.append(u.id)
+	_stop_workers_at(b, ids)
+
+
+func _on_building_menu_eject(unit_id: int) -> void:
+	if session == null:
+		return
+	var b: Building = _selected_own_building()
+	if b == null:
+		return
+	_stop_workers_at(b, [unit_id])
+
+
+func _on_building_menu_colonist(unit_id: int) -> void:
+	if session == null or not session.world.units.has(unit_id):
+		return
+	selection.select_units([unit_id])
+	_refresh_card_info()
+	_refresh_colonist_panel()
+	_refresh_building_actions()
+	_sync_building_menu()
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
+
+
+# ---------------------------------------------------------------- Подсказка по гексу (v9)
+
+func _build_tile_tooltip() -> PanelContainer:
+	var p: PanelContainer = PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.visible = false
+	p.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.028, 0.058, 0.08, 0.975), HudFx.C_BORDER_HOT, 9, 9, 6, 8))
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 1)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(col)
+	_tile_tip_head = UiTheme.label("", 12, HudFx.C_TEXT)
+	_tile_tip_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_tile_tip_head)
+	_tile_tip_body = UiTheme.label("", 11, HudFx.C_DIM)
+	_tile_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_tip_body.custom_minimum_size = Vector2(190, 0)
+	_tile_tip_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_tile_tip_body)
+	return p
+
+
+## Строки подсказки по клетке: тип/биом, здание/статус, ресурс (кол-во), проходимость.
+## Пустая клетка — «Равнина · проходима»; рудник — «Рудник №N · работает», «Железо — 24 / 40».
+func _tile_lines_for(cell: Vector2i) -> Array[String]:
+	var lines: Array[String] = []
+	if session == null or data == null or cell.x < 0:
+		return lines
+	var sec: Sector = session.world.get_sector(sector_id)
+	if sec == null:
+		return lines
+	var c: SectorCell = sec.cell_at_vec(cell)
+	if c == null:
+		return lines
+	var terrain_title: String = String(data.terrain_entry(c.terrain).get("title", c.terrain))
+	var biome_title: String = String(data.biome_entry(sec.biome).get("title", sec.biome))
+	var head: String = terrain_title
+	if biome_title != "" and biome_title != terrain_title:
+		head += " · " + biome_title
+	var b: Building = null
+	if c.occupant_kind == "building":
+		b = session.world.get_building(c.occupant_id)
+	var rid: String = c.resource if (c.resource != "" and c.amount > 0.0) else ""
+	var pass_txt: String = "проходима" if c.passable else "непроходима"
+	if b == null and rid == "":
+		# Пустая клетка: кратко «Равнина · проходима».
+		return [head + " · " + pass_txt]
+	lines.append(head)
+	if b != null:
+		var st: String = "строится" if not b.complete else ("истощён" if b.exhausted else ("простаивает" if b.idle_reason != "" else "работает"))
+		if b.complete and not b.exhausted:
+			var assigned: Array[Unit] = _menu_assigned_units(b)
+			if b.type_id == "house":
+				st = "работает"
+			elif b.type_id == "mine":
+				st = "работает" if not assigned.is_empty() else "простаивает"
+			elif b.type_id == "research_center":
+				st = "работает" if session.world.active_research(LOCAL_PLAYER) != "" else "простаивает"
+			elif b.idle_reason == "no worker" and not assigned.is_empty():
+				st = "работает"
+		lines.append("%s №%d · %s" % [String(data.building_entry(b.type_id).get("title", b.type_id)), b.id, st])
+	if rid != "":
+		var rtitle: String = String(data.resource_entry(rid).get("title", rid))
+		var amt: String = "%.0f / %.0f" % [c.amount, maxf(c.max_amount, 0.0)] if c.max_amount > 0.0 else "%.0f" % c.amount
+		if b != null and b.type_id == "mine":
+			lines.append("%s — %s" % [rtitle, amt])
+		else:
+			lines.append("%s — %s" % [rtitle, amt])
+	lines.append(pass_txt)
+	return lines
+
+
+func _hide_tile_tooltip() -> void:
+	if _tile_tip != null:
+		_tile_tip.visible = false
+	_tile_tip_cell = Vector2i(-1, -1)
+
+
+func _update_tile_tooltip() -> void:
+	if _tile_tip == null or session == null:
+		return
+	if _dragging or _hover_cell.x < 0 or _is_modal_open() or (_display_popup != null and _display_popup.visible) \
+			or (_calendar_popup != null and _calendar_popup.visible) or (_colony_panel != null and _colony_panel.is_open()):
+		_tile_tip.visible = false
+		return
+	var lines: Array[String] = _tile_lines_for(_hover_cell)
+	if lines.is_empty():
+		_tile_tip.visible = false
+		return
+	if _hover_cell != _tile_tip_cell or lines != _tile_tip_lines:
+		_tile_tip_cell = _hover_cell
+		_tile_tip_lines = lines
+		_tile_tip_head.text = lines[0]
+		_tile_tip_body.text = "\n".join(lines.slice(1))
+		_tile_tip_body.visible = lines.size() > 1
+		_tile_tip.reset_size()
+	var tip_sz: Vector2 = _tile_tip.size
+	if tip_sz.x <= 1.0:
+		tip_sz = Vector2(220, 48)
+	var gs: Vector2 = _grid.size if _grid != null else Vector2(1280, 720)
+	var pos: Vector2 = _hover_pos + Vector2(18.0, 20.0)
+	if pos.x + tip_sz.x > gs.x - 8.0:
+		pos.x = _hover_pos.x - tip_sz.x - 14.0
+	if pos.y + tip_sz.y > gs.y - 8.0:
+		pos.y = _hover_pos.y - tip_sz.y - 14.0
+	pos.x = maxf(8.0, pos.x)
+	pos.y = maxf(8.0, pos.y)
+	_tile_tip.position = pos
+	_tile_tip.visible = true
 
 
 func _screen_to_cell(pos: Vector2) -> Vector2i:
@@ -2894,6 +3209,7 @@ func _on_grid_input(event: InputEvent) -> void:
 		_close_display_settings()
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
+		_hide_tile_tooltip()
 		if _view3d != null and mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			_view3d.zoom_step(mb.button_index == MOUSE_BUTTON_WHEEL_UP)
 			return
@@ -2931,6 +3247,10 @@ func _on_grid_input(event: InputEvent) -> void:
 			_cam_pan += mm.relative
 		if _grid != null:
 			_grid.queue_redraw()
+		if _dragging:
+			_hide_tile_tooltip()
+		else:
+			_update_tile_tooltip()
 
 
 func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
@@ -2978,6 +3298,7 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 		_refresh_building_actions()
 		if _world_overlay != null:
 			_world_overlay.queue_redraw()
+		_sync_building_menu()
 		return
 
 	if unit == null:
@@ -2990,6 +3311,7 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 			_refresh_building_actions()
 			if _world_overlay != null:
 				_world_overlay.queue_redraw()
+			_sync_building_menu()
 			return
 		# Пустая клетка: снять выбор здания, без Shift — и выделение колонистов.
 		_moving_building_id = 0
@@ -3003,6 +3325,7 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 		_refresh_building_actions()
 		if _world_overlay != null:
 			_world_overlay.queue_redraw()
+		_sync_building_menu()
 		return
 	if shift:
 		selection.toggle_unit(unit.id)
@@ -3014,6 +3337,7 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 	_refresh_building_actions()
 	if _world_overlay != null:
 		_world_overlay.queue_redraw()
+	_sync_building_menu()
 
 
 func _finish_drag_select(shift: bool) -> void:
@@ -3037,6 +3361,7 @@ func _finish_drag_select(shift: bool) -> void:
 		_view3d.set_selected_building(session.world, _selected_building_id)
 	if _world_overlay != null:
 		_world_overlay.queue_redraw()
+	_sync_building_menu()
 
 
 ## ПКМ по клетке: умное действие для выделенных — добыча по ресурсу, иначе движение.
@@ -3529,6 +3854,9 @@ func _handle_escape() -> bool:
 		return true
 	if _calendar_popup != null and _calendar_popup.visible:
 		_calendar_popup.close()
+		return true
+	if _building_menu != null and _building_menu.visible:
+		_close_building_menu()
 		return true
 	if _target_mode != "":
 		_set_target_mode("")

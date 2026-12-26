@@ -24,6 +24,14 @@ const GameCameraInputScript = preload("res://scripts/ui/game_camera_input.gd")
 const CAM_ELEV_DEFAULT: float = 0.61548
 const CAM_ELEV_MIN: float = 0.42
 const CAM_ELEV_MAX: float = 1.02
+## Плоская надпись руды: базовый размер и безопасная ширина квада в мире.
+## Гекс шириной 1.73 (апофема 0.866); надпись сдвинута к переднему краю на 0.49,
+## поэтому ширина строки ограничена 0.80 — даже угол с учётом высоты строки и
+## обводки остаётся внутри вписанной окружности гекса (радиус ≤ ~0.86).
+const RES_LABEL_FONT: int = 64
+const RES_LABEL_PIXEL: float = 0.0050
+const RES_LABEL_MAX_W: float = 0.80
+const RES_LABEL_FRONT_OFFSET: float = 0.49
 
 ## Тона хвои для трёх ярусов деревьев (нижний тёмный → светлая макушка).
 const TREE_TONES: Array = [
@@ -36,19 +44,21 @@ const ROCK_TONES: Array[Color] = [Color("7f8088"), Color("74767d")]
 ## подпись, чтобы железо/металлы/уголь нельзя было спутать с обычной землёй.
 static var RESOURCE_LOOKS: Dictionary = {
 	"iron": {
-		"title": "Железо", "rock": Color("68605d"),
+		"title": "Железо", "label_title": "Железо", "rock": Color("68605d"),
 		"gem": Color("b9562f"), "gem_hi": Color("e88a58"),
 		"label": Color("ffc49c"), "label_outline": Color("28130b"),
 		"gems": 4, "tall": 0.92, "rough": 0.42, "metal": 0.35,
 	},
 	"metal": {
-		"title": "Металлы", "rock": Color("7a756c"),
+		# На плите — короткое «Металл»: длинное «Металлы» не влезало в безопасную
+		# ширину гекса; HUD/подсказки по-прежнему используют title «Металлы».
+		"title": "Металлы", "label_title": "Металл", "rock": Color("7a756c"),
 		"gem": Color("e6b23a"), "gem_hi": Color("ffe284"),
 		"label": Color("ffe58a"), "label_outline": Color("2a1c05"),
 		"gems": 3, "tall": 1.12, "rough": 0.3, "metal": 0.6,
 	},
 	"coal": {
-		"title": "Уголь", "rock": Color("3b3a3d"),
+		"title": "Уголь", "label_title": "Уголь", "rock": Color("3b3a3d"),
 		"gem": Color("15171c"), "gem_hi": Color("4d5563"),
 		"label": Color("d6ddec"), "label_outline": Color("05080e"),
 		"gems": 5, "tall": 0.72, "rough": 0.26, "metal": 0.3,
@@ -586,9 +596,10 @@ func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float, cell_key
 	# Управляется set_resource_labels_visible; исчезает под рудником/на истощении.
 	var lbl := Label3D.new()
 	lbl.name = "ResourceLabel"
-	lbl.text = String(look.get("title", kind))
-	lbl.font_size = 64
-	lbl.pixel_size = 0.0050
+	lbl.text = String(look.get("label_title", look.get("title", kind)))
+	lbl.font_size = RES_LABEL_FONT
+	lbl.pixel_size = RES_LABEL_PIXEL
+	_fit_resource_label_width(lbl)
 	# Тонкая обводка: при взгляде под изометрией толстая (12) сливалась в тёмную
 	# плашку и буквы не читались на среднем/дальнем зуме.
 	lbl.outline_size = 6
@@ -606,6 +617,25 @@ func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float, cell_key
 	lbl.visible = resource_labels_visible and c.occupant_kind != "building"
 
 
+## Динамически вписать строку в безопасную ширину гекса: измеряем её шрифтом
+## Label3D (font.get_string_size) и, если ширина в мире > RES_LABEL_MAX_W,
+## пропорционально уменьшаем pixel_size (высота/обводка масштабируются вместе).
+## Так «Железо»/«Металл»/«Уголь» гарантированно не выходят за край плитки.
+func _fit_resource_label_width(lbl: Label3D) -> void:
+	if lbl == null:
+		return
+	lbl.pixel_size = RES_LABEL_PIXEL
+	var f: Font = lbl.font
+	if f == null:
+		f = ThemeDB.fallback_font
+	if f == null:
+		return
+	var px: Vector2 = f.get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size)
+	var w_world: float = px.x * lbl.pixel_size
+	if w_world > RES_LABEL_MAX_W and w_world > 0.001:
+		lbl.pixel_size *= RES_LABEL_MAX_W / w_world
+
+
 ## Плоская надпись на плитке: локальная плоскость XY → горизонтальная XZ
 ## (поворот X на -90°), затем доворот вокруг Y на азимут камеры, чтобы строка
 ## шла слева направо на экране; сдвиг к переднему (ближнему к камере) краю.
@@ -614,7 +644,7 @@ func _orient_resource_label(lbl: Label3D) -> void:
 	if lbl == null or not is_instance_valid(lbl):
 		return
 	lbl.rotation = Vector3(-PI * 0.5, _az, 0.0)
-	lbl.position = Vector3(sin(_az) * 0.52, 0.055, cos(_az) * 0.52)
+	lbl.position = Vector3(sin(_az) * RES_LABEL_FRONT_OFFSET, 0.055, cos(_az) * RES_LABEL_FRONT_OFFSET)
 
 
 func _orient_resource_labels() -> void:
@@ -1528,3 +1558,82 @@ func unit_at(pos: Vector2) -> int:
 			best_d = d
 			best = uid
 	return best
+
+
+## ---------------------------------------------------------------- Hover-API для HUD
+## Чистое чтение: ничего не выделяет и не меняет мир; можно звать каждый кадр.
+## Координаты pos — как у кликов/`pick_cell` (пиксели `_grid` / экран окна).
+## `pick_cell(pos)` уже есть и возвращает Vector2i(-1,-1) вне сектора.
+func cell_at_screen(pos: Vector2) -> Vector2i:
+	return pick_cell(pos)
+
+
+## Информация о клетке под экранной точкой; {} — если вне сектора/клетки.
+## `hovered_cell_info` — псевдоним для HUD-наведения.
+func hovered_cell_info(pos: Vector2) -> Dictionary:
+	return cell_info_at_screen(pos)
+
+
+func cell_info_at_screen(pos: Vector2) -> Dictionary:
+	return cell_info(pick_cell(pos))
+
+
+## Информация о клетке текущего сектора (Vector2i в координатах сетки).
+## Возвращает: sector_id, cell, terrain, terrain_title, resource, resource_title,
+## amount, max_amount, occupant_kind, occupant_id, has_building, building_id,
+## building_type ("__colony" для ратуши), passable, water.
+func cell_info(cell: Vector2i) -> Dictionary:
+	if cell.x < 0 or cell.y < 0 or _built_data == null or _world_ref == null:
+		return {}
+	var sec: Sector = _pick_sector
+	if sec == null:
+		sec = _world_ref.get_sector(_built_sid)
+	if sec == null:
+		return {}
+	var c: SectorCell = sec.cell_at_vec(cell)
+	if c == null:
+		return {}
+	var res_id: String = c.resource
+	var res_title: String = ""
+	if res_id != "":
+		res_title = String(_built_data.resource_entry(res_id).get("title", res_id))
+	var terrain_title: String = String(_built_data.terrain_entry(c.terrain).get("title", c.terrain))
+	var building: Building = null
+	var is_colony_cell: bool = false
+	for cid: int in _world_ref.colonies:
+		var col: Colony = _world_ref.colonies[cid] as Colony
+		if col == null or col.sector_id != _built_sid:
+			continue
+		if col.cell == cell:
+			is_colony_cell = true
+		for b: Building in col.buildings:
+			if b != null and b.sector_id == _built_sid and b.cell == cell:
+				building = b
+				break
+		if building != null:
+			break
+	var b_type: String = ""
+	var b_id: int = 0
+	if building != null:
+		b_type = building.type_id
+		b_id = building.id
+	elif is_colony_cell:
+		b_type = "__colony"
+	var water: bool = _is_water(c.terrain)
+	return {
+		"sector_id": _built_sid,
+		"cell": cell,
+		"terrain": c.terrain,
+		"terrain_title": terrain_title,
+		"resource": res_id,
+		"resource_title": res_title,
+		"amount": c.amount,
+		"max_amount": c.max_amount,
+		"occupant_kind": c.occupant_kind,
+		"occupant_id": c.occupant_id,
+		"has_building": building != null or is_colony_cell,
+		"building_id": b_id,
+		"building_type": b_type,
+		"passable": (not water) and building == null and not is_colony_cell,
+		"water": water,
+	}

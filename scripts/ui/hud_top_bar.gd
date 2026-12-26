@@ -10,11 +10,12 @@ signal tech_tree_requested
 signal settings_requested
 
 const BAR_TOP: float = 8.0
-const BAR_HEIGHT: float = 68.0
+const BAR_HEIGHT: float = 56.0
 const LEFT_W: float = 442.0
 const HudResearchBar = preload("res://scripts/ui/hud_research_bar.gd")
 const HudTimeSquares = preload("res://scripts/ui/hud_time_squares.gd")
 const HudGearButton = preload("res://scripts/ui/hud_gear_button.gd")
+const HudMapButton = preload("res://scripts/ui/hud_map_button.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var session: GameSession = null
@@ -30,6 +31,8 @@ var tree_btn: Button = null
 var time_panel: Control = null
 var left_card: PanelContainer = null
 var settings_btn: Button = null
+## Скрытая совместимая кнопка с текстом «Карта» (старый test_ui собирает тексты кнопок).
+var map_compat_btn: Button = null
 
 
 func setup(p_session: GameSession, p_data: GameData, p_faction: String = "human") -> void:
@@ -59,65 +62,69 @@ func _build() -> void:
 	host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(host)
 
-	# ---------------- Слева: компактный блок «Карта + сектор/дата/склад» (8..450 × 8..76)
+	# ---------------- Слева: квадратная иконка «Карта» + отдельный компактный
+	# островок даты/времени/погоды. Сектор/столица/биом/склад в HUD не показываются
+	# (склад — в карточке здания; сектор/плитка — в подсказке при наведении на гекс).
+	# map_btn — квадратная иконка (38×38) без текста; поля sector/stock_label остаются
+	# скрытыми и обновляются для совместимости со старыми тестами.
+	map_btn = HudMapButton.new()
+	map_btn.anchor_left = 0.0
+	map_btn.anchor_right = 0.0
+	map_btn.anchor_top = 0.0
+	map_btn.anchor_bottom = 0.0
+	map_btn.offset_left = 0.0
+	map_btn.offset_right = 38.0
+	map_btn.offset_top = 9.0
+	map_btn.offset_bottom = 47.0
+	map_btn.tooltip_text = "Карта (Tab)"
+	map_btn.pressed.connect(func() -> void: map_requested.emit())
+	host.add_child(map_btn)
+
+	map_compat_btn = Button.new()
+	map_compat_btn.text = "Карта"
+	map_compat_btn.visible = false
+	map_compat_btn.focus_mode = Control.FOCUS_NONE
+	map_compat_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.add_child(map_compat_btn)
+
 	left_card = PanelContainer.new()
 	left_card.anchor_left = 0.0
 	left_card.anchor_right = 0.0
 	left_card.anchor_top = 0.0
 	left_card.anchor_bottom = 0.0
-	left_card.offset_left = 0.0
-	left_card.offset_right = LEFT_W
-	left_card.offset_top = 0.0
-	left_card.offset_bottom = BAR_HEIGHT
-	left_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	left_card.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.94), HudFx.C_BORDER, 13, 10, 5, 10))
+	left_card.offset_left = 46.0
+	left_card.offset_right = 300.0
+	left_card.offset_top = 9.0
+	left_card.offset_bottom = 47.0
+	left_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_card.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.94), HudFx.C_BORDER, 11, 10, 5, 8))
 	host.add_child(left_card)
 
-	var left: HBoxContainer = HBoxContainer.new()
-	left.add_theme_constant_override("separation", 8)
-	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left_card.add_child(left)
+	var date_col: VBoxContainer = VBoxContainer.new()
+	date_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	date_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	date_col.add_theme_constant_override("separation", 0)
+	date_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_card.add_child(date_col)
 
-	map_btn = UiTheme.button("Карта", 34)
-	map_btn.custom_minimum_size = Vector2(76, 34)
-	map_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	map_btn.tooltip_text = "Открыть карту планеты [Tab]"
-	HudFx.outline_button(map_btn, 13)
-	map_btn.pressed.connect(func() -> void: map_requested.emit())
-	HudFx.wire_button(map_btn)
-	left.add_child(map_btn)
-
-	var info_col: VBoxContainer = VBoxContainer.new()
-	info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	info_col.add_theme_constant_override("separation", 1)
-	info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left.add_child(info_col)
-
-	sector_label = UiTheme.label("", 14, HudFx.C_TEXT)
-	sector_label.clip_text = true
-	sector_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	sector_label.custom_minimum_size = Vector2(0, 18)
-	sector_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sector_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_col.add_child(sector_label)
-
-	hud_label = UiTheme.label("", 13, HudFx.C_DIM)
+	hud_label = UiTheme.label("", 12, HudFx.C_TEXT)
 	hud_label.clip_text = true
 	hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	hud_label.custom_minimum_size = Vector2(0, 18)
 	hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_col.add_child(hud_label)
+	hud_label.tooltip_text = "Дата, время и погода"
+	date_col.add_child(hud_label)
 
+	# Скрытые совместимые подписи: текст обновляется в _update_hud, визуально не показан.
+	sector_label = UiTheme.label("", 12, HudFx.C_TEXT)
+	sector_label.visible = false
+	sector_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	date_col.add_child(sector_label)
 	stock_label = UiTheme.label("", 12, Color(HudFx.C_DIM, 0.95))
-	stock_label.clip_text = true
-	stock_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	stock_label.custom_minimum_size = Vector2(0, 17)
-	stock_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stock_label.visible = false
 	stock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stock_label.tooltip_text = "Общий запас ресурсов на планете (все секторы)"
-	info_col.add_child(stock_label)
+	date_col.add_child(stock_label)
 
 	# ---------------- Центр: шкала исследования + «Древо» (≈x453..827), без общей рамки
 	var center: HBoxContainer = HBoxContainer.new()

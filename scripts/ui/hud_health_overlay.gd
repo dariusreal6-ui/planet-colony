@@ -81,11 +81,10 @@ func _draw() -> void:
 		var frac: float = clampf(u.hp / maxf(u.max_hp, 1.0), 0.0, 1.0)
 		if not near_full and not selected and u.hp >= u.max_hp - 0.01:
 			continue
-		var col: Color = Color("#7bd88f")
-		if frac <= 0.25:
-			col = Color("#e06c5c")
-		elif frac <= 0.55:
-			col = Color("#e8b04a")
+		# Красная полоса HP (как в референсе): заполнение всегда красно-розовое,
+		# выбранный выделяется мятной рамкой и числом HP.
+		var col: Color = Color("#e05a4f")
+		var col_hi: Color = Color("#ff9a8f")
 		var bw: float = (46.0 if selected else 34.0) * zscale
 		var bh: float = (6.0 if selected else 4.5) * zscale
 		# Полоска НАД ГОЛОВОЙ (unit_screen_pos даёт середину фигурки; поднимаем
@@ -98,7 +97,12 @@ func _draw() -> void:
 		draw_rect(Rect2(pos + Vector2(-pad, -pad), Vector2(bw + pad * 2.0, bh + pad * 2.0)), Color(0.01, 0.03, 0.05, 0.82 * alpha))
 		draw_rect(Rect2(pos, Vector2(bw, bh)), Color(0.11, 0.17, 0.23, alpha))
 		if frac > 0.0:
-			draw_rect(Rect2(pos, Vector2(maxf(1.2, bw * frac), bh)), Color(col, alpha))
+			var fw: float = maxf(1.2, bw * frac)
+			draw_rect(Rect2(pos, Vector2(fw, bh)), Color(col, alpha))
+			# Мягкий градиент: холодный блик сверху и розовее к правому краю.
+			draw_rect(Rect2(pos, Vector2(fw, maxf(1.0, bh * 0.46))), Color(col_hi, 0.78 * alpha))
+			if fw > 6.0 and bh > 2.4:
+				draw_line(pos + Vector2(2.0, 1.0), pos + Vector2(fw - 2.0, 1.0), Color(1.0, 1.0, 1.0, 0.34 * alpha), 1.0)
 			# Блик сверху.
 			if bw * frac > 8.0 and bh > 2.4:
 				draw_line(pos + Vector2(2.0, 1.0), pos + Vector2(bw * frac - 2.0, 1.0), Color(1.0, 1.0, 1.0, 0.28 * alpha), 1.0)

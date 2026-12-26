@@ -5,10 +5,12 @@ extends Control
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var kind: String = "house"
+## false — рисовать только саму иконку без плитки-фона (для крупного портрета в карточке здания).
+var show_tile: bool = true
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(54, 54)
+	custom_minimum_size = Vector2(maxf(54.0, custom_minimum_size.x), maxf(54.0, custom_minimum_size.y))
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	draw.connect(_paint)
 	resized.connect(queue_redraw)
@@ -16,12 +18,13 @@ func _ready() -> void:
 
 func _paint() -> void:
 	var r: Rect2 = Rect2(Vector2.ZERO, size)
-	var tile: StyleBoxFlat = StyleBoxFlat.new()
-	tile.bg_color = Color(1.0, 1.0, 1.0, 0.035)
-	tile.border_color = Color(1.0, 1.0, 1.0, 0.07)
-	tile.set_border_width_all(1)
-	tile.set_corner_radius_all(12)
-	draw_style_box(tile, r)
+	if show_tile:
+		var tile: StyleBoxFlat = StyleBoxFlat.new()
+		tile.bg_color = Color(1.0, 1.0, 1.0, 0.035)
+		tile.border_color = Color(1.0, 1.0, 1.0, 0.07)
+		tile.set_border_width_all(1)
+		tile.set_corner_radius_all(12)
+		draw_style_box(tile, r)
 	var s: float = minf(size.x, size.y)
 	var o: Vector2 = (size - Vector2(s, s)) * 0.5
 	var k: float = s / 54.0
