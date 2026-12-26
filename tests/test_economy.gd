@@ -339,9 +339,23 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.equal(queue_before, 0, "до клика по карте команда ещё не отправлена")
 	var shop_cell: Vector2i = _free_build_cell(w, home)
 	t.check(shop_cell.x >= 0, "UI: найдена свободная клетка для мастерской")
+	# Этап D: проекция стройки в 3D — зелёная на допустимой клетке, красная на занятой.
+	t.check(screen._view3d != null and screen._view3d._build_ghost != null, "3D-вид содержит узел проекции стройки")
+	screen._hover_cell = units[0].cell
+	screen._update_build_preview()
+	t.check(screen._view3d._build_ghost.visible and screen._view3d._ghost_key == "workshop:bad", "занятая клетка показывает красный призрак мастерской")
+	screen._hover_cell = shop_cell
+	screen._update_build_preview()
+	t.check(screen._view3d._build_ghost.visible and screen._view3d._ghost_key == "workshop:ok", "свободная клетка в радиусе показывает зелёный призрак мастерской")
+	var ghost_pos: Vector3 = screen._view3d._build_ghost.position
+	t.check(absf(ghost_pos.x) < 100.0 and absf(ghost_pos.z) < 100.0 and ghost_pos.y > 0.0, "проекция стоит над выбранным гексом, а не в центре карты")
 	screen._apply_target_cell("build_workshop", shop_cell, false)
 	t.equal(w.command_queue.count, queue_before + 1, "клик по клетке отправил BUILD в очередь")
 	session.step_ticks(data.input_delay())
+	# Вне режима стройки проекция скрывается.
+	screen._target_mode = ""
+	screen._update_build_preview()
+	t.check(not screen._view3d._build_ghost.visible, "после выхода из режима стройки призрак скрыт")
 	var built: Dictionary = session.commands.last_result
 	t.equal(String(built.get("type", "")), Command.BUILD, "результат последней команды — BUILD")
 	t.check(bool(built.get("ok", false)), "BUILD мастерской принят")

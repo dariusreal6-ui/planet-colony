@@ -846,6 +846,7 @@ func _process(delta: float) -> void:
 		_ensure_3d()
 	if _view3d != null and session != null:
 		_view3d.sync_units(self, session.world, sector_id, selection.selected, delta)
+		_update_build_preview()
 		if Input.is_key_pressed(KEY_LEFT):
 			_view3d.rotate_yaw(-0.03)
 		elif Input.is_key_pressed(KEY_RIGHT):
@@ -2048,6 +2049,43 @@ func _smart_right_click(cell: Vector2i) -> void:
 
 
 # ---------------------------------------------------------------- Приказы
+
+## Этап D: проекция (призрак) здания под курсором в режиме стройки. Только отрисовка.
+func _update_build_preview() -> void:
+	if _view3d == null:
+		return
+	var type_id: String = ""
+	match _target_mode:
+		"build_house": type_id = "house"
+		"build_farm": type_id = "farm"
+		"build_workshop": type_id = "workshop"
+		"build_research_center": type_id = "research_center"
+	if type_id == "" or _hover_cell.x < 0:
+		_view3d.clear_build_preview()
+		return
+	_view3d.set_build_preview(type_id, _hover_cell, _build_preview_valid(type_id, _hover_cell))
+
+
+## Допустима ли клетка для проекта: свободна, проходима, в радиусе колонии, хватает средств.
+func _build_preview_valid(type_id: String, cell: Vector2i) -> bool:
+	var colony: Colony = _colony_for_build()
+	if colony == null or data == null or session == null:
+		return false
+	var entry: Dictionary = data.building_entry(type_id)
+	if entry.is_empty():
+		return false
+	var sector: Sector = session.world.get_sector(sector_id)
+	if sector == null:
+		return false
+	var c: SectorCell = sector.cell_at_vec(cell)
+	if c == null or not c.passable or not c.is_free():
+		return false
+	if maxi(absi(cell.x - colony.cell.x), absi(cell.y - colony.cell.y)) > int(entry.get("radius", 4)):
+		return false
+	if not colony.can_afford(entry.get("cost", {}) as Dictionary):
+		return false
+	var tech: String = String(entry.get("requires_tech", ""))
+	return tech == "" or session.world.has_tech(tech, LOCAL_PLAYER)
 
 ## Нажатие на иконку сетки или горячую клавишу (Shift — очередь приказов).
 func _run_command(cmd_id: String, shift: bool = false) -> void:

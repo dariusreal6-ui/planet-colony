@@ -16,6 +16,9 @@ var _unit_root: Node3D = null
 var _unit_nodes: Dictionary = {}
 var _disp_pos: Dictionary = {}
 var _sel_ring: MeshInstance3D = null
+## Этап D: полупрозрачный призрак здания под курсором в режиме стройки.
+var _build_ghost: Node3D = null
+var _ghost_key: String = ""
 var _zoom: float = 17.0
 var _az: float = 0.7853982
 var _mid: Vector3 = Vector3.ZERO
@@ -89,6 +92,9 @@ func _ready() -> void:
 	_sel_ring.material_override = ring_mat
 	_sel_ring.visible = false
 	add_child(_sel_ring)
+	_build_ghost = Node3D.new()
+	_build_ghost.visible = false
+	add_child(_build_ghost)
 
 static func _in_island(sector: Sector, x: int, y: int) -> bool:
 	var radius: int = mini(sector.width, sector.height) / 2
@@ -556,6 +562,48 @@ func unit_screen_pos(uid: int) -> Vector2:
 	if n == null or _cam == null:
 		return Vector2(-1000000.0, -1000000.0)
 	return _cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0))
+
+
+## Этап D: показать/скрыть проекцию стройки. valid=false — красный призрак (нельзя ставить).
+func set_build_preview(type_id: String, cell: Vector2i, valid: bool) -> void:
+	if _build_ghost == null:
+		return
+	if type_id == "" or cell.x < 0 or _pick_sector == null or _built_data == null:
+		_build_ghost.visible = false
+		return
+	if not _in_island(_pick_sector, cell.x, cell.y) or _pick_sector.cell_at_vec(cell) == null:
+		_build_ghost.visible = false
+		return
+	var key: String = "%s:%s" % [type_id, "ok" if valid else "bad"]
+	if key != _ghost_key:
+		for old: Node in _build_ghost.get_children():
+			_build_ghost.remove_child(old)
+			old.queue_free()
+		var preview: Node3D = _make_building_mesh(type_id, false)
+		_tint_ghost(preview, valid)
+		_build_ghost.add_child(preview)
+		_ghost_key = key
+	var h: float = _column_h(_pick_sector, cell.x, cell.y, _built_data)
+	_build_ghost.position = _world_of(float(cell.x), float(cell.y)) - _mid + Vector3(0.0, h * STEP + 0.035, 0.0)
+	_build_ghost.visible = true
+
+
+func clear_build_preview() -> void:
+	if _build_ghost != null:
+		_build_ghost.visible = false
+
+
+func _tint_ghost(node: Node, valid: bool) -> void:
+	for child: Node in node.get_children():
+		var mi: MeshInstance3D = child as MeshInstance3D
+		if mi != null:
+			var mat: StandardMaterial3D = StandardMaterial3D.new()
+			mat.albedo_color = Color("7dffb0") if valid else Color("ff6b6b")
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_color.a = 0.62
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mi.material_override = mat
+		_tint_ghost(child, valid)
 
 
 func pick_cell(pos: Vector2) -> Vector2i:
