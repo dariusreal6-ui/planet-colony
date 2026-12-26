@@ -369,6 +369,14 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 			single_visible += 1
 	t.equal(single_visible, 1, "при одиночном выделении лишние кольца скрываются")
 	t.check(screen._view3d._sel_ring.visible, "первое кольцо остаётся совместимым индикатором")
+	# Контрольная группа: HUD явно называет выбранную группу, а не только количество юнитов.
+	screen.selection.assign_group(1, group_ids)
+	screen.selection.select_group(1)
+	screen._refresh_card_info()
+	t.check(screen._info_label.text.find("группа 1") >= 0, "HUD показывает метку выбранной контрольной группы 1")
+	screen.selection.select_units([units[0].id])
+	screen._refresh_card_info()
+	t.check(screen._info_label.text.find("группа 1") < 0, "для одиночного произвольного выделения метка группы не показывается")
 
 	# --- Панель создана свёрнутой; открытие и обновление — только чтение ---
 	var panel: ColonyManagementPanel = screen._colony_panel

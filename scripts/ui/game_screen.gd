@@ -978,7 +978,16 @@ func _refresh_card_info() -> void:
 	var sub: String = ""
 	if selection.subgroup_count() > 1:
 		sub = "  (%d/%d — Tab)" % [selection.subgroup_index() + 1, selection.subgroup_count()]
-	_info_label.text = "Выбрано: %d — %s%s" % [selection.count(), ", ".join(titles), sub]
+	# Этап D: явная метка контрольной группы в HUD, когда выделен весь её состав.
+	var group_badge: String = ""
+	var digits: Array = selection.groups.keys()
+	digits.sort()
+	for digit_v: Variant in digits:
+		var gids: Array[int] = selection.group_of(int(digit_v))
+		if gids.size() == selection.selected.size() and gids == selection.selected:
+			group_badge = "  •  группа %d" % int(digit_v)
+			break
+	_info_label.text = "Выбрано: %d — %s%s%s" % [selection.count(), ", ".join(titles), sub, group_badge]
 
 
 # ---------------------------------------------------------------- Панель колониста (этап 2)
