@@ -105,6 +105,8 @@ static var SIDE_PALETTES: Dictionary = {
 static var _tex: Dictionary = {}
 ## Плоские (без мип-уровней) копии albedo рельефа — основа для рудных tint-текстур.
 static var _base_flat: Dictionary = {}
+## Плоские копии БЕЗ растительного декора — основа рудных плиток (без травы/цветов).
+static var _ore_base_flat: Dictionary = {}
 static var _mats: Dictionary = {}
 static var _detail_meshes: Dictionary = {}
 static var _detail_mats: Dictionary = {}
@@ -256,12 +258,7 @@ static func _ore_albedo(family: String, ore_kind: String) -> ImageTexture:
 	var key: String = "ore_top_a|%s|%s" % [family, ore_kind]
 	if _tex.has(key):
 		return _tex[key] as ImageTexture
-	_top_albedo(family)  # гарантирует, что плоская копия _base_flat уже есть
-	var src: Image = null
-	if _base_flat.has(family):
-		src = (_base_flat[family] as Image).duplicate()
-	else:
-		src = (_make_albedo(family) as Image).duplicate()
+	var src: Image = _ore_base_image(family).duplicate()
 	if src.get_format() != Image.FORMAT_RGB8:
 		src.convert(Image.FORMAT_RGB8)
 	var tint: Color = _ore_tint(ore_kind)
@@ -278,6 +275,15 @@ static func _ore_albedo(family: String, ore_kind: String) -> ImageTexture:
 	var t: ImageTexture = ImageTexture.create_from_image(src)
 	_tex[key] = t
 	return t
+
+## База для рудной плитки: тот же рельеф/порода, но без травяных штрихов и
+## цветов — на угле/железе/металлах не должно быть «травы». Кэш по семейству.
+static func _ore_base_image(family: String) -> Image:
+	if _ore_base_flat.has(family):
+		return _ore_base_flat[family] as Image
+	var img: Image = _make_albedo(family, false)
+	_ore_base_flat[family] = img
+	return img
 
 ## Прожилки/пятна/блёстки руды поверх текстуры рельефа (полупрозрачно, чтобы
 ## рисунок обычной плитки читался под ними). Текстура тайлится по краям.
@@ -616,7 +622,7 @@ static func _mix3(dark: Color, base: Color, light: Color, t: float) -> Color:
 	return base.lerp(light, clampf((t - 0.5) * 2.0, 0.0, 1.0))
 
 ## Albedo-текстура поверхности (бесшовная, 128×128, с мип-уровнями).
-static func _make_albedo(family: String) -> Image:
+static func _make_albedo(family: String, decor: bool = true) -> Image:
 	var pal: Dictionary = _palette(family)
 	var sv: int = _seed_of("albedo|" + family)
 	var macro: PackedFloat32Array = _noise_layer(sv + 11, 0.018, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, FastNoiseLite.FRACTAL_FBM, 3)
@@ -687,24 +693,25 @@ static func _make_albedo(family: String) -> Image:
 					c = c.lerp(light, smoothstep(0.63, 0.92, 1.0 - fine[i]) * 0.24)
 			img.set_pixel(x, y, c)
 	var rng: DetRng = DetRng.new(_seed_of("decor|" + family))
-	match family:
-		"forest":
-			_decor_forest(img, pal, rng)
-		"mountain":
-			_decor_mountain(img, pal, rng)
-		"hills":
-			_decor_hills(img, pal, rng)
-		"sand":
-			_decor_sand(img, pal, rng)
-		"lowland":
-			_decor_grass(img, pal, rng, 190, 46)
-			_decor_flowers(img, pal, rng, 16, 12)
-		_:
-			_decor_grass(img, pal, rng, 160, 34)
-			_decor_flowers(img, pal, rng, 10, 8)
-	# Плоская копия (без мип-уровней) — база для рудных tint-текстур.
-	_base_flat[family] = img.duplicate()
-	img.generate_mipmaps()
+	if decor:
+		match family:
+			"forest":
+				_decor_forest(img, pal, rng)
+			"mountain":
+				_decor_mountain(img, pal, rng)
+			"hills":
+				_decor_hills(img, pal, rng)
+			"sand":
+				_decor_sand(img, pal, rng)
+			"lowland":
+				_decor_grass(img, pal, rng, 190, 46)
+				_decor_flowers(img, pal, rng, 16, 12)
+			_:
+				_decor_grass(img, pal, rng, 160, 34)
+				_decor_flowers(img, pal, rng, 10, 8)
+		# Плоская копия (без мип-уровней) — база для обычных рудных tint-текстур.
+		_base_flat[family] = img.duplicate()
+		img.generate_mipmaps()
 	return img
 
 ## Albedo-текстура боковины колонны: слоистая земля/сухая почва/скала.

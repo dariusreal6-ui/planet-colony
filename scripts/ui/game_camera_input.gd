@@ -20,6 +20,10 @@ var _view = null
 var _dragging: bool = false
 var _pending_yaw: float = 0.0
 var _pending_elev: float = 0.0
+## Текущая ось/направление для orbit-курсора (не крест): yaw → горизонтальная
+## стрелка, elev → вертикальная; выбираем доминирующую ось движения.
+var _orbit_horizontal: bool = true
+var _orbit_dir: int = 0
 
 
 func _ready() -> void:
@@ -38,6 +42,8 @@ func bind(view) -> void:
 	_dragging = false
 	_pending_yaw = 0.0
 	_pending_elev = 0.0
+	_orbit_horizontal = true
+	_orbit_dir = 0
 	_set_cursor_mode("")
 
 
@@ -84,6 +90,14 @@ func _set_cursor_mode(mode: String) -> void:
 		c.call("set_action_mode", mode)
 
 
+func _set_cursor_orbit(horizontal: bool, dir: int) -> void:
+	if not is_inside_tree():
+		return
+	var c: Node = get_tree().get_first_node_in_group("game_cursor")
+	if c != null and c.has_method("set_orbit_hint"):
+		c.call("set_orbit_hint", horizontal, dir)
+
+
 ## Курсор следует за последним событием мыши (а не только за OS-позицией):
 ## так он не отстаёт и корректно рисуется в тестовых/синтетических прогонах.
 func _set_cursor_pos(pos: Vector2) -> void:
@@ -120,7 +134,10 @@ func _input(event: InputEvent) -> void:
 			_dragging = true
 			_pending_yaw = 0.0
 			_pending_elev = 0.0
+			_orbit_horizontal = true
+			_orbit_dir = 0
 			_set_cursor_mode("orbit")
+			_set_cursor_orbit(true, 0)
 			get_viewport().set_input_as_handled()
 		elif _dragging:
 			_dragging = false
@@ -133,6 +150,18 @@ func _input(event: InputEvent) -> void:
 			# Тянем мышь вправо — камера объезжает остров вправо; вверх — чуть выше.
 			_pending_yaw -= mm.relative.x * SENS_YAW
 			_pending_elev -= mm.relative.y * SENS_ELEV
+			# Курсор показывает только доминирующую ось и направление движения:
+			# горизонтальный драг → одна горизонтальная стрелка ←/→,
+			# вертикальный → одна вертикальная ↑/↓ (не 4-стрелочный крест).
+			var yaw_amt: float = absf(mm.relative.x) * SENS_YAW
+			var elev_amt: float = absf(mm.relative.y) * SENS_ELEV
+			if yaw_amt > 0.0004 or elev_amt > 0.0004:
+				_orbit_horizontal = yaw_amt >= elev_amt
+				if _orbit_horizontal:
+					_orbit_dir = 1 if mm.relative.x > 0.0 else -1
+				else:
+					_orbit_dir = 1 if mm.relative.y < 0.0 else -1
+				_set_cursor_orbit(_orbit_horizontal, _orbit_dir)
 			get_viewport().set_input_as_handled()
 
 

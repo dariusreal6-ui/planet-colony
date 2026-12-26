@@ -323,7 +323,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 				continue
 			var cw: Vector3 = _world_of(float(x), float(y)) - _mid
 			_island_radius = maxf(_island_radius, Vector2(cw.x, cw.z).length())
-			_add_column(x, y, c, cw, data)
+			_add_column(x, y, c, cw, data, sid)
 	# Этап F: единый рендер соседних гексов в мировых координатах.
 	# Смещение центра соседа = (hex_pos соседа - hex_pos текущего) * SPAN, в пикселях гекс-сетки.
 	for nb_id: int in sector.neighbors:
@@ -341,7 +341,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 					continue
 				var nw: Vector3 = _world_of(float(nx), float(ny)) - _mid + shift
 				_island_radius = maxf(_island_radius, Vector2(nw.x, nw.z).length())
-				_add_column(nx, ny, nc, nw, data)
+				_add_column(nx, ny, nc, nw, data, nb.id)
 	_build_ground_details()
 	_place_camera()
 	if _atmosphere != null:
@@ -349,7 +349,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_struct_sig = Vector3i(-1, -1, -1)
 	_sync_structures(session.world, sid)
 
-func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> void:
+func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData, cell_sid: int = -1) -> void:
 	var h: float = _column_h_at(x, y, c, data)
 	var top_y: float = h * STEP
 	var hgt: float = top_y - BOTTOM
@@ -387,9 +387,11 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 			col.set_surface_override_material(0, PlanetTiles.top_material(c.terrain, tv))
 			col.set_surface_override_material(1, PlanetTiles.side_material(c.terrain, sv))
 		_terrain_root.add_child(col)
-		_queue_ground_details(c, w, top_y, tv)
+		# Рудные клетки — порода/кристаллы: траву и цветы на них не растим.
+		if ore_kind == "":
+			_queue_ground_details(c, w, top_y, tv)
 	if c.resource != "" and c.amount > 0.0:
-		_add_resource(c, w, top_y, v)
+		_add_resource(c, w, top_y, v, "%d:%d:%d" % [(cell_sid if cell_sid >= 0 else _built_sid), x, y])
 
 func _column_h_at(x: int, y: int, c: SectorCell, data: GameData) -> float:
 	if _is_water(c.terrain):
@@ -399,7 +401,7 @@ func _column_h_at(x: int, y: int, c: SectorCell, data: GameData) -> float:
 	var te: Dictionary = data.terrain_entry(c.terrain)
 	return 1.0 + float(int(te.get("height", 0)))
 
-func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float) -> void:
+func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: String = "") -> void:
 	var g := Node3D.new()
 	if c.resource.find("wood") >= 0 or c.resource.find("tree") >= 0:
 		# Хвоя: три яруса (тёмный низ → светлая макушка) из кэшированных мешей/материалов.
@@ -422,7 +424,7 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float) -> void:
 		g.scale = Vector3(ts, ts, ts)
 	elif _resource_kind(c.resource) != "":
 		# Железо / металлы / уголь: цветные кристаллические вкрапления + подпись.
-		_add_ore_cluster(g, _resource_kind(c.resource), c, v)
+		_add_ore_cluster(g, _resource_kind(c.resource), c, v, cell_key)
 	elif c.resource.find("iron") >= 0 or c.resource.find("stone") >= 0 or c.resource.find("ore") >= 0:
 		var rtone: int = int(floor(v * 2.0)) % ROCK_TONES.size()
 		var rock := MeshInstance3D.new()
@@ -538,7 +540,7 @@ func _res_gold_mesh() -> Mesh:
 ## Рудный гекс: порода + цветные кристаллы/вкрапления + подпись над жилой.
 ## Материалы и меши кристаллов кэшируются по типу ресурса; на клетку —
 ## 1–2 камня, 4–6 кристаллов и один Label3D. Визуал только отображения.
-func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float) -> void:
+func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float, cell_key: String = "") -> void:
 	var look: Dictionary = RESOURCE_LOOKS.get(kind, RESOURCE_LOOKS["iron"]) as Dictionary
 	var rock_col: Color = look["rock"] as Color
 	# Компактный кластер: все объекты детерминированно разнесены вокруг центра
@@ -578,31 +580,66 @@ func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float) -> void:
 		gem.position = Vector3(cos(ang) * rad, 0.22 + 0.05 * _h2(i + 4, 17), sin(ang) * rad)
 		gem.rotation = Vector3((_h2(i + 23, 5) - 0.5) * 0.36, ang + v * 2.1, (_h2(i + 31, 11) - 0.5) * 0.36)
 		g.add_child(gem)
-	# снежная шапка на холмах/горах — как у обычных камней
-	if c.terrain.find("hill") >= 0 or c.terrain.find("mountain") >= 0:
-		var snow := MeshInstance3D.new()
-		snow.mesh = _res_snow_mesh()
-		snow.material_override = _res_mat("snow", Color("eef2f6"), 0.8)
-		snow.position = Vector3(0.0, 0.31, 0.0)
-		snow.scale = Vector3(0.86, 0.82, 0.86)
-		g.add_child(snow)
-	# подпись над жилой: сразу видно, что гекс рудный и какой именно
+	# Название — плоская декаль-надпись В ПЛОСКОСТИ плитки (не billboard в воздухе):
+	# лежит на верхней грани, повёрнута по камере (читается слева направо под
+	# изометрией), сдвинута к переднему краю гекса, чтобы не прятаться под камнем.
+	# Управляется set_resource_labels_visible; исчезает под рудником/на истощении.
 	var lbl := Label3D.new()
 	lbl.name = "ResourceLabel"
 	lbl.text = String(look.get("title", kind))
-	lbl.font_size = 34
+	lbl.font_size = 64
 	lbl.pixel_size = 0.0050
-	lbl.outline_size = 12
+	# Тонкая обводка: при взгляде под изометрией толстая (12) сливалась в тёмную
+	# плашку и буквы не читались на среднем/дальнем зуме.
+	lbl.outline_size = 6
 	lbl.outline_modulate = look.get("label_outline", Color("10161d")) as Color
 	lbl.modulate = look.get("label", Color("ffffff")) as Color
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	lbl.double_sided = true
 	lbl.no_depth_test = false
 	lbl.shaded = false
 	lbl.render_priority = 3
-	lbl.position = Vector3(0.0, 0.78, 0.0)
+	lbl.set_meta("res_cell", cell_key)
+	_orient_resource_label(lbl)
 	g.add_child(lbl)
 	_resource_labels.append(lbl)
-	lbl.visible = resource_labels_visible
+	lbl.visible = resource_labels_visible and c.occupant_kind != "building"
+
+
+## Плоская надпись на плитке: локальная плоскость XY → горизонтальная XZ
+## (поворот X на -90°), затем доворот вокруг Y на азимут камеры, чтобы строка
+## шла слева направо на экране; сдвиг к переднему (ближнему к камере) краю.
+## Не зеркалится: +X текста → screen-right, +Y текста → screen-up по земле.
+func _orient_resource_label(lbl: Label3D) -> void:
+	if lbl == null or not is_instance_valid(lbl):
+		return
+	lbl.rotation = Vector3(-PI * 0.5, _az, 0.0)
+	lbl.position = Vector3(sin(_az) * 0.52, 0.055, cos(_az) * 0.52)
+
+
+func _orient_resource_labels() -> void:
+	for lbl: Label3D in _resource_labels:
+		_orient_resource_label(lbl)
+
+
+## Актуальная видимость надписей: настройка + не занята ли клетка рудником
+## (occupant_kind == "building"/"unit") + не истощён ли ресурс. Вызывается из
+## _sync_structures (каждый кадр, но это лишь 40–50 Label3D) и из сеттера.
+func _refresh_resource_labels(world: WorldState = null) -> void:
+	for lbl: Label3D in _resource_labels:
+		if lbl == null or not is_instance_valid(lbl):
+			continue
+		var vis: bool = resource_labels_visible
+		if vis and world != null:
+			var key: String = String(lbl.get_meta("res_cell", ""))
+			var parts: PackedStringArray = key.split(":")
+			if parts.size() == 3:
+				var sec: Sector = world.get_sector(int(parts[0]))
+				var cell: SectorCell = sec.cell_at(int(parts[1]), int(parts[2])) if sec != null else null
+				if cell == null or cell.occupant_kind == "building" or cell.resource == "" or cell.amount <= 0.0:
+					vis = false
+		if lbl.visible != vis:
+			lbl.visible = vis
 
 
 ## Тип рудного ресурса для визуала ("iron"/"metal"/"coal") или "" для прочих.
@@ -784,6 +821,9 @@ func _place_camera() -> void:
 	_cam.size = _zoom
 	_cam.position = Vector3(sin(az), 0.0, cos(az)) * (cos(elev) * d) + Vector3(0.0, sin(elev) * d, 0.0)
 	_cam.look_at(Vector3(0.0, 0.6, 0.0))
+	# Плоские надписи рудных плиток всегда лежат в плоскости гекса и читаются
+	# слева направо относительно текущего азимута камеры (см. _orient_resource_label).
+	_orient_resource_labels()
 
 ## Поворот камеры вокруг острова (стрелки влево/вправо).
 func rotate_yaw(delta_rad: float) -> void:
@@ -833,6 +873,9 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			var ckey: String = "%d:%d:%d" % [col0.sector_id, col0.cell.x, col0.cell.y]
 			if not _building_cells.has(ckey):
 				_building_cells[ckey] = "__colony"
+	# Надписи руд исчезают, когда на гексе стоит здание (в т.ч. рудник) или
+	# ресурс истощён; при снятии/восстановлении — возвращаются.
+	_refresh_resource_labels(world)
 	var sig := Vector3i(n_colonies, n_buildings, n_exhausted)
 	if sig == _struct_sig:
 		_update_progress_labels(world)
@@ -1357,15 +1400,32 @@ func building_screen_pos(world: WorldState, b: Building) -> Vector2:
 	return Vector2(r.position.x + r.size.x * 0.5, r.position.y)
 
 
+## Экранные 6 вершин верхней грани гекса клетки (pointy-top, R=1) — для обводки
+## выбранного здания и ограничения ширины полос прогресса своим гексом.
+func cell_hex_screen(world: WorldState, p_sector_id: int, cell: Vector2i) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	if world == null or _cam == null or _built_data == null or _pick_sector == null:
+		return out
+	if p_sector_id != _built_sid:
+		return out
+	var cs: Sector = world.get_sector(p_sector_id)
+	if cs == null:
+		return out
+	var shift: Vector3 = _sector_shift(world, p_sector_id)
+	var cw: Vector3 = _world_of(float(cell.x), float(cell.y)) - _mid + shift
+	var top_y: float = _column_h(cs, cell.x, cell.y, _built_data) * STEP
+	for i: int in range(6):
+		var ang: float = deg_to_rad(30.0 + 60.0 * float(i))
+		var local: Vector3 = Vector3(cos(ang) * R, 0.0, sin(ang) * R)
+		out.append(_cam.unproject_position(cw + local + Vector3(0.0, top_y, 0.0)))
+	return out
+
+
 ## Показать/скрыть названия жил (Label3D «Железо»/«Уголь»…), не трогая кристаллы.
 func set_resource_labels_visible(flag: bool) -> void:
 	resource_labels_visible = flag
-	var alive: Array[Label3D] = []
-	for lbl: Label3D in _resource_labels:
-		if lbl != null and is_instance_valid(lbl):
-			lbl.visible = flag
-			alive.append(lbl)
-	_resource_labels = alive
+	# Занятые рудником/истощённые клетки остаются без надписи даже при flag=true.
+	_refresh_resource_labels(_world_ref)
 
 
 ## Этап D: показать/скрыть проекцию стройки. valid=false — красный призрак (нельзя ставить).

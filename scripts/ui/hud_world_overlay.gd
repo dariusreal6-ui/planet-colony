@@ -30,7 +30,12 @@ func _process(delta: float) -> void:
 		if absf(z - _last_zoom) > 0.01:
 			_last_zoom = z
 			queue_redraw()
-	if _acc < 1.0 / 30.0:
+	# Пульс обводки/рамка drag — 30 Гц; статичные полосы прогресса — 15 Гц (плавности
+	# достаточно, а нагрузка на 2D-перерисовку вдвое ниже).
+	var interval: float = 1.0 / 30.0
+	if screen == null or (screen._selected_building_id == 0 and not screen._dragging):
+		interval = 1.0 / 15.0
+	if _acc < interval:
 		return
 	_acc = 0.0
 	if _needs_draw():
@@ -124,23 +129,30 @@ func _draw() -> void:
 
 
 func _progress_of(b: Building) -> Dictionary:
-	# {"frac": float, "label": String, "color": Color} или пустой словарь.
+	# {"frac": float, "color": Color, "color2": Color} или пустой словарь.
+	# color/color2 — градиент заливки: стройка голубая, добыча/производство зелёные.
 	if not b.complete:
 		var need_c: float = maxf(b.work_required, 0.001)
 		var frac_c: float = clampf(b.work_done / need_c, 0.0, 1.0)
-		return {"frac": frac_c, "label": "Стройка %d%%" % clampi(roundi(frac_c * 100.0), 0, 100), "color": Color("#6fc3ff")}
+		return {"frac": frac_c, "color": Color("#2f9fe6"), "color2": Color("#93e7ff")}
 	if b.exhausted:
 		return {}
 	if b.type_id == "mine":
 		var frac_m: float = clampf(b.recipe_progress, 0.0, 1.0)
-		return {"frac": frac_m, "label": "Добыча %d%%" % clampi(roundi(frac_m * 100.0), 0, 100), "color": Color("#58b96a")}
+		return {"frac": frac_m, "color": Color("#2c9a59"), "color2": Color("#8ff0a8")}
 	if b.recipe_id != "" and b.recipe_progress > 0.0:
 		var recipe: Dictionary = GameData.get_instance().recipe_entry(b.recipe_id)
 		if not recipe.is_empty():
 			var need: float = maxf(float(recipe.get("time", 1.0)), 0.001)
 			var frac_p: float = clampf(b.recipe_progress / need, 0.0, 1.0)
-			return {"frac": frac_p, "label": "Производство %d%%" % clampi(roundi(frac_p * 100.0), 0, 100), "color": Color("#58b96a")}
+			return {"frac": frac_p, "color": Color("#2c9a59"), "color2": Color("#8ff0a8")}
 	return {}
+
+
+func _grad_color(c1: Color, c2: Color, t: float, alpha: float) -> Color:
+	var cc: Color = c1.lerp(c2, clampf(t, 0.0, 1.0))
+	cc.a = alpha
+	return cc
 
 
 func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float, alpha: float) -> void:
@@ -150,60 +162,89 @@ func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float, 
 	var rect: Rect2 = v3.building_screen_rect(world, b)
 	if rect.size.x <= 1.0:
 		return
-	var sz: Vector2 = rect.size
 	if rect.position.y < 26.0 or rect.position.y > size.y - 8.0 or rect.position.x < -100.0 or rect.position.x > size.x + 100.0:
 		return
+	# Ширина — по проекции СВОЕГО гекса (88%, но не шире 104 px): полоса центрирована
+	# над клеткой здания и не заходит на соседние гексы; на отдалении скрывается по alpha.
+	var hex_pts: PackedVector2Array = v3.cell_hex_screen(world, screen.sector_id, b.cell)
+	var hex_rect: Rect2 = rect
+	if hex_pts.size() >= 6:
+		hex_rect = Rect2(hex_pts[0], Vector2.ZERO)
+		for hp: Vector2 in hex_pts:
+			hex_rect = hex_rect.expand(hp)
+	var cx: float = hex_rect.get_center().x
+	var wbar: float = clampf(hex_rect.size.x * 0.88, 40.0, 104.0)
+	var hbar: float = clampf(8.6 * clampf(zscale, 0.72, 1.15), 6.0, 10.6)
+	var bx: float = cx - wbar * 0.5
+	# Над крышей: выше bounding box здания + место под крупный процент.
+	var by: float = rect.position.y - hbar - clampf(21.0 * zscale, 15.0, 25.0)
+	if by < 34.0:
+		return
 	var font: Font = _font()
-	var fs: int = maxi(9, roundi(11.0 * clampf(zscale, 0.72, 1.2)))
+	var fs: int = maxi(11, roundi(14.0 * clampf(zscale, 0.8, 1.22)))
 	var text: String = "%d%%" % clampi(roundi(float(info.get("frac", 0.0)) * 100.0), 0, 100)
 	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	# Ширина ограничена одной клеткой/зданием: ~52 px при zoom 13.5 (масштаб 1),
-	# не шире ~62 px и не уже 34 px — соседние гексы не задеваются.
-	var wbar: float = clampf(52.0 * zscale, 34.0, 62.0)
-	var hbar: float = maxf(5.0, 7.0 * zscale)
-	var bx: float = rect.get_center().x - wbar * 0.5
-	var by: float = rect.position.y - hbar - 16.0 * zscale
-	# Тёмная подложка/тень, фон, заполнение, блик и рамка.
-	draw_rect(Rect2(bx - 2.0, by - 2.0, wbar + 4.0, hbar + 4.0), Color(0.01, 0.03, 0.05, 0.78 * alpha))
-	draw_rect(Rect2(bx, by, wbar, hbar), Color(0.05, 0.11, 0.15, 0.95 * alpha))
-	var col: Color = info.get("color") as Color
+	var rad: int = int(ceil(hbar * 0.5))
+	# Тёмная мягкая подложка-пилюля + внутренний трек. Рисуем прямоугольниками и
+	# кругами-торцами без StyleBoxFlat/draw_style_box (дешевле в Compatibility).
+	var cy: float = by + hbar * 0.5
+	var br: float = hbar * 0.5 + 3.0
+	draw_rect(Rect2(bx - 3.0 + br, by - 3.0, maxf(0.0, wbar + 6.0 - 2.0 * br), hbar + 6.0), Color(0.01, 0.025, 0.04, 0.82 * alpha))
+	draw_circle(Vector2(bx - 3.0 + br, cy), br, Color(0.01, 0.025, 0.04, 0.82 * alpha))
+	draw_circle(Vector2(bx + wbar + 3.0 - br, cy), br, Color(0.01, 0.025, 0.04, 0.82 * alpha))
+	var r: float = hbar * 0.5
+	draw_rect(Rect2(bx + r, by, maxf(0.0, wbar - 2.0 * r), hbar), Color(0.055, 0.10, 0.14, 0.97 * alpha))
+	draw_circle(Vector2(bx + r, cy), r, Color(0.055, 0.10, 0.14, 0.97 * alpha))
+	draw_circle(Vector2(bx + wbar - r, cy), r, Color(0.055, 0.10, 0.14, 0.97 * alpha))
+	# Тонкая рамка трека (верх/низ) для аккуратности.
+	draw_line(Vector2(bx + r, by), Vector2(bx + wbar - r, by), Color(1.0, 1.0, 1.0, 0.16 * alpha), 1.0, true)
+	draw_line(Vector2(bx + r, by + hbar), Vector2(bx + wbar - r, by + hbar), Color(0.0, 0.0, 0.0, 0.30 * alpha), 1.0, true)
 	var frac: float = clampf(float(info.get("frac", 0.0)), 0.0, 1.0)
-	if frac > 0.0:
-		draw_rect(Rect2(bx, by, maxf(1.2, wbar * frac), hbar), Color(col, alpha))
-		draw_rect(Rect2(bx, by, maxf(1.2, wbar * frac), maxf(1.0, hbar * 0.42)), Color(col.lightened(0.28), 0.78 * alpha))
-		draw_rect(Rect2(bx, by + hbar - 1.0, maxf(1.2, wbar * frac), 1.0), Color(0.0, 0.0, 0.0, 0.28 * alpha))
-	draw_rect(Rect2(bx, by, wbar, hbar), Color(1.0, 1.0, 1.0, 0.22 * alpha), false, 1.0)
-	# Подпись процента над полосой (с тёмной обводкой).
-	var tp: Vector2 = Vector2(rect.get_center().x - tw * 0.5, by - 4.0)
-	draw_string_outline(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0.02, 0.05, 0.08, 0.95 * alpha))
-	draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.95, 0.98, 0.97, alpha))
+	var c1: Color = info.get("color") as Color
+	var c2: Color = info.get("color2") as Color
+	var fill_w: float = wbar * frac
+	if fill_w > 0.5:
+		if fill_w <= 2.0 * r:
+			draw_circle(Vector2(bx + maxf(fill_w * 0.5, r * 0.55), by + r), maxf(1.0, fill_w * 0.5), _grad_color(c1, c2, 0.0, alpha))
+		else:
+			draw_circle(Vector2(bx + r, by + r), r, _grad_color(c1, c2, 0.0, alpha))
+			var inner_w: float = fill_w - 2.0 * r
+			var slices: int = 16
+			for i: int in range(slices):
+				var x0: float = bx + r + inner_w * float(i) / float(slices)
+				var x1: float = bx + r + inner_w * float(i + 1) / float(slices)
+				var t: float = clampf(((x0 + x1) * 0.5) / wbar, 0.0, 1.0)
+				draw_rect(Rect2(x0, by, (x1 - x0) + 0.6, hbar), _grad_color(c1, c2, t, alpha))
+			draw_circle(Vector2(bx + fill_w - r, by + r), r, _grad_color(c1, c2, clampf(fill_w / wbar, 0.0, 1.0), alpha))
+			# Мягкий блик сверху и тень снизу — «объёмная» пилюля.
+			draw_line(Vector2(bx + r, by + 1.5), Vector2(bx + fill_w - r, by + 1.5), Color(1.0, 1.0, 1.0, 0.32 * alpha), 1.4, true)
+			draw_line(Vector2(bx + r, by + hbar - 1.3), Vector2(bx + fill_w - r, by + hbar - 1.3), Color(0.0, 0.0, 0.0, 0.24 * alpha), 1.3, true)
+	# Тонкий светлый блик-ободок по верхней кромке пилюли (вместо StyleBox-рамки).
+	draw_line(Vector2(bx + r, by + 0.8), Vector2(bx + wbar - r, by + 0.8), Color(1.0, 1.0, 1.0, 0.22 * alpha), 1.0, true)
+	# Крупный читаемый процент по центру над полосой (тёмная обводка + светлый текст).
+	var tp: Vector2 = Vector2(cx - tw * 0.5, by - 5.0)
+	draw_string_outline(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.012, 0.03, 0.045, 0.96 * alpha))
+	draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.96, 0.99, 0.98, alpha))
 
 
 func _draw_building_outline(v3, world: WorldState, b: Building, zscale: float) -> void:
-	var rect: Rect2 = v3.building_screen_rect(world, b)
-	if rect.size.x <= 1.0:
+	# Обводка по ШЕСТИГРАННОМУ контуру клетки выбранного здания (проекция гекса).
+	var pts: PackedVector2Array = v3.cell_hex_screen(world, screen.sector_id, b.cell)
+	if pts.size() < 6:
 		return
 	var pulse: float = 0.5 + 0.5 * sin(_time * 4.2)
-	var grow: float = 2.0 + 2.0 * pulse
-	var r: Rect2 = rect.grow(grow)
-	# Лёгкая заливка + внешнее свечение + рамка.
-	draw_rect(r, Color(HudFx.C_MINT, 0.055 + 0.035 * pulse), true)
-	draw_rect(r.grow(1.5), Color(HudFx.C_MINT, 0.16 + 0.12 * pulse), false, 2.0)
-	draw_rect(r, Color(HudFx.C_MINT, 0.72 + 0.26 * pulse), false, 1.6)
-	# Уголки-скобки (как у bounding box в редакторах) — хорошо заметны на любом фоне.
-	var cl: float = clampf(13.0 * zscale, 9.0, 18.0)
-	var cc: Color = HudFx.C_MINT.lerp(Color.WHITE, 0.25 + 0.25 * pulse)
-	var w: float = 2.8
-	var p: Vector2 = r.position
-	var e: Vector2 = r.end
-	draw_line(p, p + Vector2(cl, 0.0), cc, w, true)
-	draw_line(p, p + Vector2(0.0, cl), cc, w, true)
-	draw_line(Vector2(e.x, p.y), Vector2(e.x - cl, p.y), cc, w, true)
-	draw_line(Vector2(e.x, p.y), Vector2(e.x, p.y + cl), cc, w, true)
-	draw_line(Vector2(p.x, e.y), Vector2(p.x + cl, e.y), cc, w, true)
-	draw_line(Vector2(p.x, e.y), Vector2(p.x, e.y - cl), cc, w, true)
-	draw_line(e, e - Vector2(cl, 0.0), cc, w, true)
-	draw_line(e, e - Vector2(0.0, cl), cc, w, true)
+	var closed: PackedVector2Array = pts.duplicate()
+	closed.append(pts[0])
+	# Лёгкая мятная заливка выбранной клетки + внешнее свечение + основной контур.
+	draw_colored_polygon(pts, Color(HudFx.C_MINT, 0.09 + 0.07 * pulse))
+	draw_polyline(closed, Color(HudFx.C_MINT, 0.16 + 0.10 * pulse), 7.0 + 1.6 * pulse, true)
+	var cc: Color = HudFx.C_MINT.lerp(Color("#eafffa"), 0.22 + 0.34 * pulse)
+	draw_polyline(closed, Color(cc, 0.95), 2.6, true)
+	draw_polyline(closed, Color(1.0, 1.0, 1.0, 0.24 + 0.22 * pulse), 1.0, true)
+	# Вершины-маркеры по 6 углам гекса (пульсируют, показывают выбранную клетку).
+	for pt: Vector2 in pts:
+		draw_circle(pt, 4.4 + 0.9 * pulse, Color(0.02, 0.05, 0.07, 0.86))
+		draw_circle(pt, 2.5 + 0.6 * pulse, cc)
 
 
 func _draw_drag_rect() -> void:

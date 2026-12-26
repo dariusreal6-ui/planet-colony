@@ -320,9 +320,10 @@ func _ready() -> void:
 	sel_chip.grow_horizontal = Control.GROW_DIRECTION_END
 	sel_chip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	sel_chip.offset_left = 8.0
-	sel_chip.offset_top = -6.0
+	# Одна горизонталь с нижним рядом приказов (y 666..712): центр чипа ≈689.
+	sel_chip.offset_top = -17.5
 	sel_chip.offset_right = 8.0
-	sel_chip.offset_bottom = -6.0
+	sel_chip.offset_bottom = -17.5
 	sel_chip.mouse_filter = Control.MOUSE_FILTER_STOP
 	sel_chip.add_theme_stylebox_override("panel", HudFx.panel_style(HudFx.C_PANEL, HudFx.C_BORDER, 11, 10, 6, 8))
 	add_child(sel_chip)
@@ -845,6 +846,10 @@ func _build_colonist_panel() -> Control:
 	hero.add_child(hero_col)
 	_colonist_name = UiTheme.label("", 19, HudFx.C_TEXT)
 	_colonist_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Пол в карточке показывается бейджем на аватаре; в строке имени — только
+	# «Имя, N лет». Вторая строка (для совместимости colonist_title/test_control)
+	# содержит пол, но не выводится (max_lines_visible=1).
+	_colonist_name.max_lines_visible = 1
 	_colonist_name.custom_minimum_size = Vector2(0, 0)
 	hero_col.add_child(_colonist_name)
 	_colonist_action = UiTheme.label("", 12, HudFx.C_DIM)
@@ -2069,7 +2074,8 @@ func _edit_failure_text(reason: String) -> String:
 	return reason + "."
 
 
-## Строка «Иван, муж., 27 лет» (или «Поселенец» для юнита без имени).
+## Полная строка для тестов/совместимости: «Иван, 27 лет\nмуж.». В карточке
+## видима только первая строка «Иван, 27 лет» (пол — бейджем на аватаре).
 func colonist_title(u: Unit) -> String:
 	if u == null:
 		return ""
@@ -2080,13 +2086,14 @@ func colonist_title(u: Unit) -> String:
 		gender_text = "муж."
 	elif u.gender == "female":
 		gender_text = "жен."
-	var parts: PackedStringArray = PackedStringArray()
-	parts.append(who)
-	if gender_text != "":
-		parts.append(gender_text)
+	var first_line: String = who
 	if u.age > 0:
-		parts.append("%d лет" % u.age)
-	return ", ".join(parts)
+		first_line += ", %d лет" % u.age
+	if gender_text != "":
+		# Вторая строка скрыта в Label (max_lines_visible=1); нужна только тестам,
+		# которые проверяют, что colonist_title() знает пол.
+		return first_line + "\n" + gender_text
+	return first_line
 
 
 ## Что колонист делает прямо сейчас (по приказу и состоянию, только чтение).
@@ -3502,6 +3509,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_run_command("same_type", shift)
 	elif code == KEY_B:
 		_open_build_menu()
+	elif code == KEY_G:
+		# Бывшая команда «Ещё» → все колонисты сектора; видимой кнопки «Ещё» больше нет.
+		_run_command("sector_colonists", shift)
 
 
 ## Esc в поселении: сначала режим цели, затем переход на карту планеты

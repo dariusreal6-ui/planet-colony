@@ -16,15 +16,20 @@ const COL_EDGE: Color = Color("0a1118")
 const COL_ACCENT: Color = Color("7de3ff")
 const COL_SHADOW: Color = Color(0.01, 0.02, 0.04, 0.42)
 
-## Точки стрелки (hotspot в (0,0)).
+## Точки стрелки (hotspot в (0,0)); компактный размер ~17 px по высоте, как
+## системный/на карточке — курсор не должен казаться огромным.
 const ARROW_PTS: Array[Vector2] = [
-	Vector2(0.0, 0.0), Vector2(0.0, 18.2), Vector2(4.6, 14.3), Vector2(7.8, 21.8),
-	Vector2(11.0, 20.5), Vector2(7.8, 13.2), Vector2(13.4, 13.2),
+	Vector2(0.0, 0.0), Vector2(0.0, 14.6), Vector2(3.7, 11.4), Vector2(6.2, 17.4),
+	Vector2(8.8, 16.4), Vector2(6.2, 10.6), Vector2(10.7, 10.6),
 ]
 
 var _pos: Vector2 = Vector2(-9999.0, -9999.0)
 var _mode: String = "arrow"
 var _action_mode: String = ""
+## Подсказка для orbit-курсора от GameCameraInput: ось и направление последнего
+## движения (не крест из 4 стрелок): горизонтальная ↔/←/→ или вертикальная ↕/↑/↓.
+var orbit_horizontal: bool = true
+var orbit_dir: int = 0
 ## Позиция из последнего события мыши (обновляет GameCameraInput._input); (-1,-1) —
 ## ещё не было событий, тогда берём позицию ОС.
 var pointer_pos: Vector2 = Vector2(-1.0, -1.0)
@@ -58,6 +63,14 @@ func set_action_mode(mode: String) -> void:
 	_last_drawn_mode = ""
 
 
+## Ось/направление движения при СКМ-драге (вызывает GameCameraInput).
+## dir: +1 — вправо/вверх, -1 — влево/вниз, 0 — направление ещё не известно.
+func set_orbit_hint(horizontal: bool, dir: int) -> void:
+	orbit_horizontal = horizontal
+	orbit_dir = 1 if dir > 0 else (-1 if dir < 0 else 0)
+	_last_drawn_mode = ""
+
+
 func _process(_delta: float) -> void:
 	var vp: Viewport = get_viewport()
 	if vp == null:
@@ -70,7 +83,7 @@ func _process(_delta: float) -> void:
 		over_view = bool(ci.call("is_cursor_over_view"))
 	var m: String = "arrow"
 	if _action_mode == "orbit":
-		m = "orbit"
+		m = "orbit|%s|%d" % ["h" if orbit_horizontal else "v", orbit_dir]
 	elif over_view:
 		m = "aim"
 	elif hovered != null:
@@ -89,7 +102,7 @@ func _draw() -> void:
 	if not vr.has_point(_pos):
 		return
 	match _mode:
-		"orbit":
+		"orbit|h|0", "orbit|v|0", "orbit|h|1", "orbit|h|-1", "orbit|v|1", "orbit|v|-1":
 			_draw_orbit(_pos)
 		"aim":
 			_draw_aim(_pos)
@@ -104,50 +117,61 @@ func _draw_arrow(p: Vector2, hover: bool) -> void:
 	var sh: PackedVector2Array = PackedVector2Array()
 	for q: Vector2 in ARROW_PTS:
 		pts.append(p + q)
-		sh.append(p + q + Vector2(1.5, 2.0))
+		sh.append(p + q + Vector2(1.2, 1.6))
 	# мягкая тень + светлая заливка + тёмная обводка: читается на тёмном и светлом
 	draw_colored_polygon(sh, COL_SHADOW)
 	draw_colored_polygon(pts, COL_FILL_HOVER if hover else COL_FILL)
 	var closed: PackedVector2Array = pts.duplicate()
 	closed.append(pts[0])
-	draw_polyline(closed, COL_EDGE, 3.4, true)
+	draw_polyline(closed, COL_EDGE, 2.8, true)
 	if hover:
-		draw_polyline(closed, COL_ACCENT, 1.5, true)
+		draw_polyline(closed, COL_ACCENT, 1.25, true)
 	else:
-		draw_circle(p + Vector2(3.0, 3.2), 1.35, COL_EDGE)
+		draw_circle(p + Vector2(2.4, 2.7), 1.05, COL_EDGE)
 
 
 func _draw_aim(p: Vector2) -> void:
-	# лёгкая подложка для контраста на яркой траве и на тёмной воде
-	draw_circle(p, 15.0, Color(0.02, 0.04, 0.06, 0.22))
-	draw_arc(p, 7.4, 0.0, TAU, 28, COL_EDGE, 4.0, true)
-	draw_arc(p, 7.4, 0.0, TAU, 28, Color("eefcff"), 1.8, true)
+	# компактный прицел (~21 px): чуть больше стрелки, но не «огромный»
+	draw_circle(p, 10.0, Color(0.02, 0.04, 0.06, 0.20))
+	draw_arc(p, 5.0, 0.0, TAU, 24, COL_EDGE, 3.0, true)
+	draw_arc(p, 5.0, 0.0, TAU, 24, Color("eefcff"), 1.4, true)
 	for i: int in range(4):
 		var a: float = TAU * float(i) / 4.0
 		var dir: Vector2 = Vector2(cos(a), sin(a))
-		draw_line(p + dir * 11.0, p + dir * 15.6, COL_EDGE, 3.6, true)
-		draw_line(p + dir * 11.4, p + dir * 15.2, COL_ACCENT, 1.6, true)
-	draw_circle(p, 2.6, COL_EDGE)
-	draw_circle(p, 1.5, COL_ACCENT)
+		draw_line(p + dir * 7.4, p + dir * 10.6, COL_EDGE, 2.8, true)
+		draw_line(p + dir * 7.7, p + dir * 10.3, COL_ACCENT, 1.3, true)
+	draw_circle(p, 1.9, COL_EDGE)
+	draw_circle(p, 1.1, COL_ACCENT)
 
 
 func _draw_orbit(p: Vector2) -> void:
-	# тёмный диск-подложка + круговая стрелка
-	draw_circle(p, 15.0, Color(0.03, 0.07, 0.11, 0.62))
-	draw_arc(p, 12.2, 0.0, TAU, 28, Color(0.55, 0.9, 1.0, 0.28), 1.2, true)
-	var a0: float = -2.35
-	var a1: float = 0.55
-	draw_arc(p, 8.6, a0, a1, 26, COL_EDGE, 5.2, true)
-	draw_arc(p, 8.6, a0, a1, 26, COL_ACCENT, 2.7, true)
-	# наконечник стрелки у конца дуги
-	var base: Vector2 = p + Vector2(cos(a1), sin(a1)) * 8.6
-	var dir: Vector2 = Vector2(cos(a1), sin(a1))
-	var tan: Vector2 = Vector2(-sin(a1), cos(a1))
-	var tip: Vector2 = base + tan * 7.4
-	var head: PackedVector2Array = PackedVector2Array([base + dir * 4.2, tip, base - dir * 4.2])
-	var head_sh: PackedVector2Array = PackedVector2Array([base + dir * 5.4 + tan * 1.2, tip + tan * 1.6, base - dir * 5.4 + tan * 1.2])
-	draw_colored_polygon(head_sh, COL_EDGE)
-	draw_colored_polygon(head, COL_ACCENT)
-	# центр — маленькая точка
-	draw_circle(p, 2.4, COL_EDGE)
-	draw_circle(p, 1.4, COL_FILL)
+	# Только ось текущего движения: горизонтальная стрелка при yaw-вращении или
+	# вертикальная при наклоне; направление — по движению мыши. Никакого креста
+	# из 4 стрелок и большого диска. Нейтрально (до первого движения) — ↔ / ↕.
+	var axis: Vector2 = Vector2(1.0, 0.0) if orbit_horizontal else Vector2(0.0, 1.0)
+	var half: float = 7.0
+	var a: Vector2 = p - axis * half
+	var b: Vector2 = p + axis * half
+	var head_len: float = 5.2
+	var head_w: float = 4.4
+	# лёгкая тёмная подложка только под стрелкой (контраст на светлом/тёмном)
+	draw_circle(p, 11.0, Color(0.03, 0.07, 0.10, 0.34))
+	# тёмная обводка: стержень + наконечник(и)
+	draw_line(a, b, COL_EDGE, 4.4, true)
+	var heads: Array = []
+	if orbit_dir >= 0:
+		heads.append(b)
+	if orbit_dir <= 0:
+		heads.append(a)
+	for tip: Vector2 in heads:
+		var back: Vector2 = tip - axis * head_len
+		for side: float in [-1.0, 1.0]:
+			var wing: Vector2 = back + Vector2(-axis.y, axis.x) * head_w * side
+			draw_line(tip, wing, COL_EDGE, 4.2, true)
+	# голубой акцент поверх
+	draw_line(a, b, COL_ACCENT, 2.1, true)
+	for tip2: Vector2 in heads:
+		var back2: Vector2 = tip2 - axis * head_len
+		for side2: float in [-1.0, 1.0]:
+			var wing2: Vector2 = back2 + Vector2(-axis.y, axis.x) * head_w * side2
+			draw_line(tip2, wing2, COL_ACCENT, 2.2, true)

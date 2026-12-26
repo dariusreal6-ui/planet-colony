@@ -11,6 +11,10 @@ run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3")
 config/description="Кооперативная RTS с колониями на одной планете. Этап C: колонисты по расписанию и приоритетам проходят цепочку от добычи и фермы до мастерской, науки и металлургии."
 
+[autoload]
+
+GameCursorBoot="*res://scripts/ui/game_cursor_boot.gd"
+
 [display]
 
 window/size/viewport_width=1280

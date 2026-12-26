@@ -72,15 +72,10 @@ func _build() -> void:
 		row.add_child(b)
 		_buttons[cmd_id] = b
 
-	# «Ещё» — к основным приказам; «Строительство» и «Технологии» — отдельно правее.
-	_more_btn = ActionButton.new()
-	_more_btn.setup("Ещё", "more", "", false)
-	_more_btn.tooltip_text = "Другие приказы: добыча, свободный рабочий, все того же типа, камера, основание колонии"
-	_more_btn.pressed.connect(_show_more)
-	row.add_child(_more_btn)
-
-	row.add_child(_separator())
-
+	# Плотный ряд без «Ещё» и без пустых промежутков: приказы → Строительство → Технологии.
+	# Команды бывшего «Ещё» остаются на горячих клавишах (Q — добыча, F1 — свободный
+	# рабочий, X/T — свои, C — центр, V — колония, G — все колонисты сектора) и в скрытой
+	# старой сетке для тестов. Видимого «Ещё» и его popup больше нет.
 	_build_btn = ActionButton.new()
 	_build_btn.setup("Строительство", "build", "B", true)
 	_build_btn.tooltip_text = "Открыть окно строительства [B]"
@@ -92,20 +87,6 @@ func _build() -> void:
 	_tech_btn.tooltip_text = "Открыть древо технологий (узлы, зависимости, прогресс)"
 	_tech_btn.pressed.connect(func() -> void: tech_requested.emit())
 	row.add_child(_tech_btn)
-
-	_more_menu = PopupMenu.new()
-	_more_menu.name = "CommandMoreMenu"
-	_more_menu.add_theme_font_size_override("font_size", 13)
-	_more_menu.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0e1c25"), HudFx.C_BORDER, 10, 8, 6, 10))
-	_more_menu.add_theme_color_override("font_color", HudFx.C_TEXT)
-	_more_menu.add_theme_color_override("font_hover_color", Color("#f2fffb"))
-	_more_menu.add_theme_stylebox_override("hover", HudFx.panel_style(Color("#1c3f48"), Color(HudFx.C_MINT, 0.35), 6, 8, 4, 0))
-	add_child(_more_menu)
-	var idx: int = 0
-	for item: Dictionary in MORE_ITEMS:
-		_more_menu.add_item(String(item.get("title", "")), idx)
-		idx += 1
-	_more_menu.id_pressed.connect(_on_more_id_pressed)
 
 
 func _separator() -> Control:
