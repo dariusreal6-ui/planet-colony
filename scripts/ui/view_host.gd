@@ -51,6 +51,7 @@ func _ready() -> void:
 	map_view.view_host = self
 	map_view.settings = settings
 	map_view.enter_colony_requested.connect(show_colony)
+	map_view.back_requested.connect(_on_map_back_requested)
 	add_child(map_view)
 
 	_back_sector = colony_view.sector_id
@@ -60,6 +61,10 @@ func _ready() -> void:
 
 func _on_colony_menu() -> void:
 	menu_requested.emit()
+
+
+func _on_map_back_requested() -> void:
+	open_game_menu()
 
 
 func _unhandled_input(event: InputEvent) -> void:

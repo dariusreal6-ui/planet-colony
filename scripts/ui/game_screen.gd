@@ -258,8 +258,8 @@ func _ready() -> void:
 	res_row.add_child(_sector_label)
 
 	_hud_label = UiTheme.label("", 15, UiTheme.TEXT)
-	_hud_label.clip_text = true
-	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_hud_label.clip_text = false
+	_hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	res_row.add_child(_hud_label)
 
 	# --- Сетка приказов: один ряд по нижнему центру ---
@@ -299,7 +299,11 @@ func _ready() -> void:
 	sel_col.add_child(_info_label)
 
 	_target_label = UiTheme.label("", 13, UiTheme.WARN)
-	_target_label.custom_minimum_size = Vector2(230, 18)
+	_target_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_target_label.clip_text = true
+	_target_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_target_label.custom_minimum_size = Vector2(236, 34)
+	_target_label.tooltip_text = "Текущий режим указания цели. Esc — отмена."
 	sel_col.add_child(_target_label)
 
 	_sector_colonists_btn = Button.new()
@@ -372,8 +376,9 @@ func _build_command_card() -> Control:
 	_card.anchor_bottom = 1.0
 	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_card.offset_left = 0.0
-	_card.offset_right = 0.0
+	# Сдвиг вправо, чтобы ряд приказов не пересекался с чипом выделения слева.
+	_card.offset_left = 72.0
+	_card.offset_right = 72.0
 	_card.offset_top = -8.0
 	_card.offset_bottom = -8.0
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP

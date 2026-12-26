@@ -81,6 +81,7 @@ var _time_panel: TimePanel = null
 ## Короткая подсказка с причиной (например, почему нельзя войти в поселение).
 var _notice_text: String = ""
 var _notice_until: float = -1.0
+var _notice_is_error: bool = true
 ## Есть ли фокус у окна: при потере фокуса мир стоит, темп не меняется.
 var _window_focused: bool = true
 
@@ -309,7 +310,7 @@ func _update_hud() -> void:
 	if _hint != null:
 		var note: String = notice_text()
 		if note != "":
-			_hint.text = "Нельзя войти в поселение: " + note
+			_hint.text = ("Нельзя войти в поселение: " if _notice_is_error else "") + note
 		else:
 			_hint.text = "ЛКМ — сектор   •   двойной клик / Enter — войти   •   ПКМ — действия   •   Tab — сектор   •   Esc — меню игры   •   Space пауза   •   −/= скорость   •   колесо — масштаб   •   СКМ — сдвиг"
 	if _title != null:
@@ -319,6 +320,15 @@ func _update_hud() -> void:
 ## Короткая подсказка с причиной (показывается несколько секунд).
 func notice(reason: String, seconds: float = 3.0) -> void:
 	_notice_text = reason
+	_notice_is_error = true
+	_notice_until = _now + seconds
+	_update_hud()
+
+
+## Информационное сообщение без префикса ошибки (успешная отправка отряда).
+func notice_info(reason: String, seconds: float = 3.0) -> void:
+	_notice_text = reason
+	_notice_is_error = false
 	_notice_until = _now + seconds
 	_update_hud()
 
@@ -754,7 +764,7 @@ func _left_click(sid: int) -> void:
 				travelers.append(uid)
 		if not travelers.is_empty():
 			session.commands.enqueue(Command.make_travel(LOCAL_PLAYER, travelers, sid))
-			notice("Отряд отправлен в сектор %d автоматическим маршрутом" % (sid + 1))
+			notice_info("Отряд отправлен в сектор %d автоматическим маршрутом" % (sid + 1))
 			return
 	select_sector(sid)
 	var is_double: bool = sid == _last_click_sector and (_now - _last_click_time) <= 0.4
