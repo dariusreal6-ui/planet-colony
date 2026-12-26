@@ -22,6 +22,19 @@ static func world_pixel(sector: Sector, local_cell: Vector2i, hex_size: float = 
 	return HexGrid.to_pixel(global_axial(sector, local_cell), hex_size)
 
 
+## Расстояние в глобальном аксиальном пространстве между клетками любых секторов.
+static func axial_distance(planet: Planet, sid_a: int, cell_a: Vector2i, sid_b: int, cell_b: Vector2i) -> int:
+	var a: Sector = planet.get_sector(sid_a) if planet != null else null
+	var b: Sector = planet.get_sector(sid_b) if planet != null else null
+	if a == null or b == null:
+		return 999999
+	var ga: Vector2i = global_axial(a, cell_a)
+	var gb: Vector2i = global_axial(b, cell_b)
+	var dq: int = ga.x - gb.x
+	var dr: int = ga.y - gb.y
+	return (absi(dq) + absi(dr) + absi(dq + dr)) / 2
+
+
 ## Интерполяция мировой позиции между двумя локальными клетками (в аксиальных единицах).
 ## Используется для плавного перехода без переключения вида.
 static func world_lerp(sector: Sector, from_cell: Vector2i, to_cell: Vector2i, t: float) -> Vector2:

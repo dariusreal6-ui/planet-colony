@@ -311,7 +311,21 @@ func _do_attack(command: Command) -> Dictionary:
 	var started: int = 0
 	for uid: int in command.unit_ids:
 		var u: Unit = world.units.get(uid, null) as Unit
-		if u == null or u.owner != command.player or u.sector_id != target.sector_id:
+		if u == null or u.owner != command.player:
+			continue
+		if u.sector_id != target.sector_id:
+			# Этап G: атака из соседнего сектора возможна, только если цель уже в мировой ближней досягаемости.
+			var cur_sec: Sector = world.get_sector(u.sector_id)
+			if cur_sec == null or not cur_sec.neighbors.has(target.sector_id):
+				continue
+			var gd: int = WorldCoords.axial_distance(world.planet, u.sector_id, u.cell, target.sector_id, target.cell)
+			if gd > maxi(1, int(ceil(float(data.combat_cfg().get("range_melee", 1.0))))):
+				continue
+			u.clear_work_order()
+			u.order_kind = Unit.ORDER_ATTACK
+			u.order_task_id = target.id
+			u.order_cell = target.cell
+			started += 1
 			continue
 		u.clear_work_order()
 		u.order_kind = Unit.ORDER_ATTACK

@@ -17,6 +17,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_auto_sector_crossing() and ok
 	ok = _test_multihop_travel() and ok
 	ok = _test_world_coords() and ok
+	ok = _test_cross_border_combat() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -596,7 +597,46 @@ static func _test_world_coords() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 10. UI панели управления
+# ---------------------------------------------------------------- 10. Этап G: бой через границу секторов
+
+static func _test_cross_border_combat() -> bool:
+	var t: MiniTest = MiniTest.new("Этап G: бой через границу — атака из соседнего сектора по мировому расстоянию")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = GameSession.new(data.default_seed(), data, [])
+	var w: WorldState = session.world
+	var portal: Dictionary = {}
+	for p: Dictionary in SectorPortals.portals_of(w.planet, 0):
+		var nb: Sector = w.get_sector(int(p["neighbor_id"]))
+		if w.get_sector(0).cell_at_vec(p["from"] as Vector2i).passable and nb.cell_at_vec(p["to"] as Vector2i).passable:
+			portal = p
+			break
+	t.check(not portal.is_empty(), "найдена проходимая пограничная пара клеток")
+	if portal.is_empty():
+		return t.finish()
+	var nb_id: int = int(portal["neighbor_id"])
+	var attacker: Unit = w.spawn_colonist(1, 0, portal["from"] as Vector2i, data)
+	var target: Unit = w.spawn_colonist(2, nb_id, portal["to"] as Vector2i, data)
+	t.equal(WorldCoords.axial_distance(w.planet, 0, attacker.cell, nb_id, target.cell), 0, "парные клетки порта совпадают в мировом пространстве")
+	var hp0: float = target.hp
+	var res: Dictionary = session.commands.execute(Command.make_attack(1, [attacker.id], target.id))
+	t.check(bool(res.get("ok", false)) and int(res.get("attackers", 0)) == 1, "ATTACK из соседнего сектора принят для цели на границе")
+	t.equal(attacker.order_kind, Unit.ORDER_ATTACK, "атакующий получил приказ боя")
+	for i: int in range(3):
+		session.sim.step(0.1)
+	t.check(target.hp < hp0, "цель в соседнем секторе получает урон (%.2f -> %.2f)" % [hp0, target.hp])
+	t.check(attacker.in_combat and target.in_combat, "оба участника отмечены в бою")
+	# Враг далеко в глубине соседнего сектора не достаётся приказом ATTACK.
+	var far_cell: Vector2i = Vector2i(7, 7)
+	if far_cell == target.cell or not w.get_sector(nb_id).cell_at_vec(far_cell).is_free():
+		far_cell = Vector2i(8, 8)
+	var far_target: Unit = w.spawn_colonist(2, nb_id, far_cell, data)
+	t.check(WorldCoords.axial_distance(w.planet, 0, attacker.cell, nb_id, far_target.cell) > 1, "дальняя цель действительно вне ближней досягаемости")
+	var far_res: Dictionary = session.commands.execute(Command.make_attack(1, [attacker.id], far_target.id))
+	t.check(not bool(far_res.get("ok", true)), "ATTACK по дальней цели соседнего сектора без сближения отклоняется")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 11. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])

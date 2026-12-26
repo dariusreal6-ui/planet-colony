@@ -62,10 +62,13 @@ func _tick_attack_order(world: WorldState, u: Unit, cfg: Dictionary, dt: float) 
 		u.order_task_id = 0
 		u.order_cell = Vector2i(-1, -1)
 		return
-	if target.sector_id != u.sector_id:
-		return
 	var dist: int = maxi(absi(u.cell.x - target.cell.x), absi(u.cell.y - target.cell.y))
-	if dist > 1:
+	if target.sector_id != u.sector_id:
+		# Этап G: ближний бой через границу — по мировому расстоянию между клетками.
+		var gdist: int = WorldCoords.axial_distance(world.planet, u.sector_id, u.cell, target.sector_id, target.cell)
+		if gdist > maxi(1, int(ceil(float(cfg.get("range_melee", 1.0))))):
+			return
+	elif dist > 1:
 		return  # ещё идёт к цели
 	_strike(world, u, target, cfg, dt)
 
@@ -88,9 +91,15 @@ func _nearest_enemy(world: WorldState, u: Unit, reach: float) -> Unit:
 		var other: Unit = world.units[key] as Unit
 		if other == null or other == u or other.is_dead():
 			continue
-		if other.owner == u.owner or other.sector_id != u.sector_id:
+		if other.owner == u.owner:
 			continue
 		var d: float = float(maxi(absi(other.cell.x - u.cell.x), absi(other.cell.y - u.cell.y)))
+		if other.sector_id != u.sector_id:
+			# Этап G: враг в соседнем гексе — расстояние по мировому пространству.
+			var cur: Sector = world.get_sector(u.sector_id)
+			if cur == null or not cur.neighbors.has(other.sector_id):
+				continue
+			d = float(WorldCoords.axial_distance(world.planet, u.sector_id, u.cell, other.sector_id, other.cell))
 		if d <= reach and d < best_dist:
 			best = other
 			best_dist = d
