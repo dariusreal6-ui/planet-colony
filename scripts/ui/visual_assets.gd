@@ -263,7 +263,8 @@ static func hex_tile(data: GameData, terrain_id: String, variation: int, sample:
 			var qf: float = (sqrt(3.0) / 3.0 * dx - dy / 3.0) / HEX_TEX_R
 			var rf: float = (2.0 / 3.0 * dy) / HEX_TEX_R
 			var d: float = maxf(absf(qf), maxf(absf(rf), absf(qf + rf)))
-			if d > 1.0:
+			# Внутри pointy-top клетки: куб-расстояние <= 0.5 (не 1.0!).
+			if d > 0.5:
 				continue
 			var wx: float = sample.x + dx / HEX_TEX_R
 			var wy: float = sample.y + dy / HEX_TEX_R
@@ -274,10 +275,10 @@ static func hex_tile(data: GameData, terrain_id: String, variation: int, sample:
 			# Кромка в стиле референса: сплошная тёмная «тушевая» линия по всему
 			# периметру гекса (у соседей — общая линия-шов) с мягким внутренним
 			# переходом на 1–2 пикселя.
-			if d > 0.91:
+			if d > 0.455:
 				c = Color("#1c1712")
-			elif d > 0.855:
-				c = c.lerp(Color("#1c1712"), clampf((d - 0.855) / 0.055, 0.0, 1.0))
+			elif d > 0.428:
+				c = c.lerp(Color("#1c1712"), clampf((d - 0.428) / 0.027, 0.0, 1.0))
 			img.set_pixel(x, y, c)
 	_details_hex(img, terrain_id, base, rng)
 	# Стереть всё, что детали нарисовали за пределами шестиугольника.
@@ -287,7 +288,7 @@ static func hex_tile(data: GameData, terrain_id: String, variation: int, sample:
 			var dy2: float = float(y2) + 0.5 - cy
 			var qf2: float = (sqrt(3.0) / 3.0 * dx2 - dy2 / 3.0) / HEX_TEX_R
 			var rf2: float = (2.0 / 3.0 * dy2) / HEX_TEX_R
-			if maxf(absf(qf2), maxf(absf(rf2), absf(qf2 + rf2))) > 1.0:
+			if maxf(absf(qf2), maxf(absf(rf2), absf(qf2 + rf2))) > 0.5:
 				img.set_pixel(x2, y2, Color(0, 0, 0, 0))
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_tiles[key] = tex
@@ -306,8 +307,8 @@ static func _details_hex(img: Image, terrain_id: String, base: Color, rng: DetRn
 		"forest":
 			# Ельки с тёмной подложкой-контуром и коротким стволом.
 			for i: int in range(5):
-				var fx: float = 11.0 + rng.randf() * (float(w) - 22.0)
-				var fy: float = 28.0 + rng.randf() * (float(h) - 36.0)
+				var fx: float = 13.0 + rng.randf() * (float(w) - 26.0)
+				var fy: float = 24.0 + rng.randf() * (float(h) - 46.0)
 				var fh: float = 12.0 + rng.randf() * 6.0
 				_tri(img, fx, fy - fh, fy + 3.0, fh * 0.45, Color("#17281c"))
 				_tri(img, fx, fy - fh + 1.0, fy + 2.0, fh * 0.36, Color("#2e5d33"))
@@ -315,12 +316,12 @@ static func _details_hex(img: Image, terrain_id: String, base: Color, rng: DetRn
 		"mountain":
 			# Две скалы со снежными шапками и тёмным контуром.
 			for i: int in range(2):
-				var mx: float = 15.0 + float(i) * 17.0
+				var mx: float = 17.0 + float(i) * 13.0
 				var mt: float = 22.0 + rng.randf() * 8.0
-				var mb: float = float(h) - 8.0
-				_tri(img, mx, mt, mb, 12.0, Color("#20242c"))
-				_tri(img, mx, mt + 1.0, mb, 10.5, Color("#8a8f99"))
-				_snow(img, mx, mt + 1.0, mb, 10.5, 7.0)
+				var mb: float = float(h) - 14.0
+				_tri(img, mx, mt, mb, 10.0, Color("#20242c"))
+				_tri(img, mx, mt + 1.0, mb, 9.0, Color("#8a8f99"))
+				_snow(img, mx, mt + 1.0, mb, 9.0, 7.0)
 		"hills":
 			# Холмистые штрихи и кочки.
 			for i: int in range(14):
