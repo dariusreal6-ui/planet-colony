@@ -42,11 +42,13 @@
   #panel .res b{min-width:44px;color:var(--ink)}
   #panel .res span{color:var(--ink-dim);font-weight:600;font-size:10.5px;letter-spacing:.03em}
   #orders{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:6px;padding:8px}
-  #orders button{font:700 11.5px/1 Manrope,sans-serif;color:var(--ink-dim);background:transparent;border:1px solid var(--line);border-radius:7px;padding:8px 10px;cursor:pointer;letter-spacing:.02em}
+  #orders button, #buildmenu button{font:700 11.5px/1 Manrope,sans-serif;color:var(--ink-dim);background:transparent;border:1px solid var(--line);border-radius:7px;padding:8px 10px;cursor:pointer;letter-spacing:.02em}
   #orders button kbd{opacity:.65;margin-left:5px;font:600 10px/1 Manrope,sans-serif}
   #orders button:hover{color:var(--ink);border-color:rgba(233,223,198,.4)}
   #orders button.on{color:#101d29;background:var(--accent);border-color:var(--accent)}
-  #orders button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  #orders button:focus-visible, #buildmenu button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  #buildmenu{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);display:none;flex-direction:column;gap:6px;padding:8px;z-index:3}
+  #buildmenu.open{display:flex}
   @media (prefers-reduced-motion:reduce){ #toast{transition:none} }
 </style>
 </head>
@@ -60,12 +62,15 @@
     <div class="res"><i style="background:#c9b23c"></i><b id="r_food">0</b><span>еда</span></div>
     <div class="res"><i style="background:#5b84c4"></i><b id="r_pop">0/6</b><span>колонисты</span></div>
   </div>
+  <div id="buildmenu" class="chip">
+    <button data-m="build_house" type="button">Дом<kbd>D</kbd></button>
+    <button data-m="build_farm" type="button">Ферма<kbd>F</kbd></button>
+  </div>
   <div id="orders" class="chip">
     <button data-m="move" class="on" type="button">Идти<kbd>W</kbd></button>
     <button data-m="gather" type="button">Добыча<kbd>Q</kbd></button>
-    <button data-m="build_house" type="button">Дом<kbd>D</kbd></button>
-    <button data-m="build_farm" type="button">Ферма<kbd>F</kbd></button>
     <button data-m="stop" type="button">Стоп<kbd>S</kbd></button>
+    <button data-m="menu" type="button">Стройка<kbd>B</kbd></button>
   </div>
   <div id="hints" class="chip"><span><b>ЛКМ</b> — приказ выделенному (иначе всем)</span><span><b>ПКМ</b> — идти</span><span><b>перетаскивание</b> — камера</span></div>
 <div id="toast"></div>
@@ -103,6 +108,23 @@ function terrKey(t){ for (const k in TERR) if (t.indexOf(k) >= 0) return k; retu
 const map = [];
 for (let y = 0; y < H; y++) map.push(new Array(W).fill(null));
 for (const c of DATA.cells){ c.k = terrKey(c.t); map[c.y][c.x] = c; }
+const builtAt = new Set(); // клетки, занятые постройками
+const slots = new Map(); // занятые слоты-позиции внутри гексов (до 6 на гекс)
+function takeSlot(x, y){
+  const key = x + ',' + y;
+  let set = slots.get(key);
+  if (!set){ set = new Set(); slots.set(key, set); }
+  for (let i = 0; i < 6; i++) if (!set.has(i)){ set.add(i); return i; }
+  return 6; // переполнение — в центр
+}
+function releaseSlotIdx(key, i){
+  const set = slots.get(key);
+  if (set && i >= 0 && i < 6) set.delete(i);
+}
+function slotOff(i){
+  const a = Math.PI / 3 * i + Math.PI / 6;
+  return { x: Math.cos(a) * 0.42, z: Math.sin(a) * 0.42 };
+}
 
 const RAD = Math.min(W, H) >> 1;
 const CQ = (function(){ const cx = (W - 1) >> 1; return cx - ((cx - (cx & 1)) >> 1); })();
@@ -121,7 +143,7 @@ function topY(x, y){
 }
 function passable(x, y){
   const c = map[y] && map[y][x];
-  return !!(c && inIsland(x, y) && c.p && TERR[c.k].pass);
+  return !!(c && inIsland(x, y) && c.p && TERR[c.k].pass) && !builtAt.has(x + ',' + y);
 }
 function rawXZ(x, y){ return { x: HEXP * (x + 0.5 * (y & 1)), z: 1.5 * R * y }; }
 let midX = 0, midZ = 0;
@@ -276,7 +298,7 @@ const NB = [
 ];
 function neighbors(x, y){ return NB[y & 1].map(function(n){ return [x + n[0], y + n[1]]; }); }
 function bfs(sx, sy, tx, ty){
-  if (!passable(tx, ty) || !passable(sx, sy)) return null;
+  if (!passable(tx, ty)) return null;
   const key = function(x, y){ return x + ',' + y; };
   const prev = {}; prev[key(sx, sy)] = null;
   const q = [[sx, sy]];
@@ -298,13 +320,29 @@ function bfs(sx, sy, tx, ty){
 
 function makeColonistMesh(){
   const g = new THREE.Group();
+  const pv = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.2, 4, 8), new THREE.MeshStandardMaterial({ color: 0x3f6fae, roughness: 0.55 }));
   body.position.y = 0.25; body.castShadow = true;
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe8c39a, roughness: 0.7 }));
   head.position.y = 0.5; head.castShadow = true;
-  g.add(body); g.add(head);
+  pv.add(body); pv.add(head);
+  const log = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.34, 6), new THREE.MeshStandardMaterial({ color: 0x8a6238, roughness: 0.9 }));
+  log.rotation.z = Math.PI / 2; log.position.set(0, 0.3, 0.17);
+  const ore = new THREE.Mesh(new THREE.OctahedronGeometry(0.1), new THREE.MeshStandardMaterial({ color: 0x9aa0aa, metalness: 0.4, roughness: 0.5, flatShading: true }));
+  ore.position.set(0, 0.3, 0.16);
+  log.visible = false; ore.visible = false;
+  pv.add(log); pv.add(ore);
+  g.add(pv);
+  g.userData.pivot = pv;
+  g.userData.hands = { wood: log, iron: ore };
   return g;
 }
+function showHands(c, res){
+  const isWood = (res || '').indexOf('wood') >= 0 || (res || '').indexOf('tree') >= 0;
+  c.hands.wood.visible = isWood;
+  c.hands.iron.visible = !isWood;
+}
+function hideHands(c){ c.hands.wood.visible = false; c.hands.iron.visible = false; }
 
 const colonists = [];
 function spawnColonist(x, y){
@@ -312,9 +350,11 @@ function spawnColonist(x, y){
   g.scale.setScalar(1.55);
   g.userData.colonist = true;
   const p = cellTop(x, y);
+  const si = takeSlot(x, y);
+  if (si >= 0 && si < 6){ const o = slotOff(si); p.x += o.x; p.z += o.z; }
   g.position.copy(p);
   scene.add(g);
-  colonists.push({ g: g, x: x, y: y, path: [], fx:0, fy:0, fz:0, tx:0, ty:0, tz:0, t:0, segLen:1, speed:1.7, phase: Math.random() * 6.28 });
+  colonists.push({ g: g, x: x, y: y, path: [], fx:0, fy:0, fz:0, tx:0, ty:0, tz:0, t:0, segLen:1, speed:1.7, phase: Math.random() * 6.28, slotKey: x + ',' + y, slotIdx: si, nextSlot: null, txCell: null, pv: g.userData.pivot, hands: g.userData.hands });
 }
 (function(){
   const land = [];
@@ -328,30 +368,70 @@ function spawnColonist(x, y){
 
 function startSeg(c){
   const nxt = c.path[0];
-  const from = cellTop(c.x, c.y), to = cellTop(nxt.x, nxt.y);
+  const from = cellTop(c.x, c.y);
+  let to = cellTop(nxt.x, nxt.y);
+  if (c.path.length === 1){
+    const i = takeSlot(nxt.x, nxt.y);
+    c.nextSlot = { x: nxt.x, y: nxt.y, i: i };
+    if (i >= 0 && i < 6){ const o = slotOff(i); to = new THREE.Vector3(to.x + o.x, to.y, to.z + o.z); }
+  } else c.nextSlot = null;
+  c.txCell = { x: nxt.x, y: nxt.y };
   c.fx = from.x; c.fy = from.y; c.fz = from.z;
   c.tx = to.x; c.ty = to.y; c.tz = to.z;
   c.t = 0;
   c.segLen = Math.max(from.distanceTo(to), 0.0001);
 }
+function dropSlot(c){
+  if (c.slotKey){ releaseSlotIdx(c.slotKey, c.slotIdx); c.slotKey = null; c.slotIdx = -1; }
+}
+function commitSlot(c){
+  if (c.nextSlot){
+    c.slotKey = c.nextSlot.x + ',' + c.nextSlot.y;
+    c.slotIdx = c.nextSlot.i;
+    c.nextSlot = null;
+  }
+}
+function setPath(c, path){
+  if (path && path.length){
+    dropSlot(c);
+    c.path = path;
+    c.g.scale.y = 1;
+    startSeg(c);
+  } else {
+    c.path = [];
+    c.g.scale.y = 1;
+    commitSlot(c);
+  }
+}
 function sendTo(c, tx, ty){
   const path = bfs(c.x, c.y, tx, ty);
-  if (!path || !path.length) return false;
-  c.path = path; c.g.scale.y = 1; startSeg(c);
+  if (!path) return false;
+  setPath(c, path);
   return true;
 }
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function updateColonist(c, dt, now){
+  const T = c.task;
+  if (T && T.phase === 'work'){
+    c.path = [];
+    const dxw = T.lx - c.g.position.x, dzw = T.lz - c.g.position.z;
+    if (Math.abs(dxw) + Math.abs(dzw) > 0.001) c.g.rotation.y = Math.atan2(dxw, dzw);
+    if (!RM) c.pv.rotation.x = Math.max(0, Math.sin(now * 0.011 + c.phase)) * 0.5; // замах
+    return;
+  }
+  if (!RM && c.pv.rotation.x !== 0) c.pv.rotation.x *= 0.85;
   if (c.path.length){
     c.t += c.speed * dt / c.segLen;
     if (c.t >= 1){
       c.x = c.path[0].x; c.y = c.path[0].y;
       c.path.shift();
       if (c.path.length){ startSeg(c); }
-      else { c.g.position.set(c.tx, c.ty, c.tz); return; }
+      else { commitSlot(c); c.g.position.set(c.tx, c.ty, c.tz); return; }
     }
     const e = Math.min(c.t, 1), s = e * e * (3 - 2 * e);
     c.g.position.set(c.fx + (c.tx - c.fx) * s, c.fy + (c.ty - c.fy) * s, c.fz + (c.tz - c.fz) * s);
+    const mdx = c.tx - c.fx, mdz = c.tz - c.fz;
+    if (Math.abs(mdx) + Math.abs(mdz) > 0.0001) c.g.rotation.y = Math.atan2(mdx, mdz);
     if (!RM) c.g.position.y += Math.abs(Math.sin(now * 0.012 + c.phase)) * 0.03;
   } else if (!RM){
     c.g.scale.y = 1.55 + Math.sin(now * 0.0015 + c.phase) * 0.03;
@@ -365,7 +445,7 @@ if (!RM){
     const cand = [];
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++){
       const nx = c.x + dx, ny = c.y + dy;
-      if ((dx || dy) && passable(nx, ny)) cand.push([nx, ny]);
+      if ((dx || dy) && passable(nx, ny) && !builtAt.has(nx + ',' + ny)) cand.push([nx, ny]);
     }
     if (cand.length){
       const t = cand[Math.floor(Math.random() * cand.length)];
@@ -441,7 +521,7 @@ function tick(){
   const dt = Math.min(clock.getDelta(), 0.05);
   const now = performance.now();
   placeCam();
-  for (const c of colonists) updateColonist(c, dt, now);
+  for (const c of colonists){ updateTask(c, dt, now); updateColonist(c, dt, now); }
   tickMech(dt, now);
   if (ring && ring.visible){
     ringT += dt;
@@ -462,7 +542,6 @@ const BUILD = {
 const BUILT_SEC = 0.2; // 1 ед. работы = 0.2 с
 let housing = 6;
 let pendingBuild = null;
-const builtAt = new Set();
 const farms = [];
 let mode = 'move';
 let selC = null;
@@ -476,12 +555,26 @@ function moveActors(list, cell){
   showRing(cell.x, cell.y);
   toast(sent ? ('Идут: ' + sent + ' → (' + cell.x + ', ' + cell.y + ')') : 'Путь заблокирован');
 }
+function standCellFor(tx, ty, c){
+  let best = null, bd = 1e9;
+  const cp = cellPos(c.x, c.y);
+  for (const n of neighbors(tx, ty)){
+    if (!passable(n[0], n[1]) || builtAt.has(n[0] + ',' + n[1])) continue;
+    const pp = cellPos(n[0], n[1]);
+    const d = (pp.x - cp.x) * (pp.x - cp.x) + (pp.z - cp.z) * (pp.z - cp.z);
+    if (d < bd){ bd = d; best = n; }
+  }
+  return best;
+}
 function startGather(c, x, y){
-  const p = bfs(c.x, c.y, x, y);
-  if (p === null) return false;
-  issue(c, { kind: 'gather', tx: x, ty: y, res: (map[y][x].r || 'wood'), phase: 'go', t: 0, carry: 0 });
-  c.path = p;
-  if (p.length) startSeg(c); else c.task.phase = 'work';
+  const stand = standCellFor(x, y, c);
+  if (!stand) return false;
+  const cp = cellPos(x, y);
+  c.task = { kind: 'gather', tx: x, ty: y, sx: stand[0], sy: stand[1], res: (map[y][x].r || 'wood'), phase: 'go', t: 0, carry: 0, lx: cp.x, lz: cp.z };
+  const p = bfs(c.x, c.y, stand[0], stand[1]);
+  if (p === null){ c.task = null; return false; }
+  setPath(c, p);
+  if (!p.length) c.task.phase = 'work';
   return true;
 }
 function tryPlaceBuild(kind, cell, list){
@@ -501,7 +594,16 @@ function tryPlaceBuild(kind, cell, list){
     scene.add(ghost);
   }
   const w = list[0];
-  if (w) issue(w, { kind: kind, tx: cell.x, ty: cell.y, phase: 'go', t: 0 });
+  if (w){
+    const stand = standCellFor(cell.x, cell.y, w);
+    if (stand){
+      const cp = cellPos(cell.x, cell.y);
+      w.task = { kind: kind, tx: cell.x, ty: cell.y, sx: stand[0], sy: stand[1], phase: 'go', t: 0, lx: cp.x, lz: cp.z };
+      const p = bfs(w.x, w.y, stand[0], stand[1]);
+      if (p !== null) setPath(w, p);
+      if (!p || !p.length) w.task.phase = 'work';
+    } else toast('Некуда встать рядом — стройка отложена');
+  }
   showRing(cell.x, cell.y);
   toast(BUILD[kind].title + ': ' + BUILD[kind].work + ' ед. работы' + (w ? '' : ' — некому строить'));
 }
@@ -510,7 +612,7 @@ function updateTask(c, dt, now){
   if (!T) return;
   if (T.phase === 'go'){
     if (!c.path.length){
-      if (c.x === T.tx && c.y === T.ty){ T.phase = 'work'; T.t = 0; }
+      if (c.x === T.sx && c.y === T.sy){ T.phase = 'work'; T.t = 0; }
       else c.task = null;
     }
     return;
@@ -523,11 +625,15 @@ function updateTask(c, dt, now){
         const cd = map[T.ty][T.tx];
         const take = Math.min(8, Math.max(cd.a, 0));
         if (take <= 0){ toast('Жила опустошена'); c.task = null; return; }
-        cd.a -= take; T.carry = take;
-        const p = bfs(c.x, c.y, colony.x, colony.y);
+        cd.a -= take;
+        T.carry = take;
+        showHands(c, T.res);
+        if (!porch){ c.task = null; return; }
+        const p = bfs(c.x, c.y, porch.x, porch.y);
         if (p === null){ c.task = null; return; }
-        c.path = p; T.phase = 'return';
-        if (p.length) startSeg(c); else { S[T.res] += T.carry; T.carry = 0; c.task = null; }
+        T.phase = 'return';
+        setPath(c, p);
+        if (!p.length) depositCarry(c, T);
       }
       return;
     }
@@ -543,20 +649,31 @@ function updateTask(c, dt, now){
       toast(T.kind === 'house' ? 'Дом построен: +' + b.housing + ' жилья' : 'Ферма построена: +2 еды / 4 с');
       pendingBuild = null;
       c.task = null;
+      setMode('move');
     }
     return;
   }
   if (T.phase === 'return'){
-    if (!c.path.length){
-      S[T.res] += T.carry; T.carry = 0;
-      const cd = map[T.ty][T.tx];
-      if (cd.a > 0){
-        const p = bfs(c.x, c.y, T.tx, T.ty);
-        if (p !== null){ c.path = p; T.phase = 'go'; if (p.length) startSeg(c); return; }
+    if (!c.path.length) depositCarry(c, T);
+  }
+}
+function depositCarry(c, T){
+  if (T.carry > 0){ S[T.res] += T.carry; T.carry = 0; }
+  hideHands(c);
+  const cd = map[T.ty][T.tx];
+  if (cd.a > 0){
+    const stand = standCellFor(T.tx, T.ty, c);
+    if (stand){
+      const p = bfs(c.x, c.y, stand[0], stand[1]);
+      if (p !== null){
+        T.sx = stand[0]; T.sy = stand[1];
+        T.phase = 'go';
+        setPath(c, p);
+        return;
       }
-      c.task = null;
     }
   }
+  c.task = null;
 }
 // --- Постройки ---
 function houseMesh(top){
@@ -589,6 +706,7 @@ function colonyMesh(top){
 }
 // Колония — ближайшая к центру «равнина» (та самая клетка снята со спавна колонистов)
 let colony = null;
+let porch = null;
 (function(){
   let best = null, bd = 1e9;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){
@@ -600,27 +718,61 @@ let colony = null;
   if (colony){
     builtAt.add(colony.x + ',' + colony.y);
     scene.add(colonyMesh(cellTop(colony.x, colony.y)));
+    for (const n of neighbors(colony.x, colony.y)){
+      if (passable(n[0], n[1])){ porch = { x: n[0], y: n[1] }; break; }
+    }
   }
 })();
 // --- Кольцо выделения ---
 const selRing = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 24), new THREE.MeshBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
 selRing.rotation.x = -Math.PI / 2; selRing.visible = false; scene.add(selRing);
 // --- Приказы: кнопки + горячие клавиши (зеркало COMMAND_GRID) ---
-const ORDER_KEYS = { KeyW: 'move', KeyQ: 'gather', KeyS: 'stop', KeyD: 'build_house', KeyF: 'build_farm' };
+const buildMenu = document.getElementById('buildmenu');
+const ORDER_KEYS = { KeyW: 'move', KeyQ: 'gather', KeyS: 'stop', KeyB: 'menu' };
+function stopUnit(c){
+  c.task = null; c.path = [];
+  dropSlot(c);
+  c.pv.rotation.x = 0;
+  if (c.txCell && map[c.txCell.y] && map[c.txCell.y][c.txCell.x]){
+    const i = takeSlot(c.txCell.x, c.txCell.y);
+    c.slotIdx = i; c.slotKey = c.txCell.x + ',' + c.txCell.y;
+    c.x = c.txCell.x; c.y = c.txCell.y;
+    const t = cellTop(c.x, c.y);
+    if (i >= 0 && i < 6){ const o = slotOff(i); c.g.position.set(t.x + o.x, t.y, t.z + o.z); }
+    else c.g.position.copy(t);
+  }
+  c.txCell = null;
+}
 function setMode(m){
+  if (m === 'menu'){ buildMenu.classList.toggle('open'); return; }
   if (m === 'stop'){
-    for (const c of actorsNow()){ c.path = []; c.task = null; }
-    toast('Стоп: текущие задания отменены');
+    for (const c of actorsNow()) stopUnit(c);
+    toast('Стоп: задания отменены');
     return;
   }
   mode = m;
-  document.querySelectorAll('#orders button').forEach(function(b){ b.classList.toggle('on', b.dataset.m === m); });
+  if (m !== 'build_house' && m !== 'build_farm') buildMenu.classList.remove('open');
+  document.querySelectorAll('#orders button, #buildmenu button').forEach(function(b){
+    const on = b.dataset.m === m || (b.dataset.m === 'menu' && (m === 'build_house' || m === 'build_farm'));
+    b.classList.toggle('on', on);
+  });
 }
 document.querySelectorAll('#orders button').forEach(function(b){
   b.addEventListener('click', function(){ setMode(b.dataset.m); });
 });
 addEventListener('keydown', function(e){
   if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.code === 'Escape'){
+    buildMenu.classList.remove('open');
+    if (mode === 'build_house' || mode === 'build_farm') setMode('move');
+    return;
+  }
+  if (e.code === 'KeyD' || e.code === 'KeyF'){
+    if (!buildMenu.classList.contains('open')) return;
+    setMode(e.code === 'KeyD' ? 'build_house' : 'build_farm');
+    e.preventDefault();
+    return;
+  }
   const m = ORDER_KEYS[e.code];
   if (m){ setMode(m); e.preventDefault(); }
 });
@@ -635,7 +787,7 @@ function tickMech(dt, now){
     popT = 0;
     if (colony && colonists.length < housing && S.food >= 10){
       S.food -= 10;
-      spawnColonist(colony.x, colony.y);
+      spawnColonist(porch.x, porch.y);
       toast('Новый колонист: −10 еды, население ' + colonists.length + '/' + housing);
     }
   }
