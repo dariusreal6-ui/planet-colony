@@ -52,6 +52,8 @@ const COMMAND_GRID: Array[Dictionary] = [
 	{"id": "found_colony", "hotkey": "V", "icon": "icon_skill_construction", "title": "Основать колонию"},
 ]
 
+const ColonyView3D = preload("res://scripts/ui/colony_view_3d.gd")
+
 var session: GameSession = null
 var data: GameData = null
 var sector_id: int = 0
@@ -64,6 +66,10 @@ var selection: SelectionModel = SelectionModel.new()
 var _grid: Control = null
 var _hud: PanelContainer = null
 var _hud_label: Label = null
+var _view3d: ColonyView3D = null
+var _view3d_host: SubViewportContainer = null
+var _btn_3d: Button = null
+var _mode3d: bool = false
 var _sector_label: Label = null
 var _hint: Label = null
 ## Панель времени (как в HOI), общая с картой планеты:
@@ -285,6 +291,14 @@ func _build_command_card() -> Control:
 
 	# Отдельная кнопка «выбрать колонистов сектора»: при переходе в другой сектор
 	# выделение сбрасывается (контрольные группы сохраняются), это удобный способ выбрать всех заново.
+	_btn_3d = Button.new()
+	_btn_3d.text = "Вид: 2D"
+	_btn_3d.focus_mode = Control.FOCUS_NONE
+	_btn_3d.tooltip_text = "Переключить вид поселения: 2D (изометрия на канвасе) / 3D (настоящая сцена)"
+	_btn_3d.custom_minimum_size = Vector2(120, 26)
+	_btn_3d.pressed.connect(_toggle_3d)
+	col.add_child(_btn_3d)
+
 	_sector_colonists_btn = Button.new()
 	_sector_colonists_btn.text = "Колонисты сектора"
 	_sector_colonists_btn.focus_mode = Control.FOCUS_NONE
@@ -388,6 +402,8 @@ func _set_target_mode(mode: String) -> void:
 # ---------------------------------------------------------------- Главный цикл кадра
 
 func _process(delta: float) -> void:
+	if _mode3d and _view3d != null and session != null:
+		_view3d.sync_units(self, session.world, sector_id, selection.selected)
 	if session == null:
 		return
 	# Скрытый вид внутри ViewHost (открыта карта планеты) мир не двигает: симуляцию ведёт видимый вид.
@@ -1191,10 +1207,32 @@ func _tooltip_text(sector: Sector, cell: Vector2i) -> String:
 	return "\n".join(parts)
 
 
+func _toggle_3d() -> void:
+	if session == null:
+		return
+	_mode3d = not _mode3d
+	if _view3d == null:
+		_view3d_host = SubViewportContainer.new()
+		_view3d_host.stretch = true
+		_view3d_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_view3d_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_view3d = ColonyView3D.new()
+		_view3d_host.add_child(_view3d)
+		_grid.add_child(_view3d_host)
+	if _view3d_host != null:
+		_view3d_host.visible = _mode3d
+	if _mode3d:
+		_view3d.rebuild(session, sector_id, data)
+	if _btn_3d != null:
+		_btn_3d.text = "Вид: 3D" if _mode3d else "Вид: 2D"
+
+
 func _screen_to_cell(pos: Vector2) -> Vector2i:
 	var sector: Sector = session.world.get_sector(sector_id)
 	if sector == null:
 		return Vector2i(-1, -1)
+	if _mode3d and _view3d != null:
+		return _view3d.pick_cell(pos)
 	# Псевдо-3D: верхние грани на разной высоте, поэтому точное попадание —
 	# проверкой точки в полигон каждой поднятой грани; берём последнюю по
 	# отрисовке (ближайшую к зрителю).
@@ -1283,6 +1321,9 @@ func _on_grid_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if _mode3d and _view3d != null and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			_view3d.zoom_step(mb.button_index == MOUSE_BUTTON_WHEEL_UP)
+			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			_zoom = clampf(_zoom * ZOOM_STEP, ZOOM_MIN, ZOOM_MAX)
 			_grid.queue_redraw()
@@ -1317,6 +1358,14 @@ func _on_grid_input(event: InputEvent) -> void:
 
 
 func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
+	if _mode3d and _view3d != null and session != null:
+		var sec3: Sector = session.world.get_sector(sector_id)
+		if sec3 != null:
+			var uid3: int = _view3d.unit_at(pos)
+			if uid3 >= 0:
+				var u3: Unit = session.world.units.get(uid3, null) as Unit
+				if u3 != null and u3.sector_id == sector_id:
+					pos = _unit_screen_pos(sec3, u3)
 	_dragging = _dragging and _press_pos.distance_to(pos) > DRAG_THRESHOLD
 	if _dragging:
 		_finish_drag_select(shift)
