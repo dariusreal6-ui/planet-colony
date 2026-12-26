@@ -143,7 +143,7 @@
     "sector_px": 148,
     "border_width": 4,
     "zoom_min": 0.7,
-    "zoom_max": 2.0
+    "zoom_max": 2.5
   },
   "camera": {
     "smooth": 10.0,

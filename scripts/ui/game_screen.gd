@@ -98,6 +98,8 @@ var _colonist_title: Label = null
 var _colonist_name: Label = null
 var _colonist_action: Label = null
 var _colonist_satiety_bar: ProgressBar = null
+## Голод в процентах (0–100) — подпись под полосой сытости.
+var _colonist_hunger_label: Label = null
 var _colonist_schedule: Label = null
 var _colonist_reason: Label = null
 ## Отладочный лог решений на экране (виден только при settings.debug_mode).
@@ -337,6 +339,11 @@ func _build_colonist_panel() -> Control:
 	_colonist_satiety_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(_colonist_satiety_bar)
 
+	# Голод в процентах (1–100): доля потерянной сытости, крупно и читаемо.
+	_colonist_hunger_label = UiTheme.label("Голод: 0%", 14, UiTheme.TEXT)
+	_colonist_hunger_label.custom_minimum_size = Vector2(216, 0)
+	col.add_child(_colonist_hunger_label)
+
 	_colonist_schedule = UiTheme.label("", 13, UiTheme.TEXT_DIM)
 	_colonist_schedule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_schedule.custom_minimum_size = Vector2(216, 0)
@@ -519,12 +526,16 @@ func _refresh_colonist_panel() -> void:
 		_colonist_name.text = "не выбран"
 		_colonist_action.text = "Выберите колониста (ЛКМ)"
 		_colonist_satiety_bar.value = 0.0
+		_colonist_hunger_label.text = "Голод: —"
 		_colonist_schedule.text = ""
 		_colonist_reason.text = ""
 		return
 	_colonist_name.text = colonist_title(u)
 	_colonist_action.text = "Занят: " + action_text(u)
 	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
+	_colonist_hunger_label.text = "Голод: %d%%" % hunger_pct(u.satiety)
+	var thr: float = float(data.needs_cfg("satiety").get("hunger_threshold", 0.6))
+	_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.WARN if u.satiety < thr else UiTheme.TEXT)
 	_colonist_schedule.text = schedule_text(u)
 	var reason: String = _colonist_reason_text(u)
 	_colonist_reason.text = ("Причина: " + reason) if reason != "" else ""
@@ -604,20 +615,32 @@ func schedule_text(u: Unit) -> String:
 	return "Расписание: %s, %d ч в сутках (сейчас %02d:00)" % [title, u.schedule_hours(day_kind, block), hour]
 
 
+## Сытость в процентах 0–100: доля Unit.satiety, округлённая до целого.
+static func satiety_pct(s: float) -> int:
+	return clampi(roundi(clampf(s, 0.0, 1.0) * 100.0), 0, 100)
+
+
+## Голод в процентах 0–100: доля потерянной сытости (сытость 1.0 → голод 0%).
+static func hunger_pct(s: float) -> int:
+	return clampi(100 - satiety_pct(s), 0, 100)
+
+
 ## Причина, почему колонист так делает: из состояния мира, затем из журнала решений.
 func _colonist_reason_text(u: Unit) -> String:
 	if u == null or session == null:
 		return ""
 	var hunger: float = float(data.needs_cfg("satiety").get("hunger_threshold", 0.6))
+	var hp: int = satiety_pct(u.satiety)
+	var ht: int = roundi(hunger * 100.0)
 	if u.order_kind == Unit.ORDER_EAT:
 		var eat: Dictionary = data.needs_cfg("eat")
 		var cost: float = float(eat.get("satiety_gain", 0.25)) * float(eat.get("food_per_satiety", 2.0))
 		var colony: Colony = session.world.get_colony(u.order_task_id)
 		if colony != null and colony.stock_of("food") + 1e-6 < cost:
 			return "ждёт у склада: еды нет (нужно %.1f)" % cost
-		return "сытость %.2f < %.2f — идёт есть" % [u.satiety, hunger]
+		return "сытость %d%% < %d%% — идёт есть" % [hp, ht]
 	if u.satiety < hunger:
-		return "сытость %.2f < %.2f — голоден" % [u.satiety, hunger]
+		return "сытость %d%% < %d%% — голоден" % [hp, ht]
 	var logged: String = session.world.decision_log.last_for_unit(u.id)
 	if logged != "":
 		return logged
@@ -964,7 +987,7 @@ func _tooltip_text(sector: Sector, cell: Vector2i) -> String:
 	if c.occupant_kind == "unit":
 		u = w.units.get(c.occupant_id, null) as Unit
 	if u != null:
-		parts.append("%s — HP %.0f/%.0f, сытость %.2f" % [String(data.colonist_entry(u.type_id).get("title", "Юнит")), u.hp, u.max_hp, u.satiety])
+		parts.append("%s — HP %.0f/%.0f, сытость %d%%" % [String(data.colonist_entry(u.type_id).get("title", "Юнит")), u.hp, u.max_hp, satiety_pct(u.satiety)])
 		var eq: PackedStringArray = PackedStringArray()
 		for it: String in u.equipped_items():
 			eq.append(String(data.item_entry(it).get("title", it)))

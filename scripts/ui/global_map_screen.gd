@@ -13,13 +13,13 @@ extends Control
 signal enter_colony_requested(sector_id: int)
 signal back_requested
 
-## Этап 4: карта планеты занимает 80% высоты окна (требование — не менее 70%).
-const MAP_FILL_H: float = 0.80
-## И по ширине не выходит за 92% окна.
-const MAP_FILL_W: float = 0.92
+## Этап 4: карта планеты занимает 88% высоты окна (требование — не менее 70%).
+const MAP_FILL_H: float = 0.88
+## И по ширине не выходит за 96% окна.
+const MAP_FILL_W: float = 0.96
 const HUD_HEIGHT: int = 54
 const ZOOM_MIN: float = 0.7
-const ZOOM_MAX: float = 2.0
+const ZOOM_MAX: float = 2.5
 const ZOOM_STEP: float = 1.15
 const LOCAL_PLAYER: int = 1
 
@@ -332,6 +332,8 @@ func _refresh_list() -> void:
 	for ch: Node in _map_list.get_children():
 		_map_list.remove_child(ch)
 		ch.queue_free()
+	var head_lbl: Label = UiTheme.label("Сектора", 14, UiTheme.ACCENT)
+	_map_list.add_child(head_lbl)
 	var w: WorldState = session.world
 	for sec: Sector in w.planet.sectors:
 		var known: bool = w.is_sector_known(LOCAL_PLAYER, sec.id)
@@ -355,7 +357,8 @@ func _refresh_list() -> void:
 		_map_list.add_child(b)
 	var total: int = w.planet.sectors.size()
 	if total > 7:
-		_map_list.get_child(6).visible = false
+		# Кнопки идут после заголовка «Сектора», поэтому седьмая кнопка — child 7.
+		_map_list.get_child(7).visible = false
 
 
 ## Выбрать сектор (вид): без изменения мира.
@@ -447,16 +450,15 @@ func _draw_map() -> void:
 			gs.draw_texture_rect(VisualAssets.shadow_texture(48, 18), Rect2(center + Vector2(-22.0, 8.0), Vector2(44, 16)), false)
 			var mk: Texture2D = VisualAssets.marker_texture(col)
 			gs.draw_texture_rect(mk, Rect2(center - Vector2(18, 18), Vector2(36, 36)), false)
-			gs.draw_string(font, rect.position + Vector2(6.0, rect.size.y - 8.0),
-				colony.name if colony.name != "" else "Поселение %d" % colony.id, HORIZONTAL_ALIGNMENT_LEFT,
-				rect.size.x - 12.0, 13, Color("#ffe8a3"))
+			gs.draw_string(font, Vector2(center.x - 110.0, center.y + maxf(26.0, s * 0.55)),
+				colony.name if colony.name != "" else "Поселение %d" % colony.id, HORIZONTAL_ALIGNMENT_CENTER,
+				220.0, 13, Color("#ffe8a3"))
 
-		# --- Подписи сектора ---
-		gs.draw_string(font, rect.position + Vector2(6.0, 16.0), "%d" % (sec.id + 1),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.75))
-		if sec.is_capital:
-			gs.draw_string(font, rect.position + Vector2(6.0, 30.0), "★",
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ffd166"))
+		# --- Подписи сектора: номер по центру гекса (раньше стоял в углу
+		# габаритного квадрата и «выпадал» из шестиугольника) ---
+		var num_text: String = ("★ %d" % (sec.id + 1)) if sec.is_capital else "%d" % (sec.id + 1)
+		gs.draw_string(font, Vector2(center.x - 100.0, center.y - maxf(20.0, s * 0.45)),
+			num_text, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 15, Color(1, 1, 1, 0.85))
 		if sec.id == _selected_sector:
 			gs.draw_polyline(_hex_outline(HexGrid.polygon(center, s + 2.0)), Color.WHITE, 2.5, true)
 		if sec.id == _hover_sector:
