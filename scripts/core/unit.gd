@@ -21,6 +21,8 @@ const ORDER_ATTACK: String = "attack"
 ## Этап B: поведение по расписанию — сон и отдых в своей колонии.
 const ORDER_SLEEP: String = "sleep"
 const ORDER_REST: String = "rest"
+## Этап E: многошаговый переход в целевой сектор по графу соседних гексов.
+const ORDER_TRAVEL: String = "travel"
 
 ## Миграция навыков этапа 5: старые id -> новые (набор из 12 навыков skills.json).
 const SKILL_MIGRATION: Dictionary = {"gather": "mining", "build": "construction"}
@@ -112,6 +114,8 @@ var priorities: Dictionary = {}
 ## Только такие приказы расписание может снять или заменить при смене блока;
 ## ручные приказы (движение, атака, стройка, удержание...) оно уважает до их завершения.
 var auto_order: bool = false
+## Целевой сектор для ORDER_TRAVEL (-1 — не задан).
+var travel_target_sector: int = -1
 
 
 func is_moving() -> bool:
@@ -126,7 +130,7 @@ func is_idle() -> bool:
 
 ## Приказы движения (не работа): по окончании пути можно взять следующий из очереди.
 func is_move_order() -> bool:
-	return order_kind == ORDER_MOVE or order_kind == ORDER_ATTACK_MOVE
+	return order_kind == ORDER_MOVE or order_kind == ORDER_ATTACK_MOVE or order_kind == ORDER_TRAVEL
 
 
 func next_cell() -> Vector2i:
@@ -269,6 +273,7 @@ func clear_work_order() -> void:
 	order_job = ""
 	order_skill = ""
 	auto_order = false
+	travel_target_sector = -1
 
 
 func clear_orders() -> void:
@@ -460,6 +465,7 @@ func to_dict() -> Dictionary:
 		"order_job": order_job,
 		"order_skill": order_skill,
 		"auto_order": auto_order,
+		"travel_target_sector": travel_target_sector,
 	}
 
 
@@ -494,3 +500,4 @@ func from_dict(d: Dictionary) -> void:
 	order_job = String(d.get("order_job", ""))
 	order_skill = String(d.get("order_skill", ""))
 	auto_order = bool(d.get("auto_order", false))
+	travel_target_sector = int(d.get("travel_target_sector", -1))

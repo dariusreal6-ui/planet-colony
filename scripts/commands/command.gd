@@ -52,6 +52,8 @@ const SET_SCHEDULE: String = "set_schedule"
 const ASSIGN_BUILD: String = "assign_build"
 ## Этап D: переопределить блок недельного графика для дня week_day (0=Пн..6=Вс), hour.
 const SET_WEEKLY_BLOCK: String = "set_weekly_block"
+## Этап E: автоматический многошаговый маршрут в целевой сектор (params["sector_id"]).
+const TRAVEL: String = "travel"
 
 ## Типы целей команды (target_type) для проверки авторитета (раздел 2.3).
 const TARGET_UNIT: String = "unit"
@@ -213,6 +215,15 @@ static func make_set_weekly_block(player_id: int, unit_id: int, week_day: int, h
 	c.params["week_day"] = week_day
 	c.params["hour"] = hour
 	c.params["block"] = block
+	return c
+
+
+static func make_travel(player_id: int, units: Array, target_sector: int) -> Command:
+	var c: Command = Command.new()
+	c.type = TRAVEL
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.params["sector_id"] = target_sector
 	return c
 
 

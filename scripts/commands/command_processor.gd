@@ -204,6 +204,8 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_set_schedule(command)
 	if t == Command.SET_WEEKLY_BLOCK:
 		return _do_set_weekly_block(command)
+	if t == Command.TRAVEL:
+		return _do_travel(command)
 	return {"ok": false, "reason": "unknown command: " + t}
 
 
@@ -1156,6 +1158,27 @@ func _do_set_weekly_block(command: Command) -> Dictionary:
 			return {"ok": false, "reason": "sleep_below_min: %d < %d" % [after, minimum]}
 	var changed: bool = u.set_weekly_block(day_index, hour, block, data)
 	return {"ok": true, "reason": "", "unit_id": u.id, "week_day": day_index, "hour": hour, "block": block, "changed": changed}
+
+
+## Этап E: отправить колонистов в целевой сектор автоматическим маршрутом через порты.
+func _do_travel(command: Command) -> Dictionary:
+	var target_sector: int = int(command.params.get("sector_id", -1))
+	if world.get_sector(target_sector) == null:
+		return {"ok": false, "reason": "unknown sector"}
+	var started: int = 0
+	var reason: String = ""
+	for uid: int in command.unit_ids:
+		var u: Unit = world.units.get(uid, null) as Unit
+		if u == null or not u.is_colonist():
+			continue
+		var err: String = sim.movement.start_travel(world, u, target_sector)
+		if err == "":
+			started += 1
+		elif reason == "":
+			reason = err
+	if started == 0:
+		return {"ok": false, "reason": reason if reason != "" else "no traveler", "started": 0}
+	return {"ok": true, "reason": "", "started": started, "sector_id": target_sector}
 
 
 # ---------------------------------------------------------------- Этап 6: query_actions (меню ПКМ)

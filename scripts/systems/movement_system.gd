@@ -93,9 +93,14 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 	if u.path.is_empty() and u.is_move_order():
 		# Этап E: обычный MOVE, дошедший до края гекса, автоматически пересекает грань
 		# через парный порт соседнего сектора. Заполненный порт заставляет ждать.
-		if u.order_kind == Unit.ORDER_MOVE and _try_cross_sector(world, u, last_from, u.cell):
+		if (u.order_kind == Unit.ORDER_MOVE or u.order_kind == Unit.ORDER_TRAVEL) and _try_cross_sector(world, u, last_from, u.cell):
+			if u.order_kind == Unit.ORDER_TRAVEL and u.sector_id != u.travel_target_sector:
+				var route: Array[int] = _sector_route(world.planet, u.sector_id, u.travel_target_sector)
+				if route.size() >= 2 and _begin_travel_hop(world, u, route[1]) == "":
+					return
 			u.order_kind = Unit.ORDER_NONE
 			u.order_cell = Vector2i(-1, -1)
+			u.travel_target_sector = -1
 			u.render_pos = Vector2(u.cell.x, u.cell.y)
 			return
 		if not _take_queued_order(world, u):
@@ -136,6 +141,94 @@ func _try_cross_sector(world: WorldState, u: Unit, from_cell: Vector2i, to_cell:
 	ncell.add_unit(u.id, _data.max_units_per_cell())
 	world.log_decision(u, "travel", "перешёл в сектор %d через порт (%d;%d)" % [neighbor.id + 1, target.x, target.y])
 	return true
+
+
+## Этап E: кратчайший маршрут по графу соседства секторов (BFS, детерминированный порядок).
+func _sector_route(planet: Planet, from_sid: int, to_sid: int) -> Array[int]:
+	var out: Array[int] = []
+	if planet == null or planet.get_sector(from_sid) == null or planet.get_sector(to_sid) == null:
+		return out
+	if from_sid == to_sid:
+		out.append(from_sid)
+		return out
+	var prev: Dictionary = {from_sid: -1}
+	var queue: Array[int] = [from_sid]
+	var head: int = 0
+	while head < queue.size():
+		var cur: int = queue[head]
+		head += 1
+		var sec: Sector = planet.get_sector(cur)
+		for nb: int in sec.neighbors:
+			if prev.has(nb):
+				continue
+			prev[nb] = cur
+			if nb == to_sid:
+				var at: int = nb
+				while at != -1:
+					out.push_front(at)
+					at = int(prev[at])
+				return out
+			queue.append(nb)
+	return out
+
+
+## Этап E: начать многошаговый маршрут. Возвращает "" при успехе или причину отказа.
+func start_travel(world: WorldState, u: Unit, target_sector: int) -> String:
+	var route: Array[int] = _sector_route(world.planet, u.sector_id, target_sector)
+	if route.size() < 2:
+		return "already here" if route.size() == 1 else "unreachable"
+	u.clear_orders()
+	u.order_kind = Unit.ORDER_TRAVEL
+	u.travel_target_sector = target_sector
+	var err: String = _begin_travel_hop(world, u, route[1])
+	if err != "":
+		u.clear_orders()
+		return err
+	return ""
+
+
+## Этап E: проложить путь к лучшему проходимому порту в сторону next_sector.
+func _begin_travel_hop(world: WorldState, u: Unit, next_sector: int) -> String:
+	var sector: Sector = world.get_sector(u.sector_id)
+	if sector == null:
+		return "no sector"
+	var ports: Array[Dictionary] = SectorPortals.portals_of(world.planet, u.sector_id)
+	for port: Dictionary in ports:
+		if int(port["neighbor_id"]) != next_sector:
+			continue
+		var from: Vector2i = port["from"] as Vector2i
+		var c: SectorCell = sector.cell_at_vec(from)
+		if c == null or not c.passable:
+			continue
+		var dir: Vector2i = port["dir"] as Vector2i
+		# Заходим на порт строго со стороны центра по направлению dir — тогда последний
+		# шаг гарантированно наружу и автоматический переход сработает.
+		var approach_ax: Vector2i = HexGrid.offset_to_axial(from.x, from.y) - dir
+		var approach: Vector2i = HexGrid.axial_to_offset(approach_ax)
+		var ac: SectorCell = sector.cell_at_vec(approach)
+		if ac == null or not ac.passable or not SectorPortals.in_island(sector, approach):
+			continue
+		if u.cell != from and issue_move(world, u, approach):
+			if u.cell != from and (u.path.is_empty() or u.path[u.path.size() - 1] != from):
+				u.path.append(from)
+			u.order_cell = from
+			if not u.is_moving() and u.order_kind == Unit.ORDER_TRAVEL:
+				# Уже стоим на порту: переходим сразу.
+				var nb: Sector = world.get_sector(next_sector)
+				var target: Vector2i = SectorPortals.crossing_target(sector, nb, from, dir)
+				if target.x >= 0 and nb.cell_at_vec(target).can_unit_enter(_data.max_units_per_cell()):
+					c.remove_unit(u.id)
+					u.sector_id = next_sector
+					u.cell = target
+					u.render_pos = Vector2(target.x, target.y)
+					nb.cell_at_vec(target).add_unit(u.id, _data.max_units_per_cell())
+					if next_sector == u.travel_target_sector:
+						return ""
+					var again: Array[int] = _sector_route(world.planet, next_sector, u.travel_target_sector)
+					if again.size() >= 2:
+						return _begin_travel_hop(world, u, again[1])
+			return ""
+	return "no reachable port"
 
 
 ## Этап 3: попытка обойти занятую клетку. Возвращает REROUTE_*:

@@ -15,6 +15,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_weekly_schedule() and ok
 	ok = _test_sector_portals() and ok
 	ok = _test_auto_sector_crossing() and ok
+	ok = _test_multihop_travel() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -484,7 +485,57 @@ static func _test_auto_sector_crossing() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 8. UI панели управления
+# ---------------------------------------------------------------- 8. Этап E: многошаговый маршрут TRAVEL
+
+static func _test_multihop_travel() -> bool:
+	var t: MiniTest = MiniTest.new("Этап E: TRAVEL — автоматический многошаговый маршрут через несколько секторов")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = GameSession.new(data.default_seed(), data, [])
+	var w: WorldState = session.world
+	# Для проверки маршрутизации делаем все клетки проходимой сушей, сохраняя граф и порты.
+	for sec: Sector in w.planet.sectors:
+		for c: SectorCell in sec.cells:
+			c.terrain = "land"
+			c.height = 1
+			c.passable = true
+			c.resource = ""
+			c.amount = 0.0
+	var start_sid: int = 1
+	var target_sid: int = -1
+	for sec2: Sector in w.planet.sectors:
+		if HexGrid.distance(sec2.hex_pos, w.get_sector(start_sid).hex_pos) >= 2:
+			target_sid = sec2.id
+			break
+	t.check(target_sid >= 0, "найдена пара внешних секторов на расстоянии двух переходов")
+	var u: Unit = w.spawn_colonist(1, start_sid, Vector2i(7, 7), data)
+	u.colony_id = 0
+	var res: Dictionary = session.commands.execute(Command.make_travel(1, [u.id], target_sid))
+	t.check(bool(res.get("ok", false)) and int(res.get("started", 0)) == 1, "TRAVEL принят и построил маршрут")
+	t.equal(u.order_kind, Unit.ORDER_TRAVEL, "приказ помечен как многошаговый переход")
+	t.equal(u.travel_target_sector, target_sid, "целевой сектор сохранён в приказе")
+	t.check(u.is_moving(), "колонист начал движение к первому порту")
+	var visited: Array[int] = [u.sector_id]
+	var guard: int = 0
+	while u.sector_id != target_sid and guard < 1200:
+		session.sim.step(0.1)
+		if not visited.has(u.sector_id):
+			visited.append(u.sector_id)
+		guard += 1
+	t.equal(u.sector_id, target_sid, "автоматический маршрут довёл колониста в целевой сектор (за %d тиков)" % guard)
+	t.check(visited.size() >= 3, "по пути пройдено минимум два перехода через разные сектора: %s" % str(visited))
+	t.equal(u.order_kind, Unit.ORDER_NONE, "по прибытии приказ TRAVEL завершён")
+	t.equal(u.travel_target_sector, -1, "цель маршрута очищена")
+	t.check(not u.is_moving(), "остаточного пути нет")
+	t.check(w.get_sector(target_sid).cell_at_vec(u.cell).unit_ids.has(u.id), "занятость целевой клетки согласована")
+	var travels: int = 0
+	for e: Dictionary in w.decision_log.entries():
+		if int(e.get("unit", -1)) == u.id and String(e.get("kind", "")) == "travel":
+			travels += 1
+	t.check(travels >= 2, "журнал содержит оба перехода через порты (%d)" % travels)
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 9. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
