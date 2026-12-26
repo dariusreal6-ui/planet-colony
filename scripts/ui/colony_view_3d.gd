@@ -194,7 +194,6 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 		mi.material_override = _side_mat
 	mi.position = Vector3(w.x, BOTTOM + hgt * 0.5, w.z)
 	_terrain_root.add_child(mi)
-	_terrain_root.add_child(_outline_for(top_y, w))
 	if not water:
 		var cap := MeshInstance3D.new()
 		cap.mesh = _hex_mesh(0.06)
@@ -476,29 +475,6 @@ func _make_unit_node() -> Node3D:
 	g.add_child(body)
 	g.add_child(head)
 	return g
-
-## Контур верхней грани гекса: тёмная «тушь» по периметру колонны (стиль веб-прототипа).
-var _outline_mesh: ImmediateMesh = null
-var _outline_mat: StandardMaterial3D = null
-
-func _outline_for(top_y: float, w: Vector3) -> MeshInstance3D:
-	if _outline_mesh == null:
-		_outline_mesh = ImmediateMesh.new()
-		_outline_mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-		for i: int in range(7):
-			var ang: float = deg_to_rad(60.0 * float(i % 6))
-			_outline_mesh.surface_add_vertex(Vector3(sin(ang) * 0.97, 0.0, cos(ang) * 0.97))
-		_outline_mesh.surface_end()
-	if _outline_mat == null:
-		_outline_mat = StandardMaterial3D.new()
-		_outline_mat.albedo_color = Color("1c1712")
-		_outline_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var mi := MeshInstance3D.new()
-	mi.mesh = _outline_mesh
-	mi.material_override = _outline_mat
-	mi.position = Vector3(w.x, top_y + 0.075, w.z)
-	return mi
-
 
 func sync_units(screen, world: WorldState, sid: int, selected: Array) -> void:
 	if _built_sid != sid:
