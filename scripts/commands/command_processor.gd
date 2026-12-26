@@ -1171,7 +1171,16 @@ func _do_travel(command: Command) -> Dictionary:
 		var u: Unit = world.units.get(uid, null) as Unit
 		if u == null or not u.is_colonist():
 			continue
-		var err: String = sim.movement.start_travel(world, u, target_sector)
+		var tc: Array = command.params.get("target_cell", [-1, -1]) as Array
+		var target_cell: Vector2i = Vector2i(-1, -1)
+		if tc.size() >= 2:
+			target_cell = Vector2i(int(tc[0]), int(tc[1]))
+		if target_cell.x >= 0:
+			var dest_sector: Sector = world.get_sector(target_sector)
+			var dest_cell: SectorCell = dest_sector.cell_at_vec(target_cell) if dest_sector != null else null
+			if dest_cell == null or not dest_cell.passable:
+				return {"ok": false, "reason": "bad target cell"}
+		var err: String = sim.movement.start_travel(world, u, target_sector, target_cell)
 		if err == "":
 			started += 1
 		elif reason == "":

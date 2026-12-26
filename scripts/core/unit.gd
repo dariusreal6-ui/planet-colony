@@ -116,6 +116,8 @@ var priorities: Dictionary = {}
 var auto_order: bool = false
 ## Целевой сектор для ORDER_TRAVEL (-1 — не задан).
 var travel_target_sector: int = -1
+## Конечная клетка в целевом секторе для ORDER_TRAVEL ((-1,-1) — только войти в сектор).
+var travel_target_cell: Vector2i = Vector2i(-1, -1)
 
 
 func is_moving() -> bool:
@@ -274,6 +276,7 @@ func clear_work_order() -> void:
 	order_skill = ""
 	auto_order = false
 	travel_target_sector = -1
+	travel_target_cell = Vector2i(-1, -1)
 
 
 func clear_orders() -> void:
@@ -466,6 +469,7 @@ func to_dict() -> Dictionary:
 		"order_skill": order_skill,
 		"auto_order": auto_order,
 		"travel_target_sector": travel_target_sector,
+		"travel_target_cell": [travel_target_cell.x, travel_target_cell.y],
 	}
 
 
@@ -501,3 +505,6 @@ func from_dict(d: Dictionary) -> void:
 	order_skill = String(d.get("order_skill", ""))
 	auto_order = bool(d.get("auto_order", false))
 	travel_target_sector = int(d.get("travel_target_sector", -1))
+	var tc: Array = d.get("travel_target_cell", [-1, -1]) as Array
+	if tc.size() >= 2:
+		travel_target_cell = Vector2i(int(tc[0]), int(tc[1]))

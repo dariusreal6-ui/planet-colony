@@ -218,12 +218,13 @@ static func make_set_weekly_block(player_id: int, unit_id: int, week_day: int, h
 	return c
 
 
-static func make_travel(player_id: int, units: Array, target_sector: int) -> Command:
+static func make_travel(player_id: int, units: Array, target_sector: int, target_cell: Vector2i = Vector2i(-1, -1)) -> Command:
 	var c: Command = Command.new()
 	c.type = TRAVEL
 	c.player = player_id
 	c.unit_ids = _to_ids(units)
 	c.params["sector_id"] = target_sector
+	c.params["target_cell"] = [target_cell.x, target_cell.y]
 	return c
 
 

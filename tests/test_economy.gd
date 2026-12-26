@@ -510,14 +510,15 @@ static func _test_multihop_travel() -> bool:
 	t.check(target_sid >= 0, "найдена пара внешних секторов на расстоянии двух переходов")
 	var u: Unit = w.spawn_colonist(1, start_sid, Vector2i(7, 7), data)
 	u.colony_id = 0
-	var res: Dictionary = session.commands.execute(Command.make_travel(1, [u.id], target_sid))
+	var goal_cell: Vector2i = Vector2i(8, 7)
+	var res: Dictionary = session.commands.execute(Command.make_travel(1, [u.id], target_sid, goal_cell))
 	t.check(bool(res.get("ok", false)) and int(res.get("started", 0)) == 1, "TRAVEL принят и построил маршрут")
 	t.equal(u.order_kind, Unit.ORDER_TRAVEL, "приказ помечен как многошаговый переход")
 	t.equal(u.travel_target_sector, target_sid, "целевой сектор сохранён в приказе")
 	t.check(u.is_moving(), "колонист начал движение к первому порту")
 	var visited: Array[int] = [u.sector_id]
 	var guard: int = 0
-	while u.sector_id != target_sid and guard < 1200:
+	while not (u.sector_id == target_sid and u.order_kind == Unit.ORDER_NONE) and guard < 1200:
 		session.sim.step(0.1)
 		if not visited.has(u.sector_id):
 			visited.append(u.sector_id)
@@ -526,6 +527,7 @@ static func _test_multihop_travel() -> bool:
 	t.check(visited.size() >= 3, "по пути пройдено минимум два перехода через разные сектора: %s" % str(visited))
 	t.equal(u.order_kind, Unit.ORDER_NONE, "по прибытии приказ TRAVEL завершён")
 	t.equal(u.travel_target_sector, -1, "цель маршрута очищена")
+	t.equal(u.cell, goal_cell, "многошаговый маршрут довёл до точной целевой клетки в другом секторе, а не только до входа")
 	t.check(not u.is_moving(), "остаточного пути нет")
 	t.check(w.get_sector(target_sid).cell_at_vec(u.cell).unit_ids.has(u.id), "занятость целевой клетки согласована")
 	var travels: int = 0

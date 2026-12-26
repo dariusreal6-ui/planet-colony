@@ -94,6 +94,17 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 		# Этап E: обычный MOVE, дошедший до края гекса, автоматически пересекает грань
 		# через парный порт соседнего сектора. Заполненный порт заставляет ждать.
 		if (u.order_kind == Unit.ORDER_MOVE or u.order_kind == Unit.ORDER_TRAVEL) and _try_cross_sector(world, u, last_from, u.cell):
+			if u.order_kind == Unit.ORDER_TRAVEL and u.sector_id == u.travel_target_sector and u.travel_target_cell.x >= 0:
+				if u.cell == u.travel_target_cell:
+					u.order_kind = Unit.ORDER_NONE
+					u.order_cell = Vector2i(-1, -1)
+					u.travel_target_sector = -1
+					u.travel_target_cell = Vector2i(-1, -1)
+					u.render_pos = Vector2(u.cell.x, u.cell.y)
+					return
+				if issue_move(world, u, u.travel_target_cell):
+					u.order_cell = u.travel_target_cell
+					return
 			if u.order_kind == Unit.ORDER_TRAVEL and u.sector_id != u.travel_target_sector:
 				var route: Array[int] = _travel_route(world, u, u.sector_id, u.travel_target_sector)
 				if route.size() >= 2 and _begin_travel_hop(world, u, route[1]) == "":
@@ -101,9 +112,13 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 			u.order_kind = Unit.ORDER_NONE
 			u.order_cell = Vector2i(-1, -1)
 			u.travel_target_sector = -1
+			u.travel_target_cell = Vector2i(-1, -1)
 			u.render_pos = Vector2(u.cell.x, u.cell.y)
 			return
 		if not _take_queued_order(world, u):
+			if u.order_kind == Unit.ORDER_TRAVEL:
+				u.travel_target_sector = -1
+				u.travel_target_cell = Vector2i(-1, -1)
 			u.order_kind = Unit.ORDER_NONE
 			u.order_cell = Vector2i(-1, -1)
 	# Плавная позиция для отрисовки (ядро её не использует).
@@ -173,13 +188,14 @@ func _sector_route(planet: Planet, from_sid: int, to_sid: int) -> Array[int]:
 
 
 ## Этап E: начать многошаговый маршрут. Возвращает "" при успехе или причину отказа.
-func start_travel(world: WorldState, u: Unit, target_sector: int) -> String:
+func start_travel(world: WorldState, u: Unit, target_sector: int, target_cell: Vector2i = Vector2i(-1, -1)) -> String:
 	var route: Array[int] = _travel_route(world, u, u.sector_id, target_sector)
 	if route.size() < 2:
 		return "already here" if route.size() == 1 else "unreachable"
 	u.clear_orders()
 	u.order_kind = Unit.ORDER_TRAVEL
 	u.travel_target_sector = target_sector
+	u.travel_target_cell = target_cell
 	var err: String = _begin_travel_hop(world, u, route[1])
 	if err != "":
 		u.clear_orders()
@@ -223,6 +239,10 @@ func _begin_travel_hop(world: WorldState, u: Unit, next_sector: int) -> String:
 					u.render_pos = Vector2(target.x, target.y)
 					nb.cell_at_vec(target).add_unit(u.id, _data.max_units_per_cell())
 					if next_sector == u.travel_target_sector:
+						if u.travel_target_cell.x >= 0 and u.cell != u.travel_target_cell:
+							if issue_move(world, u, u.travel_target_cell):
+								u.order_cell = u.travel_target_cell
+								return ""
 						return ""
 					var again: Array[int] = _travel_route(world, u, next_sector, u.travel_target_sector)
 					if again.size() >= 2:
