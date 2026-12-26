@@ -271,9 +271,13 @@ static func hex_tile(data: GameData, terrain_id: String, variation: int, sample:
 			var fine: float = nz.fbm(wx * 1.6 + 7.0, wy * 1.6 + 3.0, 1)
 			var shade: float = 0.84 + blot * 0.28 + (fine - 0.5) * 0.10 - (dy / HEX_TEX_R) * 0.22
 			var c: Color = Color(clampf(base.r * shade, 0.0, 1.0), clampf(base.g * shade, 0.0, 1.0), clampf(base.b * shade, 0.0, 1.0))
-			if d > 0.90:
-				var t: float = clampf((d - 0.90) / 0.10, 0.0, 1.0)
-				c = c.lerp(Color(0.05, 0.08, 0.12), 0.22 * t)
+			# Кромка в стиле референса: сплошная тёмная «тушевая» линия по всему
+			# периметру гекса (у соседей — общая линия-шов) с мягким внутренним
+			# переходом на 1–2 пикселя.
+			if d > 0.91:
+				c = Color("#1c1712")
+			elif d > 0.855:
+				c = c.lerp(Color("#1c1712"), clampf((d - 0.855) / 0.055, 0.0, 1.0))
 			img.set_pixel(x, y, c)
 	_details_hex(img, terrain_id, base, rng)
 	# Стереть всё, что детали нарисовали за пределами шестиугольника.
