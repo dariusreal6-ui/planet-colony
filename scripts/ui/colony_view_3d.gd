@@ -376,11 +376,16 @@ func zoom_step(zoom_in: bool) -> void:
 		_cam.size = _zoom
 
 func _sync_structures(world: WorldState, sid: int) -> void:
+	var visible_sectors: Array[int] = [sid]
+	var cur_sec: Sector = world.get_sector(sid)
+	if cur_sec != null:
+		for nb_id: int in cur_sec.neighbors:
+			visible_sectors.append(nb_id)
 	var n_colonies: int = 0
 	var n_buildings: int = 0
 	for cid: int in world.colonies:
 		var col0: Colony = world.colonies[cid] as Colony
-		if col0 != null and col0.sector_id == sid:
+		if col0 != null and visible_sectors.has(col0.sector_id):
 			n_colonies += 1
 			n_buildings += col0.buildings.size()
 	var sig := Vector2i(n_colonies, n_buildings)
@@ -391,19 +396,33 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 		c.queue_free()
 	for cid2: int in world.colonies:
 		var col: Colony = world.colonies[cid2] as Colony
-		if col == null or col.sector_id != sid:
+		if col == null or not visible_sectors.has(col.sector_id):
 			continue
-		var cw: Vector3 = _world_of(float(col.cell.x), float(col.cell.y)) - _mid
+		var cs: Sector = world.get_sector(col.sector_id)
+		var shift: Vector3 = _sector_shift(world, col.sector_id)
+		var cw: Vector3 = _world_of(float(col.cell.x), float(col.cell.y)) - _mid + shift
 		var cm := _make_colony_mesh()
-		cm.position = Vector3(cw.x, _column_h_member(col.cell) * STEP, cw.z)
+		cm.position = Vector3(cw.x, _column_h(cs, col.cell.x, col.cell.y, _built_data) * STEP, cw.z)
 		_struct_root.add_child(cm)
 		for b: Building in col.buildings:
-			if b.sector_id != sid:
+			if b.sector_id != col.sector_id:
 				continue
-			var bw: Vector3 = _world_of(float(b.cell.x), float(b.cell.y)) - _mid
+			var bw: Vector3 = _world_of(float(b.cell.x), float(b.cell.y)) - _mid + shift
 			var bm := _make_building_mesh(b.type_id, b.complete)
-			bm.position = Vector3(bw.x, _column_h_member(b.cell) * STEP, bw.z)
+			bm.position = Vector3(bw.x, _column_h(cs, b.cell.x, b.cell.y, _built_data) * STEP, bw.z)
 			_struct_root.add_child(bm)
+
+
+## Этап F: смещение локального мира соседнего сектора относительно текущего вида.
+func _sector_shift(world: WorldState, target_sid: int) -> Vector3:
+	if target_sid == _built_sid or world == null:
+		return Vector3.ZERO
+	var a: Sector = world.get_sector(_built_sid)
+	var b: Sector = world.get_sector(target_sid)
+	if a == null or b == null:
+		return Vector3.ZERO
+	var o: Vector2 = HexGrid.to_pixel((b.hex_pos - a.hex_pos) * WorldCoords.SPAN, 1.0)
+	return Vector3(o.x, 0.0, o.y)
 
 func _column_h_member(cell: Vector2i) -> float:
 	if _pick_sector == null:
@@ -542,7 +561,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 	var seen: Dictionary = {}
 	for uid: int in world.units:
 		var u: Unit = world.units[uid] as Unit
-		if u == null or u.sector_id != sid:
+		if u == null or (u.sector_id != sid and not sector.neighbors.has(u.sector_id)):
 			continue
 		seen[uid] = true
 		var node: Node3D = _unit_nodes.get(uid) as Node3D
@@ -591,18 +610,23 @@ func _selection_ring_at(index: int) -> MeshInstance3D:
 
 func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) -> void:
 	var frac: float = clampf(u.move_progress, 0.0, 1.0) if u.is_moving() else 0.0
-	var h0: float = _column_h(sector, u.cell.x, u.cell.y, _built_data)
+	var world_ref: WorldState = screen.session.world if screen != null and screen.session != null else null
+	var us: Sector = world_ref.get_sector(u.sector_id) if world_ref != null else sector
+	if us == null:
+		us = sector
+	var shift: Vector3 = _sector_shift(world_ref, u.sector_id) if world_ref != null else Vector3.ZERO
+	var h0: float = _column_h(us, u.cell.x, u.cell.y, _built_data)
 	# Этап D: интерполируем МИРОВЫЕ координаты между центром текущего гекса и следующего.
 	# Раньше x,z стояли в центре текущего гекса до входа в следующий — фигурка «перескакивала».
-	var wa: Vector3 = _world_of(float(u.cell.x), float(u.cell.y)) - _mid
+	var wa: Vector3 = _world_of(float(u.cell.x), float(u.cell.y)) - _mid + shift
 	var target: Vector3 = Vector3(wa.x, h0 * STEP, wa.z)
 	if u.is_moving():
 		var nc: Vector2i = u.next_cell()
-		var wb: Vector3 = _world_of(float(nc.x), float(nc.y)) - _mid
-		var h1: float = _column_h(sector, nc.x, nc.y, _built_data)
+		var wb: Vector3 = _world_of(float(nc.x), float(nc.y)) - _mid + shift
+		var h1: float = _column_h(us, nc.x, nc.y, _built_data)
 		target = Vector3(lerpf(wa.x, wb.x, frac), lerpf(h0, h1, frac) * STEP, lerpf(wa.z, wb.z, frac))
 	# Этап D: несколько колонистов одного гекса расходятся по кольцу, чтобы не сливаться в одну фигурку.
-	var here: SectorCell = sector.cell_at_vec(u.cell)
+	var here: SectorCell = us.cell_at_vec(u.cell)
 	if here != null and here.unit_ids.size() > 1:
 		var slot: int = here.unit_ids.find(u.id)
 		if slot >= 0:
