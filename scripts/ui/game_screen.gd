@@ -1916,12 +1916,37 @@ func _unit_at_cell(cell: Vector2i) -> Unit:
 	if sector == null:
 		return null
 	var c: SectorCell = sector.cell_at_vec(cell)
-	if c == null or c.occupant_kind != "unit":
+	if c == null:
 		return null
-	var u: Unit = session.world.units.get(c.occupant_id, null) as Unit
+	var uid: int = c.occupant_id if c.occupant_kind == "unit" else (c.unit_ids[0] if not c.unit_ids.is_empty() else 0)
+	if uid == 0:
+		return null
+	var u: Unit = session.world.units.get(uid, null) as Unit
 	if u == null or u.owner != LOCAL_PLAYER:
 		return null
 	return u
+
+
+## Этап D: из нескольких колонистов одной клетки выбрать того, чья 3D-фигурка ближе к клику.
+func _nearest_unit_in_cell(cell: Vector2i, pos: Vector2, fallback: Unit) -> Unit:
+	var sector: Sector = session.world.get_sector(sector_id)
+	if sector == null or _view3d == null:
+		return fallback
+	var c: SectorCell = sector.cell_at_vec(cell)
+	if c == null or c.unit_ids.size() <= 1:
+		return fallback
+	var best: Unit = fallback
+	var best_d: float = INF
+	for uid2: int in c.unit_ids:
+		var cand: Unit = session.world.units.get(uid2, null) as Unit
+		if cand == null or cand.owner != LOCAL_PLAYER or cand.sector_id != sector_id or not cand.is_colonist():
+			continue
+		var sp: Vector2 = _view3d.unit_screen_pos(uid2)
+		var d: float = sp.distance_to(pos)
+		if d < best_d:
+			best_d = d
+			best = cand
+	return best
 
 
 ## Все юниты местного игрока этого сектора, попавшие в прямоугольник экрана.
@@ -2025,6 +2050,9 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 
 	_selected = cell
 	var unit: Unit = _unit_at_cell(cell)
+	if unit != null:
+		# Этап D: в клетке может быть до 6 колонистов — выбираем ближайшего к курсору.
+		unit = _nearest_unit_in_cell(cell, pos, unit)
 	_selected_building_id = 0
 	if unit == null:
 		var tap_cell: SectorCell = session.world.get_sector(sector_id).cell_at_vec(cell)
