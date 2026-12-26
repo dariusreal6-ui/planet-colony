@@ -274,6 +274,9 @@ func _refresh_production(world: WorldState) -> void:
 		var workers_lbl: Label = row.get("workers") as Label
 		if workers_lbl != null:
 			workers_lbl.text = _building_workers_text(world, b)
+		var storage_lbl: Label = row.get("storage") as Label
+		if storage_lbl != null:
+			storage_lbl.text = _building_storage_text(b)
 		var current: String = _effective_recipe(b)
 		for rid: Variant in buttons.keys():
 			var rb: Button = buttons[rid] as Button
@@ -303,6 +306,10 @@ func _rebuild_building_rows(wanted: Array[Building]) -> void:
 		workers_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		workers_lbl.custom_minimum_size = Vector2(INNER_W, 0)
 		holder.add_child(workers_lbl)
+		var storage_lbl: Label = UiTheme.label("", 11, UiTheme.TEXT_DIM)
+		storage_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		storage_lbl.custom_minimum_size = Vector2(INNER_W, 0)
+		holder.add_child(storage_lbl)
 		var grid: GridContainer = GridContainer.new()
 		grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 4)
@@ -322,7 +329,7 @@ func _rebuild_building_rows(wanted: Array[Building]) -> void:
 		dis.pressed.connect(_on_dismantle_pressed.bind(b.id))
 		holder.add_child(dis)
 		_buildings_box.add_child(holder)
-		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "workers": workers_lbl, "buttons": buttons, "dismantle": dis}
+		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "workers": workers_lbl, "storage": storage_lbl, "buttons": buttons, "dismantle": dis}
 
 
 ## Этап R: ячейки работников здания — кто физически находится внутри и какую роль выполняет.
@@ -341,6 +348,18 @@ func _building_workers_text(world: WorldState, b: Building) -> String:
 				var role: String = "шахтёр" if (u.order_kind == Unit.ORDER_MINE or u.order_kind == Unit.ORDER_HAUL) else "работник"
 				names.append("%s (%s)" % [u.name if u.name != "" else "колонист", role])
 	return "Работники %d/%d: %s" % [names.size(), b.worker_slots, ", ".join(names) if not names.is_empty() else "— свободно"]
+
+
+func _building_storage_text(b: Building) -> String:
+	if b.storage_slots <= 0:
+		return "Склад: не предусмотрен"
+	if b.storage.is_empty():
+		return "Склад %d: пусто" % b.storage_slots
+	var parts: PackedStringArray = PackedStringArray()
+	for rid: Variant in b.storage.keys():
+		var title: String = String(data.resource_entry(String(rid)).get("title", rid))
+		parts.append("%s ×%.1f" % [title, float(b.storage[rid])])
+	return "Склад %d: %s" % [b.storage_slots, ", ".join(parts)]
 
 
 func _effective_recipe(b: Building) -> String:

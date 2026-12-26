@@ -98,7 +98,7 @@ func _tick_building(world: WorldState, b: Building, dt: float) -> void:
 	if scrap_chance > 0.0 and world.rng_for_system("production").chance(scrap_chance):
 		return  # брак: вход списан, выхода нет
 	var quality: float = clampf(1.0 + float(recipe.get("quality_per_level", 0.0)) * float(maxi(best_level - 1, 0)), 1.0, float(recipe.get("max_quality", 1.0)))
-	_add_to_store(world, owner_id, colony, output, quality)
+	_add_to_store(world, owner_id, colony, output, quality, b)
 
 
 ## Работники здания: ORDER_PRODUCE, order_task_id == building.id, рядом (Чебышёв <= 1).
@@ -132,7 +132,7 @@ func _first_key(d: Dictionary) -> String:
 
 
 ## Положить выход рецепта на склад игрока (с учётом качества).
-func _add_to_store(world: WorldState, player_id: int, colony: Colony, output: Dictionary, quality: float) -> void:
+func _add_to_store(world: WorldState, player_id: int, colony: Colony, output: Dictionary, quality: float, building: Building = null) -> void:
 	var piles: Array[Stockpile] = world.stockpiles_of(player_id)
 	for res_id: Variant in output.keys():
 		var amount: float = float(output[res_id]) * quality
@@ -142,3 +142,8 @@ func _add_to_store(world: WorldState, player_id: int, colony: Colony, output: Di
 			piles[0].add_stock(String(res_id), amount)
 		else:
 			colony.add_stock(String(res_id), amount)
+		# Этап R: учёт выработанной продукции в складских ячейках самого здания.
+		if building != null:
+			var rid: String = String(res_id)
+			if building.storage.has(rid) or building.storage.size() < building.storage_slots:
+				building.storage[rid] = float(building.storage.get(rid, 0.0)) + amount
