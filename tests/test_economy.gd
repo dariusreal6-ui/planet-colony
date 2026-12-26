@@ -14,6 +14,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_map_sector_occupants() and ok
 	ok = _test_weekly_schedule() and ok
 	ok = _test_sector_portals() and ok
+	ok = _test_auto_sector_crossing() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -420,7 +421,70 @@ static func _test_sector_portals() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 7. UI панели управления
+# ---------------------------------------------------------------- 7. Этап E: автоматический переход приказа MOVE через грань
+
+static func _test_auto_sector_crossing() -> bool:
+	var t: MiniTest = MiniTest.new("Этап E: колонист автоматически переходит в соседний сектор и обратно")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = GameSession.new(data.default_seed(), data, [])
+	var w: WorldState = session.world
+	var center: Sector = w.get_sector(0)
+	var chosen: Dictionary = {}
+	var prev_cell: Vector2i = Vector2i(-1, -1)
+	for port: Dictionary in SectorPortals.portals_of(w.planet, 0):
+		var from: Vector2i = port["from"] as Vector2i
+		var dir: Vector2i = port["dir"] as Vector2i
+		if not center.cell_at_vec(from).passable:
+			continue
+		var prev_ax: Vector2i = HexGrid.offset_to_axial(from.x, from.y) - dir
+		var cand: Vector2i = HexGrid.axial_to_offset(prev_ax)
+		var pc: SectorCell = center.cell_at_vec(cand)
+		if pc != null and pc.passable and pc.is_free() and SectorPortals.in_island(center, cand):
+			chosen = port
+			prev_cell = cand
+			break
+	t.check(not chosen.is_empty(), "найдена внутренняя клетка перед проходимым портом центрального сектора")
+	if chosen.is_empty():
+		return t.finish()
+	var from_cell: Vector2i = chosen["from"] as Vector2i
+	var dir_out: Vector2i = chosen["dir"] as Vector2i
+	var nb_id: int = int(chosen["neighbor_id"])
+	var entry: Vector2i = chosen["to"] as Vector2i
+	var u: Unit = w.spawn_unit(1, 0, prev_cell, data)
+	t.check(session.commands.execute(Command.make_move(1, [u.id], from_cell)).get("ok", false), "MOVE к крайнему гексу принят")
+	var guard: int = 0
+	while u.sector_id == 0 and guard < 60:
+		session.sim.step(0.1)
+		guard += 1
+	t.equal(u.sector_id, nb_id, "дойдя до края, колонист автоматически перешёл в соседний сектор")
+	t.equal(u.cell, entry, "он оказался в парной клетке входа соседнего гекса")
+	t.equal(u.order_kind, Unit.ORDER_NONE, "обычный MOVE завершён уже в новом секторе")
+	t.check(w.get_sector(0).cell_at_vec(from_cell) != null and not w.get_sector(0).cell_at_vec(from_cell).unit_ids.has(u.id), "старая клетка освобождена")
+	t.check(w.get_sector(nb_id).cell_at_vec(entry).unit_ids.has(u.id), "новая клетка занята колонистом")
+	t.check(w.decision_log.last_for_unit(u.id).contains("через порт"), "переход записан в журнал решений")
+	# Обратный переход: заходим на клетку входа с внутренней стороны соседа и шагаем обратно наружу.
+	var neighbor: Sector = w.get_sector(nb_id)
+	var dir_back: Vector2i = -dir_out
+	var inward_ax: Vector2i = HexGrid.offset_to_axial(entry.x, entry.y) - dir_back
+	var inward: Vector2i = HexGrid.axial_to_offset(inward_ax)
+	t.check(neighbor.cell_at_vec(inward) != null and neighbor.cell_at_vec(inward).passable, "в соседнем секторе есть проходимая клетка перед обратным портом")
+	t.check(session.sim.movement.issue_move(w, u, inward), "путь вглубь соседнего сектора найден")
+	guard = 0
+	while u.cell != inward and guard < 30:
+		session.sim.step(0.1)
+		guard += 1
+	t.equal(u.sector_id, nb_id, "пока идёт вглубь, колонист остаётся в соседнем секторе")
+	t.check(bool(session.commands.execute(Command.make_move(1, [u.id], entry)).get("ok", false)), "MOVE к обратному порту принят")
+	guard = 0
+	while u.sector_id == nb_id and guard < 40:
+		session.sim.step(0.1)
+		guard += 1
+	t.equal(u.sector_id, 0, "обратный шаг через ту же грань вернул колониста в исходный сектор")
+	t.equal(u.cell, from_cell, "обратный переход привёл в исходную пограничную клетку")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 8. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])

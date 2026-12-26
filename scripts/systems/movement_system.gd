@@ -48,6 +48,7 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 	u.move_progress += u.speed * dt
 	# За один тик юнит может пройти несколько клеток, если скорость велика.
 	var guard: int = 0
+	var last_from: Vector2i = u.cell
 	while u.move_progress >= 1.0 and not u.path.is_empty() and guard < 64:
 		guard += 1
 		var next: Vector2i = u.path[0]
@@ -78,6 +79,7 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 		var cur: SectorCell = sector.cell_at_vec(u.cell)
 		if cur != null:
 			cur.remove_unit(u.id)
+		last_from = u.cell
 		u.cell = next
 		ncell.add_unit(u.id, _data.max_units_per_cell())
 		u.path.remove_at(0)
@@ -89,6 +91,13 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 	# Приказ движения выполнен: либо берём следующий из очереди (Shift+действие),
 	# либо юнит свободен (order_kind сбрасывается для приказов движения).
 	if u.path.is_empty() and u.is_move_order():
+		# Этап E: обычный MOVE, дошедший до края гекса, автоматически пересекает грань
+		# через парный порт соседнего сектора. Заполненный порт заставляет ждать.
+		if u.order_kind == Unit.ORDER_MOVE and _try_cross_sector(world, u, last_from, u.cell):
+			u.order_kind = Unit.ORDER_NONE
+			u.order_cell = Vector2i(-1, -1)
+			u.render_pos = Vector2(u.cell.x, u.cell.y)
+			return
 		if not _take_queued_order(world, u):
 			u.order_kind = Unit.ORDER_NONE
 			u.order_cell = Vector2i(-1, -1)
@@ -97,6 +106,36 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 		u.render_pos = Vector2(u.cell.x, u.cell.y).lerp(Vector2(u.next_cell().x, u.next_cell().y), clampf(u.move_progress, 0.0, 1.0))
 	else:
 		u.render_pos = Vector2(u.cell.x, u.cell.y)
+
+
+## Этап E: автоматический переход через грань по последнему шагу внутри сектора.
+func _try_cross_sector(world: WorldState, u: Unit, from_cell: Vector2i, to_cell: Vector2i) -> bool:
+	if world.planet == null or from_cell == to_cell:
+		return false
+	var old_sector: Sector = world.get_sector(u.sector_id)
+	if old_sector == null:
+		return false
+	var dir: Vector2i = SectorPortals.step_direction(from_cell, to_cell, old_sector)
+	if dir == Vector2i.ZERO:
+		return false
+	var neighbor: Sector = world.planet.sector_at_hex(old_sector.hex_pos + dir)
+	if neighbor == null:
+		return false
+	var target: Vector2i = SectorPortals.crossing_target(old_sector, neighbor, to_cell, dir)
+	if target.x < 0:
+		return false
+	var ncell: SectorCell = neighbor.cell_at_vec(target)
+	if ncell == null or not ncell.can_unit_enter(_data.max_units_per_cell()):
+		return false
+	old_sector.cell_at_vec(to_cell).remove_unit(u.id)
+	u.sector_id = neighbor.id
+	u.cell = target
+	u.path.clear()
+	u.move_progress = 0.0
+	u.blocked_ticks = 0
+	ncell.add_unit(u.id, _data.max_units_per_cell())
+	world.log_decision(u, "travel", "перешёл в сектор %d через порт (%d;%d)" % [neighbor.id + 1, target.x, target.y])
+	return true
 
 
 ## Этап 3: попытка обойти занятую клетку. Возвращает REROUTE_*:
