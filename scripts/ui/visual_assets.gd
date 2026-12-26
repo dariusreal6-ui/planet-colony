@@ -233,6 +233,115 @@ static func _vband(img: Image, x: int, y0: int, y1: int, alpha: float) -> void:
 		img.set_pixel(x, y, c.lerp(Color(0.04, 0.06, 0.1), alpha))
 
 
+# ---------------------------------------------------------------- Гекс-тайлы (вид поселения)
+
+## Размер канваса гекс-тайла (pointy-top): высота = 2*R, ширина с запасом на контур.
+const HEX_TEX_W: int = 56
+const HEX_TEX_H: int = 64
+const HEX_TEX_R: float = 32.0
+
+## Текстурированный гекс рельефа: пятна шума (ValueNoise), детали в стиле референса
+## (ельки в лесу, скалы со снегом, штрихи травы, рябь воды) и мягкое затемнение к краям.
+## Форма гекса задается кубической метрикой: точка внутри, если max(|q|,|r|,|q+r|) <= 1.
+## Кэшируется по (terrain, variation). Только вид.
+static func hex_tile(data: GameData, terrain_id: String, variation: int) -> Texture2D:
+	var key: String = "hex|%s|%d" % [terrain_id, variation]
+	if _tiles.has(key):
+		return _tiles[key] as Texture2D
+	var img: Image = _canvas(HEX_TEX_W, HEX_TEX_H)
+	var cx: float = float(HEX_TEX_W) * 0.5
+	var cy: float = float(HEX_TEX_H) * 0.5
+	var base: Color = terrain_color(data, terrain_id)
+	if _is_water_id(terrain_id):
+		base = base.lerp(Color("#cfe2ee"), 0.35)
+	var nz: ValueNoise = ValueNoise.new(WorldState.fnv1a_32("hexn|%s|%d" % [terrain_id, variation]))
+	var rng: DetRng = DetRng.new(WorldState.fnv1a_32("hexd|%s|%d" % [terrain_id, variation]))
+	for y: int in range(HEX_TEX_H):
+		for x: int in range(HEX_TEX_W):
+			var dx: float = float(x) + 0.5 - cx
+			var dy: float = float(y) + 0.5 - cy
+			var qf: float = (sqrt(3.0) / 3.0 * dx - dy / 3.0) / HEX_TEX_R
+			var rf: float = (2.0 / 3.0 * dy) / HEX_TEX_R
+			var d: float = maxf(absf(qf), maxf(absf(rf), absf(qf + rf)))
+			if d > 1.0:
+				continue
+			var blot: float = nz.fbm(dx * 0.09, dy * 0.09, 3)
+			var fine: float = nz.fbm(dx * 0.45 + 7.0, dy * 0.45 + 3.0, 1)
+			var shade: float = 0.90 + blot * 0.18 + (fine - 0.5) * 0.06
+			var c: Color = Color(clampf(base.r * shade, 0.0, 1.0), clampf(base.g * shade, 0.0, 1.0), clampf(base.b * shade, 0.0, 1.0))
+			if d > 0.90:
+				var t: float = clampf((d - 0.90) / 0.10, 0.0, 1.0)
+				c = c.lerp(Color(0.05, 0.08, 0.12), 0.26 * t)
+			img.set_pixel(x, y, c)
+	_details_hex(img, terrain_id, base, rng)
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_tiles[key] = tex
+	return tex
+
+
+static func _is_water_id(t: String) -> bool:
+	return t.find("water") >= 0 or t.find("river") >= 0 or t.find("lake") >= 0
+
+
+## Детали внутри гекс-тайла (все цвета непрозрачные — set_pixel заменяет пиксель целиком).
+static func _details_hex(img: Image, terrain_id: String, base: Color, rng: DetRng) -> void:
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	match terrain_id:
+		"forest":
+			# Ельки с тёмной подложкой-контуром и коротким стволом.
+			for i: int in range(5):
+				var fx: float = 11.0 + rng.randf() * (float(w) - 22.0)
+				var fy: float = 28.0 + rng.randf() * (float(h) - 36.0)
+				var fh: float = 12.0 + rng.randf() * 6.0
+				_tri(img, fx, fy - fh, fy + 3.0, fh * 0.45, Color("#17281c"))
+				_tri(img, fx, fy - fh + 1.0, fy + 2.0, fh * 0.36, Color("#2e5d33"))
+				_rect(img, int(fx) - 1, int(fy) + 3, 2, 3, Color("#3d2c18"))
+		"mountain":
+			# Две скалы со снежными шапками и тёмным контуром.
+			for i: int in range(2):
+				var mx: float = 15.0 + float(i) * 17.0
+				var mt: float = 22.0 + rng.randf() * 8.0
+				var mb: float = float(h) - 8.0
+				_tri(img, mx, mt, mb, 12.0, Color("#20242c"))
+				_tri(img, mx, mt + 1.0, mb, 10.5, Color("#8a8f99"))
+				_snow(img, mx, mt + 1.0, mb, 10.5, 7.0)
+		"hills":
+			# Холмистые штрихи и кочки.
+			for i: int in range(14):
+				var hx: int = rng.randi_range(3, w - 7)
+				var hy: int = rng.randi_range(8, h - 10)
+				_rect(img, hx, hy, rng.randi_range(2, 4), 1, base.darkened(0.22))
+			for i: int in range(6):
+				var kx: int = rng.randi_range(4, w - 6)
+				var ky: int = rng.randi_range(10, h - 12)
+				_rect(img, kx, ky, 2, 2, base.lightened(0.10))
+		"land", "lowland":
+			# Трава: короткие штрихи темнее и точки светлее.
+			for i: int in range(26):
+				var gx: int = rng.randi_range(2, w - 4)
+				var gy: int = rng.randi_range(8, h - 10)
+				_rect(img, gx, gy, 1, rng.randi_range(2, 3), base.darkened(0.18))
+			for i: int in range(9):
+				var lx: int = rng.randi_range(3, w - 5)
+				var ly: int = rng.randi_range(8, h - 10)
+				_rect(img, lx, ly, 2, 1, base.lightened(0.12))
+		"water":
+			# Рябь: светлые чёрточки в два ряда.
+			for i: int in range(5):
+				var wx: int = rng.randi_range(4, w - 15)
+				var wy: int = rng.randi_range(8, h - 12)
+				var wl: int = rng.randi_range(5, 9)
+				_rect(img, wx, wy, wl, 1, base.lightened(0.32))
+				_rect(img, wx + 2, wy + 2, maxi(3, wl - 3), 1, base.lightened(0.18))
+		_:
+			# Нейтральный рельеф: редкие пятна.
+			for i: int in range(10):
+				var nx2: int = rng.randi_range(3, w - 6)
+				var ny2: int = rng.randi_range(8, h - 10)
+				_rect(img, nx2, ny2, 2, 2, base.darkened(0.14))
+
+
 # ---------------------------------------------------------------- Спрайты объектов
 
 static func _canvas(w: int, h: int) -> Image:

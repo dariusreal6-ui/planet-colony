@@ -18,6 +18,9 @@ extends Control
 signal menu_requested
 
 const CELL_SIZE: int = 32
+## Масштаб спрайтов ресурсов: крупнее гекса, объекты слегка выходят за границы —
+## сетка читается меньше, сцена живее (как в референсе).
+const RESOURCE_SCALE: float = 1.7
 const HUD_HEIGHT: int = 54
 const ZOOM_MIN: float = 0.65
 const ZOOM_MAX: float = 2.2
@@ -809,8 +812,10 @@ func _draw_grid() -> void:
 	var view: Rect2 = Rect2(Vector2.ZERO, gs.size)
 	var f: float = px / float(maxi(1, VisualAssets.tile_size(data)))
 
-	# --- 1) Тайлы-гексы: «остров» в форме большого шестиугольника; вода —
-	# приглушённая с тёмным контуром берега (как в референсе) ---
+	# --- 1) Тайлы-гексы: текстурированные (шум, детали рельефа, мягкие края) —
+	# сетка не читается как шахматная доска ---
+	var hex_w: float = float(VisualAssets.HEX_TEX_W) * (2.0 * px / float(VisualAssets.HEX_TEX_H))
+	var hex_h: float = 2.0 * px
 	for y: int in range(sector.height):
 		for x: int in range(sector.width):
 			if not _in_island(sector, x, y):
@@ -819,26 +824,11 @@ func _draw_grid() -> void:
 			if c == null:
 				continue
 			var hex_center: Vector2 = origin + _hex_offset(x, y, px) + Vector2(px * sqrt(3.0) * 0.5, px)
-			var rect: Rect2 = Rect2(hex_center - Vector2(px, px), Vector2(px * 2.0, px * 2.0))
-			if not view.intersects(rect):
+			var rect: Rect2 = Rect2(hex_center - Vector2(hex_w, hex_h) * 0.5, Vector2(hex_w, hex_h))
+			if not view.intersects(rect.grow(2.0)):
 				continue
 			var v: int = VisualAssets.variant_for(world_seed, x, y, sector_id)
-			var pts: PackedVector2Array = HexGrid.polygon(hex_center, px * 0.98)
-			if _is_water_terrain(c.terrain):
-				# Вода: светлая матовая заливка, тёмный берег, блик в центре.
-				var wbase: Color = VisualAssets.terrain_color(data, c.terrain)
-				var wf: Color = wbase.lerp(Color("#cfe2ee"), 0.42)
-				gs.draw_colored_polygon(pts, wf)
-				gs.draw_polyline(_hex_outline_local(pts), Color("#1d3a55", 0.95), 3.0, true)
-				gs.draw_polyline(_hex_outline_local(HexGrid.polygon(hex_center, px * 0.72)), Color(1, 1, 1, 0.16), 1.5, true)
-			else:
-				var base: Color = VisualAssets.terrain_color(data, c.terrain)
-				if base == Color.WHITE or base == Color.BLACK:
-					base = Color("#7fa05a")
-				var shade: float = 0.94 + float(v) * 0.03
-				var fill: Color = Color(clampf(base.r * shade, 0.0, 1.0), clampf(base.g * shade, 0.0, 1.0), clampf(base.b * shade, 0.0, 1.0))
-				gs.draw_colored_polygon(pts, fill)
-				gs.draw_polyline(_hex_outline_local(pts), Color(0.05, 0.08, 0.14, 0.45), 1.0, true)
+			gs.draw_texture_rect(VisualAssets.hex_tile(data, c.terrain, v), rect, false)
 
 	# --- 1b) Реки (вид): извилистые ленты вдоль узкой полосы шума — тёмный берег
 	# и светлая сердцевина, как в референсе. Ничего не пишут в мир.
@@ -894,16 +884,16 @@ func _draw_grid() -> void:
 				elif c2.amount > 0.0:
 					ratio = 1.0
 				var spr: Texture2D = VisualAssets.resource_sprite(c2.resource, ratio, data)
-				var h: float = 28.0 * f
-				var wd: float = 24.0 * f
+				var h: float = 28.0 * f * RESOURCE_SCALE
+				var wd: float = 24.0 * f * RESOURCE_SCALE
 				gs.draw_texture_rect(shadow, Rect2(center + Vector2(-wd * 0.5, px * 0.05), Vector2(wd, px * 0.3)), false, Color(1, 1, 1, 1))
 				gs.draw_texture_rect(spr, Rect2(center + Vector2(-wd * 0.5, px * 0.38 - h), Vector2(wd, h)), false)
 			if c2.occupant_kind == "building":
 				var b: Building = w.get_building(c2.occupant_id)
 				if b != null:
 					var bspr: Texture2D = VisualAssets.building_sprite(b.type_id, data)
-					var bw: float = 38.0 * f
-					var bh: float = 36.0 * f
+					var bw: float = 38.0 * f * 1.25
+					var bh: float = 36.0 * f * 1.25
 					var base_y: float = center.y + px * 0.42
 					gs.draw_texture_rect(shadow, Rect2(Vector2(center.x - bw * 0.5, base_y - px * 0.14), Vector2(bw, px * 0.34)), false)
 					gs.draw_texture_rect(bspr, Rect2(Vector2(center.x - bw * 0.5, base_y - bh), Vector2(bw, bh)), false, Color(1, 1, 1, 0.62) if not b.complete else Color.WHITE)
@@ -922,8 +912,8 @@ func _draw_grid() -> void:
 		var fid_c: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
 		var col_color: Color = data.faction_color(fid_c)
 		var cc: Vector2 = _cell_center(sector, colony.cell)
-		var cw: float = 38.0 * f * 1.15
-		var ch: float = 36.0 * f * 1.15
+		var cw: float = 38.0 * f * 1.4
+		var ch: float = 36.0 * f * 1.4
 		var cbase: float = cc.y + px * 0.45
 		gs.draw_texture_rect(shadow, Rect2(Vector2(cc.x - cw * 0.5, cbase - px * 0.16), Vector2(cw, px * 0.38)), false)
 		gs.draw_texture_rect(VisualAssets.building_sprite("settlement", data, col_color), Rect2(Vector2(cc.x - cw * 0.5, cbase - ch), Vector2(cw, ch)), false)
@@ -959,12 +949,17 @@ func _draw_grid() -> void:
 		var pos: Vector2 = vis
 		if not view.grow(px).has_point(target):
 			continue
+		# Idle-анимация: стоящий колонист слегка «дышит» (покачивание по вертикали),
+		# у идущего уже есть кадры походки — сцена не выглядит застывшей.
+		var bob: float = 0.0
+		if not u.is_moving():
+			bob = (0.5 + 0.5 * sin(_now * 2.4 + float(u.id % 9) * 1.7)) * 1.8
 		var params: Dictionary = _colonist_params(u, world_seed)
 		var uspr: Texture2D = VisualAssets.colonist_sprite(params)
-		var uw: float = float(uspr.get_width()) * f
-		var uh: float = float(uspr.get_height()) * f
+		var uw: float = float(uspr.get_width()) * f * 1.25
+		var uh: float = float(uspr.get_height()) * f * 1.25
 		gs.draw_texture_rect(shadow, Rect2(pos + Vector2(-uw * 0.6, px * 0.08), Vector2(uw * 1.2, px * 0.26)), false)
-		gs.draw_texture_rect(uspr, Rect2(pos + Vector2(-uw * 0.5, px * 0.34 - uh), Vector2(uw, uh)), false)
+		gs.draw_texture_rect(uspr, Rect2(pos + Vector2(-uw * 0.5, px * 0.34 - uh - bob), Vector2(uw, uh)), false)
 		var owner_fid: String = VisualAssets.faction_for_owner(w, u.owner, faction_id)
 		var owner_col: Color = data.faction_color(owner_fid)
 		if selection.has_unit(u.id):
