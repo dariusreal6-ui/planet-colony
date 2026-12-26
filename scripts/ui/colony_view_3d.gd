@@ -122,13 +122,27 @@ func _column_h(sector: Sector, x: int, y: int, data: GameData) -> float:
 static func _world_of(x: float, y: float) -> Vector3:
 	return Vector3(HEXW * (x + 0.5 * float(int(absi(roundi(y))) & 1)), 0.0, 1.5 * R * y)
 
+## Широкая крышка: перекрывает щели в стыках трёх гексов (радиус > колонки).
+var _cap_geo: CylinderMesh = null
+
+func _cap_mesh() -> CylinderMesh:
+	if _cap_geo == null:
+		var m := CylinderMesh.new()
+		m.top_radius = 1.012
+		m.bottom_radius = 1.012
+		m.height = 0.06
+		m.radial_segments = 6
+		_cap_geo = m
+	return _cap_geo
+
+
 func _hex_mesh(hgt: float) -> CylinderMesh:
 	var key: int = int(round(hgt * 40.0))
 	if _geo_cache.has(key):
 		return _geo_cache[key] as CylinderMesh
 	var m := CylinderMesh.new()
-	m.top_radius = 0.998
-	m.bottom_radius = 0.998
+	m.top_radius = 1.0
+	m.bottom_radius = 1.0
 	m.height = hgt
 	m.radial_segments = 6
 	_geo_cache[key] = m
@@ -196,14 +210,14 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 	_terrain_root.add_child(mi)
 	if not water:
 		var cap := MeshInstance3D.new()
-		cap.mesh = _hex_mesh(0.06)
+		cap.mesh = _cap_mesh()
 		var cap_mat := StandardMaterial3D.new()
 		var te: Dictionary = _built_data.terrain_entry(c.terrain) if _built_data != null else {}
 		var base: Color = Color(str(te.get("color", "#8fae5e"))) if te.has("color") else Color("8fae5e")
 		cap_mat.albedo_color = _vary(base, _h2(x + 91, y + 37), 0.14)
 		cap_mat.roughness = 0.95
 		cap.material_override = cap_mat
-		cap.position = Vector3(w.x, top_y + 0.02, w.z)
+		cap.position = Vector3(w.x, top_y + 0.02 + (_h2(x * 13, y * 7) - 0.5) * 0.006, w.z)
 		_terrain_root.add_child(cap)
 	if c.resource != "" and c.amount > 0.0:
 		_add_resource(c, w, top_y, v)
