@@ -1218,8 +1218,13 @@ func _update_hud() -> void:
 		head += "   •   tick %d   •   seed %d   •   hash %d" % [w.tick, world_seed, w.state_hash()]
 	_hud_label.text = head
 	if _stock_label != null:
-		_stock_label.text = "Склад: дерево %.0f  ·  железо %.0f  ·  металлы %.0f" % [
-			w.planet.total_resource("wood"), w.planet.total_resource("iron"), w.planet.total_resource("metal")]
+		var own_colony: Colony = w.colony_in_sector(sector_id)
+		if own_colony != null and own_colony.owner == LOCAL_PLAYER:
+			_stock_label.text = "Склад: дерево %.0f  ·  железо %.0f  ·  металлы %.0f  ·  доски %.0f" % [
+				own_colony.stock_of("wood"), own_colony.stock_of("iron"),
+				own_colony.stock_of("metal"), own_colony.stock_of("planks")]
+		else:
+			_stock_label.text = "Склад: нет своей колонии в секторе"
 	var sector: Sector = w.get_sector(sector_id)
 	if sector != null:
 		_sector_label.text = "Сектор %d/%d%s  •  %s" % [

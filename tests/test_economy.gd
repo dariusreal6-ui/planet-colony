@@ -25,6 +25,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_world_gen_settings() and ok
 	ok = _test_worldgen_integration() and ok
 	ok = _test_sleep_in_house() and ok
+	ok = _test_build_auto_roles() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -904,7 +905,43 @@ static func _test_sleep_in_house() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 18. UI панели управления
+# ---------------------------------------------------------------- 18. R: автоподключение строителей
+
+static func _test_build_auto_roles() -> bool:
+	var t: MiniTest = MiniTest.new("Стройка: первый заказ сам включает стартовые роли и дом достраивается")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = GameSession.new(data.default_seed(), data, [])
+	var w: WorldState = session.world
+	var colony: Colony = w.colonies.values()[0] as Colony
+	var target: Vector2i = Vector2i(-1, -1)
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 0)]:
+		var cand: Vector2i = colony.cell + d
+		var cc: SectorCell = w.get_sector(colony.sector_id).cell_at_vec(cand)
+		if cc != null and cc.passable and cc.is_free():
+			target = cand
+			break
+	t.check(target.x >= 0, "найдена свободная клетка рядом с колонией")
+	var res: Dictionary = session.commands.execute(Command.make_build(1, colony.id, "house", target, []))
+	t.check(bool(res.get("ok", false)), "дом поставлен без ручного выбора работников")
+	t.check(bool(res.get("roles_booted", false)), "первый заказ включил стартовые роли автоматически")
+	var builder: Unit = null
+	for k: Variant in w.units:
+		var u: Unit = w.units[k] as Unit
+		if u != null and u.owner == 1 and u.skill_level("construction") > 0 and u.priority_of("construction") > 0:
+			builder = u
+	t.check(builder != null, "есть колонист с навыком стройки и включённым приоритетом")
+	var b: Building = w.get_building(int(res.get("building_id", 0)))
+	TestBehavior._step_at_hour(session, 10)
+	var guard: int = 0
+	while not b.complete and guard < 400:
+		session.sim.step(0.1)
+		guard += 1
+	t.check(b.complete, "дом достроился сам за %d тиков (%.1f с)" % [guard, guard * 0.1])
+	t.near(b.work_done, b.work_required, 1e-6, "работа стройки выполнена полностью")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 19. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])

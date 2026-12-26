@@ -474,8 +474,33 @@ func _do_build(command: Command) -> Dictionary:
 	if default_recipe != "" and building.recipe_id == "":
 		building.recipe_id = default_recipe
 	var task: WorkTask = world.add_work_task(WorkTask.CONSTRUCT, colony.id, cell, float(entry.get("work", 0.0)), building, colony.sector_id, command.player)
+	var roles_booted: bool = _enable_starting_roles_if_idle(colony.owner)
 	var assigned: int = _assign_workers(command.unit_ids, task, cell, entry)
-	return {"ok": true, "reason": "", "building_id": building.id, "task_id": task.id, "workers": assigned}
+	return {"ok": true, "reason": "", "building_id": building.id, "task_id": task.id, "workers": assigned, "roles_booted": roles_booted}
+
+
+## Если у всех колонистов игрока ещё все приоритеты равны нулю (новая партия), первый заказ
+## стройки включает стартовые роли из work_priorities.json → quick_start. Тогда работники
+## действительно подключаются сами, как обещает подсказка, а не ждут ручной настройки.
+func _enable_starting_roles_if_idle(player_id: int) -> bool:
+	var own: Array[Unit] = []
+	for key: Variant in world.units.keys():
+		var u: Unit = world.units[key] as Unit
+		if u != null and u.is_colonist() and u.owner == player_id:
+			own.append(u)
+	if own.is_empty():
+		return false
+	for u0: Unit in own:
+		for w: Variant in u0.priorities.keys():
+			if int(u0.priorities[w]) > 0:
+				return false
+	own.sort_custom(func(a: Unit, b: Unit) -> bool: return a.id < b.id)
+	for i: int in range(own.size()):
+		var prof: Dictionary = data.work_quick_start_profile(i)
+		var pr: Dictionary = prof.get("priorities", {}) as Dictionary
+		for wt: Variant in pr.keys():
+			own[i].priorities[String(wt)] = int(pr[wt])
+	return true
 
 
 ## Этап D: назначить выбранных колонистов на существующую незавершённую стройку.

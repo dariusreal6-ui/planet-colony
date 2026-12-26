@@ -46,6 +46,7 @@ const REASON_TITLES: Dictionary = {
 	"defenders_alive": "живы защитники",
 	"loot_cooldown": "кулдаун после грабежа",
 	"no colonists": "выберите колонистов в поселении",
+	"not explored": "сектор ещё не разведан",
 	"logistics_not_implemented": "логистика ещё не реализована",
 	"alliances_not_implemented": "союзы ещё не реализованы",
 	"combat_not_ready": "бой ещё не готов",
@@ -312,7 +313,10 @@ func _update_hud() -> void:
 		if note != "":
 			_hint.text = ("Нельзя войти в поселение: " if _notice_is_error else "") + note
 		else:
-			_hint.text = "ЛКМ — сектор   •   двойной клик / Enter — войти   •   ПКМ — действия   •   Tab — сектор   •   Esc — меню игры   •   Space пауза   •   −/= скорость   •   колесо — масштаб   •   СКМ — сдвиг"
+			if selection != null and not selection.is_empty():
+				_hint.text = "Выбрано колонистов: %d   •   ЛКМ — отправить отряд в сектор   •   ПКМ — действия   •   Tab — назад   •   Esc — меню" % selection.selected.size()
+			else:
+				_hint.text = "ЛКМ — сектор   •   двойной клик / Enter — войти   •   ПКМ — действия   •   Tab — назад   •   Esc — меню игры   •   Space пауза   •   −/= скорость   •   колесо — масштаб   •   СКМ — сдвиг"
 	if _title != null:
 		_title.text = "Карта планеты"
 
