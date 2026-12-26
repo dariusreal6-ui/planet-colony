@@ -25,6 +25,8 @@ const ORDER_REST: String = "rest"
 const ORDER_TRAVEL: String = "travel"
 ## Этап R: работа шахтёра внутри рудника.
 const ORDER_MINE: String = "mine"
+## Этап R: шахтёр несёт полный груз руды на склад колонии.
+const ORDER_HAUL: String = "haul"
 
 ## Миграция навыков этапа 5: старые id -> новые (набор из 12 навыков skills.json).
 const SKILL_MIGRATION: Dictionary = {"gather": "mining", "build": "construction"}

@@ -54,7 +54,7 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 	movement = MovementSystem.new(p_data)
 	needs = NeedsSystem.new(p_data, movement)
 	schedule = ScheduleSystem.new(p_data, movement)
-	gather = GatherSystem.new(p_data)
+	gather = GatherSystem.new(p_data, movement)
 	skills = SkillsSystem.new(p_data)
 	combat = CombatSystem.new(p_data)
 	construction = ConstructionSystem.new(p_data)

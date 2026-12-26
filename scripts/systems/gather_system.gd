@@ -7,10 +7,12 @@ extends SimSystem
 ## - каждая собранная единица добавляет давление добычи H_t колонии (влияет на плодородие).
 
 var _data: GameData = null
+var _movement: MovementSystem = null
 
 
-func _init(data: GameData) -> void:
+func _init(data: GameData, movement: MovementSystem = null) -> void:
 	_data = data
+	_movement = movement
 
 
 func system_name() -> String:
@@ -22,6 +24,9 @@ func tick(world: WorldState, dt: float) -> void:
 	ids.sort()
 	for key: Variant in ids:
 		var u: Unit = world.units[key]
+		if u.order_kind == Unit.ORDER_HAUL:
+			_haul_mined(world, u)
+			continue
 		if u.order_kind == Unit.ORDER_MINE:
 			_mine_one(world, u, dt)
 			continue
@@ -92,6 +97,8 @@ func _mine_one(world: WorldState, u: Unit, dt: float) -> void:
 	if u.cell != b.cell:
 		return
 	if u.carry_is_full() or (u.carry_amount > 0 and u.carry_type != cell.resource):
+		if u.carry_is_full():
+			_start_mine_haul(world, u, b)
 		return
 	var level: int = u.skill_level("mining")
 	if level <= 0:
@@ -109,6 +116,8 @@ func _mine_one(world: WorldState, u: Unit, dt: float) -> void:
 	if cell.amount <= 1e-6:
 		cell.amount = 0.0
 		_exhaust_mine(cell, b, u)
+		if u.carry_amount > 0:
+			_start_mine_haul(world, u, b)
 
 
 func _exhaust_mine(cell: SectorCell, b: Building, u: Unit) -> void:
@@ -117,3 +126,45 @@ func _exhaust_mine(cell: SectorCell, b: Building, u: Unit) -> void:
 	b.exhausted = true
 	b.recipe_progress = 0.0
 	u.clear_work_order()
+
+
+## Этап R: полные руки — идём к складу колонии, сохраняя привязку к руднику.
+func _start_mine_haul(world: WorldState, u: Unit, b: Building, movement: MovementSystem = null) -> void:
+	var colony: Colony = world.get_colony(u.colony_id)
+	if colony == null:
+		return
+	u.order_kind = Unit.ORDER_HAUL
+	u.order_task_id = b.id
+	u.order_cell = colony.cell
+	u.auto_order = true
+	u.patrol_points.clear()
+	if movement != null and maxi(absi(u.cell.x - colony.cell.x), absi(u.cell.y - colony.cell.y)) > 1:
+		movement.issue_move(world, u, colony.cell)
+	world.log_decision(u, "haul", "несёт %d %s на склад колонии" % [u.carry_amount, u.carry_type])
+
+
+## Этап R: доставка руды на склад и возврат в тот же рудник. Вызывается из GatherSystem.tick;
+## движение к складу/обратно планируется через _movement, переданный системой.
+func _haul_mined(world: WorldState, u: Unit) -> void:
+	var colony: Colony = world.get_colony(u.colony_id)
+	if colony == null or u.carry_amount <= 0:
+		u.clear_orders()
+		return
+	if maxi(absi(u.cell.x - colony.cell.x), absi(u.cell.y - colony.cell.y)) > 1:
+		if _movement != null and not u.is_moving():
+			_movement.issue_move(world, u, colony.cell)
+		return
+	var res_id: String = u.carry_type
+	var taken: Dictionary = u.carry_take(999)
+	var amount: int = int(taken.get("amount", 0))
+	colony.add_stock(res_id, float(amount))
+	world.log_decision(u, "haul", "выложил %d %s на склад" % [amount, res_id])
+	var b: Building = world.get_building(u.order_task_id)
+	if b == null or not b.complete or b.exhausted:
+		u.clear_orders()
+		return
+	u.order_kind = Unit.ORDER_MINE
+	u.order_cell = b.cell
+	u.auto_order = true
+	if _movement != null:
+		_movement.issue_move(world, u, b.cell)

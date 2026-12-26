@@ -707,7 +707,6 @@ static func _test_mine_extraction() -> bool:
 	c.occupant_id = b.id
 	c.occupant_kind = "building"
 	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(4, 4), {"mining": 1})
-	u.carry_capacity = 20
 	u.priorities["mining"] = 2
 	TestBehavior._step_at_hour(session, 10)
 	t.equal(u.order_kind, Unit.ORDER_MINE, "рудник имеет приоритет для шахтёра: назначен ORDER_MINE")
@@ -715,19 +714,23 @@ static func _test_mine_extraction() -> bool:
 	t.check(u.auto_order, "назначение на рудник автоматическое")
 	var iron0: float = colony.stock_of("iron")
 	var guard: int = 0
-	while b.recipe_progress > 0.0 or u.carry_amount < 12:
+	while not (b.exhausted and u.carry_amount == 0 and u.order_kind == Unit.ORDER_NONE):
 		session.sim.step(0.1)
 		guard += 1
-		if guard > 400 or b.exhausted:
+		if guard > 900:
 			break
-	t.check(guard < 400, "добыча завершилась за разумное время (%d тиков)" % guard)
-	t.equal(u.carry_type, "iron", "шахтёр физически несёт железную руду")
-	t.check(u.carry_amount >= 12, "в руках накопилась вся добытая руда (%d)" % u.carry_amount)
+	t.check(guard < 900, "добыча и доставка завершились за разумное время (%d тиков)" % guard)
+	t.check(u.carry_type == "" and u.carry_amount == 0, "после доставки руки шахтёра пусты")
 	t.near(c.amount, 0.0, 1e-6, "конечный запас гекса опустошён")
 	t.check(b.exhausted, "рудник помечен исчерпанным")
 	t.check(c.entry_blocked and not c.can_unit_enter(), "в истощённый рудник нельзя войти новым юнитам")
 	t.equal(u.order_kind, Unit.ORDER_NONE, "после истощения приказ шахтёра завершён")
-	t.near(colony.stock_of("iron"), iron0, 1e-6, "руда пока в руках, а не телепортирована на склад")
+	t.near(colony.stock_of("iron"), iron0 + 12.0, 1e-6, "вся добытая руда физически доставлена на склад колонии (+12)")
+	var haul_log: bool = false
+	for e: Dictionary in w.decision_log.entries():
+		if int(e.get("unit", -1)) == u.id and String(e.get("kind", "")) == "haul":
+			haul_log = true
+	t.check(haul_log, "доставка груза отражена в журнале решений")
 	return t.finish()
 
 

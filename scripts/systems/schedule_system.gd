@@ -96,6 +96,8 @@ func _auto_order_valid(world: WorldState, u: Unit, block: String) -> bool:
 			base_ok = block == Unit.BLOCK_WORK and _odd_valid(u)
 		Unit.ORDER_MINE:
 			base_ok = block == Unit.BLOCK_WORK and _mine_valid(world, u)
+		Unit.ORDER_HAUL:
+			base_ok = block == Unit.BLOCK_WORK and u.carry_amount > 0
 	if not base_ok:
 		return false
 	if _is_work_kind(u.order_kind):
@@ -577,7 +579,7 @@ func _odd_available(u: Unit, entry: Dictionary) -> bool:
 
 func _is_work_kind(kind: String) -> bool:
 	return kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD \
-		or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_MINE
+		or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_MINE or kind == Unit.ORDER_HAUL
 
 
 ## Вид работы, которой соответствует текущий автоматический приказ ("" — неизвестно).
@@ -589,6 +591,8 @@ func _current_work_type(world: WorldState, u: Unit) -> String:
 		Unit.ORDER_BUILD:
 			return "construction"
 		Unit.ORDER_MINE:
+			return "mining"
+		Unit.ORDER_HAUL:
 			return "mining"
 		Unit.ORDER_ODD_JOB:
 			for wt: String in ids:

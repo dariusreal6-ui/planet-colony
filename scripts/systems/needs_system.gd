@@ -118,7 +118,7 @@ func _resume(world: WorldState, u: Unit) -> void:
 	u.order_job = String(resume.get("job", ""))
 	u.order_skill = String(resume.get("skill", ""))
 	u.auto_order = bool(resume.get("auto", false))
-	if (kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD or kind == Unit.ORDER_PRODUCE) and _movement != null:
+	if (kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_HAUL or kind == Unit.ORDER_MINE) and _movement != null:
 		if maxi(absi(u.cell.x - u.order_cell.x), absi(u.cell.y - u.order_cell.y)) > 1:
 			_movement.issue_move(world, u, u.order_cell)
 
