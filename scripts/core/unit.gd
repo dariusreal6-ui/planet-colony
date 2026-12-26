@@ -45,6 +45,9 @@ var cell: Vector2i = Vector2i.ZERO
 var path: Array[Vector2i] = []
 ## Прогресс перехода к следующей клетке пути (0..1).
 var move_progress: float = 0.0
+## Этап 3: сколько тиков подряд юнит ждёт занятую следующую клетку.
+## После pathfinding.blocked_ticks (config.json) — пытается обойти (перепрокладка пути).
+var blocked_ticks: int = 0
 ## Скорость в клетках в секунду.
 var speed: float = 2.0
 ## Плавная позиция в координатах клеток сектора (для отрисовки).
@@ -259,6 +262,7 @@ func clear_work_order() -> void:
 func clear_orders() -> void:
 	path.clear()
 	move_progress = 0.0
+	blocked_ticks = 0
 	render_pos = Vector2(cell.x, cell.y)
 	clear_work_order()
 	patrol_points.clear()

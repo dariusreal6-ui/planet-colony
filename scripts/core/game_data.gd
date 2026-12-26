@@ -264,6 +264,12 @@ func hash_interval() -> int:
 	return maxi(1, int(config.get("hash_interval", 10)))
 
 
+## Этап 3: сколько тиков юнит ждёт занятую клетку, прежде чем искать обход
+## (config.json -> pathfinding.blocked_ticks, по умолчанию 3).
+func blocked_ticks() -> int:
+	return maxi(1, int((config.get("pathfinding", {}) as Dictionary).get("blocked_ticks", 3)))
+
+
 # ---------- Этап 5: потребности, рецепты, предметы, бой ----------
 
 ## Секция needs.json ("satiety", "eat", "work", "health", "growth", "teaching", "odd_jobs").

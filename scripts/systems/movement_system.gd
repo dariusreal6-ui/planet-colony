@@ -2,6 +2,17 @@ class_name MovementSystem
 extends SimSystem
 ## Движение юнитов по заранее найденному пути. Работает целочисленными клетками:
 ## юнит занимает клетку (occupant_id) и переходит на следующую только когда она свободна.
+##
+## Этап 3 (занятость клеток): в клетке стоит не больше одного юнита; порядок обхода —
+## по возрастанию id (меньший id получает клетку первым). Если следующая клетка занята,
+## юнит ждёт (счётчик Unit.blocked_ticks), а через pathfinding.blocked_ticks тиков
+## (data/config.json) пробует обойти: перепрокладка пути к своей цели, а если цель —
+## та самая занятая клетка, то ближайшая свободная соседняя клетка.
+
+## Этап 3: исход попытки обойти занятую клетку (см. _try_reroute).
+const REROUTE_NONE: int = 0
+const REROUTE_DETOUR: int = 1
+const REROUTE_ADJACENT: int = 2
 
 var _data: GameData = null
 
@@ -45,8 +56,23 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 			u.clear_orders()
 			return
 		if not ncell.is_free():
-			# Клетка занята — ждём, не тратя прогресс.
+			# Клетка занята — ждём, не тратя прогресс (этап 3).
+			u.blocked_ticks += 1
 			u.move_progress = 1.0
+			if u.blocked_ticks >= _data.blocked_ticks():
+				# Долго ждём — пробуем обойти: перепрокладка пути или соседняя
+				# свободная клетка, если занята сама цель.
+				var waited: int = u.blocked_ticks
+				u.blocked_ticks = 0
+				var outcome: int = _try_reroute(world, sector, u)
+				if outcome == REROUTE_DETOUR:
+					world.log_decision(u, "move", "клетка (%d;%d) занята — обхожу (ждал %d тик.)" % [next.x, next.y, waited])
+				elif outcome == REROUTE_ADJACENT:
+					world.log_decision(u, "move", "цель (%d;%d) занята — остаюсь рядом" % [next.x, next.y])
+				else:
+					# Обхода нет: счётчик уже сброшен — повторим попытку через blocked_ticks тиков
+					# (журнал не забивается: одинаковые записи подряд не дублируются).
+					world.log_decision(u, "move", "ждёт: клетка (%d;%d) занята, обхода нет" % [next.x, next.y])
 			break
 		# Освобождаем текущую клетку и занимаем следующую.
 		var cur: SectorCell = sector.cell_at_vec(u.cell)
@@ -58,6 +84,7 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 		ncell.occupant_kind = "unit"
 		u.path.remove_at(0)
 		u.move_progress -= 1.0
+		u.blocked_ticks = 0
 
 	if u.path.is_empty() and u.move_progress >= 1.0:
 		u.move_progress = 0.0
@@ -72,6 +99,72 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 		u.render_pos = Vector2(u.cell.x, u.cell.y).lerp(Vector2(u.next_cell().x, u.next_cell().y), clampf(u.move_progress, 0.0, 1.0))
 	else:
 		u.render_pos = Vector2(u.cell.x, u.cell.y)
+
+
+## Этап 3: попытка обойти занятую клетку. Возвращает REROUTE_*:
+##  REROUTE_NONE       — обхода нет (юнит продолжает ждать);
+##  REROUTE_DETOUR     — найден новый путь к своей цели в обход занятой клетки;
+##  REROUTE_ADJACENT   — цель и есть занятая клетка, юнит уже рядом: останавливается.
+## Если цель (allow_occupied_goal) занята, ищется ближайшая свободная соседняя клетка
+## (детерминированный обход 8 соседей, начиная со стороны, с которой идёт юнит).
+func _try_reroute(world: WorldState, sector: Sector, u: Unit) -> int:
+	if u.path.is_empty():
+		return REROUTE_NONE
+	var blocked: Vector2i = u.path[0]
+	var goal: Vector2i = u.path[u.path.size() - 1]
+	# Цель сама занята (allow_occupied_goal): ищем свободную клетку рядом с целью.
+	if goal == blocked:
+		# Уже стоим рядом с целью — считаем её достигнутой: просто останавливаемся.
+		if maxi(absi(u.cell.x - goal.x), absi(u.cell.y - goal.y)) <= 1:
+			u.path.clear()
+			u.move_progress = 0.0
+			return REROUTE_ADJACENT
+		var spot: Vector2i = _free_neighbor_of(sector, goal, u.cell)
+		if spot.x < 0:
+			return REROUTE_NONE
+		var res_free: Dictionary = Pathfinder.find_path_result(sector, u.cell, spot, _path_options())
+		if not bool(res_free.get("found", false)):
+			return REROUTE_NONE
+		var free_path: Array[Vector2i] = []
+		free_path.assign(res_free.get("path", free_path))
+		# order_cell не меняем: приказ (например, добыча) остаётся на прежней цели,
+		# а юнит встаёт в свободной клетке рядом с ней (расстояние <= 1).
+		u.path = free_path
+		u.move_progress = 0.0
+		return REROUTE_DETOUR
+	# Обычный случай: перепрокладка к цели в обход (занятые клетки — препятствия).
+	var opts: Dictionary = _path_options()
+	opts["allow_occupied_goal"] = true
+	var res: Dictionary = Pathfinder.find_path_result(sector, u.cell, goal, opts)
+	if not bool(res.get("found", false)):
+		return REROUTE_NONE
+	var new_path: Array[Vector2i] = []
+	new_path.assign(res.get("path", new_path))
+	if not new_path.is_empty() and new_path[0] == blocked:
+		return REROUTE_NONE
+	u.path = new_path
+	u.move_progress = 0.0
+	return REROUTE_DETOUR
+
+
+## Этап 3: свободная проходимая клетка рядом с целью (детерминированный обход 8 соседей,
+## начиная со стороны, с которой юнит идёт). (-1,-1) — свободной нет.
+func _free_neighbor_of(sector: Sector, goal: Vector2i, from: Vector2i) -> Vector2i:
+	var dirs: Array[Vector2i] = []
+	var dx: int = signi(goal.x - from.x)
+	var dy: int = signi(goal.y - from.y)
+	if dx != 0 or dy != 0:
+		dirs.append(Vector2i(dx, dy))
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+			Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+		if not dirs.has(d):
+			dirs.append(d)
+	for d: Vector2i in dirs:
+		var spot: Vector2i = Vector2i(goal.x + d.x, goal.y + d.y)
+		var c: SectorCell = sector.cell_at_vec(spot)
+		if c != null and c.passable and c.is_free():
+			return spot
+	return Vector2i(-1, -1)
 
 
 ## Взять следующий приказ из очереди юнита (поставлен Shift+действие).
@@ -117,6 +210,7 @@ func issue_move(world: WorldState, unit: Unit, goal: Vector2i) -> bool:
 	new_path.assign(res.get("path", new_path))
 	unit.path = new_path
 	unit.move_progress = 0.0
+	unit.blocked_ticks = 0
 	return true
 
 

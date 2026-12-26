@@ -16,6 +16,7 @@ static func run_all() -> bool:
 	ok = _test_pathfinding() and ok
 	ok = _test_tick_loop() and ok
 	ok = _test_commands_and_movement() and ok
+	ok = _test_occupancy() and ok
 	return ok
 
 
@@ -697,4 +698,121 @@ static func _test_commands_and_movement() -> bool:
 	t.check(s3.cell_at_vec(Vector2i(0, 0)).is_free(), "после удаления клетка юнита свободна")
 	w3.remove_unit(u3)
 	t.check(not w3.units.has(u3.id), "юнит удалён из мира")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- Занятость клеток (этап 3)
+
+## Этап 3: в клетке стоит не больше одного юнита. Ожидание занятой клетки (blocked_ticks),
+## обход через pathfinding.blocked_ticks тиков, остановка рядом с занятой целью,
+## коридор без обхода (причина в журнале решений) и перенос основателя FOUND_SETTLEMENT.
+static func _test_occupancy() -> bool:
+	var data: GameData = GameData.get_instance()
+	var t: MiniTest = MiniTest.new("Занятость клеток: ожидание, обход, основатель")
+	var tick_dt: float = 1.0 / float(data.tick_rate())
+
+	t.equal(data.blocked_ticks(), 3, "config.json -> pathfinding.blocked_ticks == 3")
+
+	# 1. Занятая цель: юнит ждёт, потом останавливается в соседней клетке, не входя в занятую.
+	var s1: Sector = _make_flat_sector(6, 6)
+	var w1: WorldState = _make_world_with(s1)
+	var sim1: Simulation = Simulation.new(w1, data)
+	var a: Unit = w1.spawn_unit(1, 0, Vector2i(0, 0))
+	var b: Unit = w1.spawn_unit(1, 0, Vector2i(2, 0))
+	t.check(sim1.movement.issue_move(w1, a, Vector2i(2, 0)), "путь в занятую цель разрешён")
+	var waited_seen: bool = false
+	var into_occupied: bool = false
+	var share_bad: bool = false
+	for i: int in range(120):
+		sim1.step(tick_dt)
+		if a.blocked_ticks > 0:
+			waited_seen = true
+		if a.cell == Vector2i(2, 0) or s1.cell_at_vec(Vector2i(2, 0)).occupant_id != b.id:
+			into_occupied = true
+		if a.cell == b.cell:
+			share_bad = true
+	t.check(waited_seen, "юнит ждёт занятую клетку (blocked_ticks растёт)")
+	t.check(not into_occupied, "юнит не входит в занятую клетку и не вытесняет её владельца")
+	t.check(not share_bad, "два юнита не стоят в одной клетке")
+	t.check(maxi(absi(a.cell.x - 2), absi(a.cell.y - 0)) <= 1 and a.cell != Vector2i(2, 0),
+		"юнит остановился в соседней клетке занятой цели")
+	t.check(not a.is_moving(), "после остановки рядом с целью путь пуст")
+	t.check(w1.decision_log.last_for_unit(a.id).contains("остаюсь рядом"), "в журнале решений — причина «остаюсь рядом»")
+	t.equal(s1.cell_at_vec(a.cell).occupant_id, a.id, "занятость клетки согласована с позицией юнита")
+
+	# 2. Коридор без обхода: юнит ждёт перед занятой клеткой и пишет причину в журнал.
+	var s2: Sector = _make_flat_sector(5, 3)
+	for x: int in range(0, 5):
+		_set_blocked(s2, x, 0)
+		_set_blocked(s2, x, 2)
+	var w2: WorldState = _make_world_with(s2)
+	var sim2: Simulation = Simulation.new(w2, data)
+	var c1: Unit = w2.spawn_unit(1, 0, Vector2i(0, 1))
+	t.check(sim2.movement.issue_move(w2, c1, Vector2i(4, 1)), "коридор: путь найден")
+	# Второй юнит встаёт в коридор уже после выдачи приказа — обхода нет.
+	var c2: Unit = w2.spawn_unit(1, 0, Vector2i(2, 1))
+	# Сначала юнит доходит до клетки (1;1) перед занятой, затем ждёт и не входит в неё.
+	var reach: int = 0
+	while c1.cell != Vector2i(1, 1) and reach < 60:
+		sim2.step(tick_dt)
+		reach += 1
+	t.check(c1.cell == Vector2i(1, 1), "коридор: юнит дошёл до клетки перед занятой")
+	var max_blocked: int = 0
+	var stayed: bool = true
+	for i: int in range(60):
+		sim2.step(tick_dt)
+		max_blocked = maxi(max_blocked, c1.blocked_ticks)
+		if c1.cell != Vector2i(1, 1):
+			stayed = false
+	t.check(stayed, "коридор: юнит ждёт прибытия в клетку (1;1), не входя в занятую")
+	t.check(max_blocked >= 1 and max_blocked <= data.blocked_ticks(), "коридор: счётчик ожидания ограничен blocked_ticks")
+	t.check(w2.decision_log.last_for_unit(c1.id).contains("обхода нет"), "коридор: в журнале — «обхода нет»")
+	t.equal(s2.cell_at_vec(Vector2i(1, 1)).occupant_id, c1.id, "коридор: клетка ожидания занята юнитом")
+	t.equal(s2.cell_at_vec(Vector2i(2, 1)).occupant_id, c2.id, "коридор: владелец занятой клетки не изменился")
+
+	# 3. FOUND_SETTLEMENT переносит основателя: старая клетка свободна, новая занята им.
+	var session: GameSession = GameSession.new(SEED_A, data, [])
+	var w3: WorldState = session.world
+	var far: int = -1
+	for sec: Sector in w3.planet.sectors:
+		if w3.colony_in_sector(sec.id) != null or sec.owner != 0:
+			continue
+		if w3.settlement_distance(1, sec.id) >= 2:
+			far = sec.id
+			break
+	t.check(far >= 0, "на планете есть свободный сектор на расстоянии >= 2")
+	if far >= 0:
+		var founder: Unit = null
+		for u: Unit in w3.units_in_sector(w3.planet.capital_sector_id, 1):
+			if u.is_colonist():
+				founder = u
+				break
+		t.check(founder != null, "в столичном секторе есть колонист-основатель")
+		if founder != null:
+			var old_sector: Sector = w3.get_sector(founder.sector_id)
+			var old_cell: Vector2i = founder.cell
+			var res: Dictionary = session.commands.execute(Command.make_found_settlement(1, far, [founder.id]))
+			t.check(bool(res.get("ok", false)), "FOUND_SETTLEMENT с основателем: успех")
+			var new_sector: Sector = w3.get_sector(far)
+			t.equal(founder.sector_id, far, "основатель перешёл в новый сектор")
+			t.equal(new_sector.cell_at_vec(founder.cell).occupant_id, founder.id, "новая клетка занята основателем")
+			t.equal(old_sector.cell_at_vec(old_cell).occupant_id, 0, "старая клетка основателя освобождена")
+			var colony: Colony = w3.colony_in_sector(far)
+			t.check(colony != null and founder.colony_id == colony.id, "основатель приписан к новой колонии")
+			var occupied: int = 0
+			for s_all: Sector in w3.planet.sectors:
+				for cl: SectorCell in s_all.cells:
+					if cl.occupant_id == founder.id:
+						occupied += 1
+			t.equal(occupied, 1, "основатель занимает ровно одну клетку")
+
+	# 4. Детерминизм: одинаковые миры после 40 тиков дают одинаковый state_hash.
+	var wa: WorldState = GameBootstrap.create_world(SEED_B, data)
+	var wb: WorldState = GameBootstrap.create_world(SEED_B, data)
+	var sa: Simulation = GameBootstrap.create_simulation(wa, data)
+	var sb: Simulation = GameBootstrap.create_simulation(wb, data)
+	for i: int in range(40):
+		sa.step(tick_dt)
+		sb.step(tick_dt)
+	t.equal(wa.state_hash(), wb.state_hash(), "этап 3: state_hash детерминирован")
 	return t.finish()

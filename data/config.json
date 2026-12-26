@@ -28,7 +28,8 @@
   "pathfinding": {
     "max_climb": 1,
     "climb_cost_penalty": 0.5,
-    "diagonal": true
+    "diagonal": true,
+    "blocked_ticks": 3
   },
   "generation": {
     "water_level": 0.26,

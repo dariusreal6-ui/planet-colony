@@ -824,13 +824,15 @@ func _do_found_settlement(command: Command) -> Dictionary:
 	colony.population = int(found_cfg.get("population", 1))
 	sector.owner = command.player
 	# Поселенец-основатель, если отряд передан (unit_ids может быть пустым).
+	# Этап 3: перенос основателя в новую клетку меняет занятость обеих клеток —
+	# старую в прежнем секторе освобождаем, новую занимаем (иначе клетка-призрак
+	# остаётся занятой, а основатель стоит на «ничьей» клетке).
 	for uid: int in command.unit_ids:
 		var u: Unit = world.units.get(uid, null) as Unit
 		if u != null and u.is_colonist():
+			_move_unit_to_cell(world, u, sector_id, cell)
 			u.colony_id = colony.id
-			u.sector_id = sector_id
-			u.cell = cell
-			u.render_pos = Vector2(cell.x, cell.y)
+			u.clear_orders()
 			break
 	return {"ok": true, "reason": "", "colony_id": colony.id, "sector_id": sector_id}
 
@@ -1154,3 +1156,29 @@ func _send_near(u: Unit, target: Vector2i) -> bool:
 
 static func _chebyshev(a: Vector2i, b: Vector2i) -> int:
 	return maxi(absi(a.x - b.x), absi(a.y - b.y))
+
+
+## Этап 3: перенести юнита в клетку другого (или того же) сектора с согласованной
+## занятостью: старая клетка освобождается (если её занимал именно он), новая
+## занимается (если свободна). Нужно для основателя поселения при FOUND_SETTLEMENT.
+func _move_unit_to_cell(w: WorldState, u: Unit, to_sector: int, to_cell: Vector2i) -> void:
+	if u == null:
+		return
+	var old_sector: Sector = w.get_sector(u.sector_id)
+	if old_sector != null:
+		var old_cell: SectorCell = old_sector.cell_at_vec(u.cell)
+		if old_cell != null and old_cell.occupant_id == u.id:
+			old_cell.occupant_id = 0
+			old_cell.occupant_kind = ""
+	var new_sector: Sector = w.get_sector(to_sector)
+	if new_sector != null:
+		var nc: SectorCell = new_sector.cell_at_vec(to_cell)
+		if nc != null and nc.is_free():
+			nc.occupant_id = u.id
+			nc.occupant_kind = "unit"
+	u.sector_id = to_sector
+	u.cell = to_cell
+	u.render_pos = Vector2(to_cell.x, to_cell.y)
+	u.path.clear()
+	u.move_progress = 0.0
+	u.blocked_ticks = 0
