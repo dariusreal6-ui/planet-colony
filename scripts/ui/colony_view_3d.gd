@@ -562,13 +562,17 @@ func _selection_ring_at(index: int) -> MeshInstance3D:
 	return _sel_rings[index]
 
 func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) -> void:
-	var rp: Vector2 = Vector2(float(u.cell.x), float(u.cell.y))
-	var tgt: Vector2i = Vector2i(roundi(rp.x), roundi(rp.y))
 	var frac: float = clampf(u.move_progress, 0.0, 1.0) if u.is_moving() else 0.0
-	var w: Vector3 = _world_of(rp.x, rp.y)
 	var h0: float = _column_h(sector, u.cell.x, u.cell.y, _built_data)
-	var h1: float = _column_h(sector, tgt.x, tgt.y, _built_data)
-	var target: Vector3 = Vector3(w.x - _mid.x, lerpf(h0, h1, frac) * STEP, w.z - _mid.z)
+	# Этап D: интерполируем МИРОВЫЕ координаты между центром текущего гекса и следующего.
+	# Раньше x,z стояли в центре текущего гекса до входа в следующий — фигурка «перескакивала».
+	var wa: Vector3 = _world_of(float(u.cell.x), float(u.cell.y)) - _mid
+	var target: Vector3 = Vector3(wa.x, h0 * STEP, wa.z)
+	if u.is_moving():
+		var nc: Vector2i = u.next_cell()
+		var wb: Vector3 = _world_of(float(nc.x), float(nc.y)) - _mid
+		var h1: float = _column_h(sector, nc.x, nc.y, _built_data)
+		target = Vector3(lerpf(wa.x, wb.x, frac), lerpf(h0, h1, frac) * STEP, lerpf(wa.z, wb.z, frac))
 	var key: int = u.id
 	var cur: Vector3 = target
 	if _disp_pos.has(key):
