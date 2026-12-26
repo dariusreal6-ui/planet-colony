@@ -24,6 +24,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_frame_limit() and ok
 	ok = await _test_map_hotkeys(tree) and ok
 	ok = await _test_esc_switching(tree) and ok
+	ok = await _test_colonist_panel(tree) and ok
 	ok = await _test_focus_no_change(tree) and ok
 	return ok
 
@@ -404,4 +405,90 @@ static func _test_focus_no_change(tree: SceneTree) -> bool:
 	t.check(n <= limit, "огромный delta после сворачивания: тиков не больше лимита (%d <= %d)" % [n, limit])
 	t.equal(s2.update(0.0), 0, "остаток после сворачивания отброшен")
 	t.check(s2.state_hash() != h1, "обычный кадр двигает мир (hash меняется, пока не на паузе)")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- Этап 2 UI: панель колониста, лог, заглушка
+
+static func _test_colonist_panel(tree: SceneTree) -> bool:
+	var t: MiniTest = MiniTest.new("Панель колониста, отладочный лог, заглушка «Графики»")
+	var session: GameSession = _session()
+	var data: GameData = GameData.get_instance()
+	session.world.clock.set_paused(true)
+	var screen: GameScreen = GameScreen.new()
+	screen.setup(session, "human")
+	screen.settings = GameSettings.new()
+	tree.root.add_child(screen)
+	await tree.process_frame
+
+	# --- Заглушка «Графики (скоро)»: кнопка есть, выключена, текста в сетке команд ---
+	t.check(screen._charts_btn != null, "заглушка «Графики» создана")
+	t.check(screen._charts_btn.disabled, "заглушка «Графики» выключена (логики нет)")
+	t.check(screen._charts_btn.text.find("Графики") >= 0, "подпись заглушки — «Графики …»")
+
+	# --- Панель колониста: без выделения ---
+	t.check(screen._colonist_panel != null, "панель колониста создана")
+	t.equal(screen._colonist_name.text, "не выбран", "без выделения панель пишет «не выбран»")
+	t.equal(screen._panel_unit(), null, "без выделения панели некого показывать")
+
+	# --- Выделение колониста: имя, пол, возраст, действие, сытость, расписание ---
+	var units: Array[Unit] = session.world.units_in_sector(screen.sector_id, 1)
+	t.check(units.size() > 0, "в столичном секторе есть колонисты")
+	var u: Unit = units[0]
+	screen.selection.select_units([u.id])
+	screen._refresh_colonist_panel()
+	var title: String = screen.colonist_title(u)
+	t.check(u.name != "" and title.find(u.name) >= 0, "панель показывает имя колониста")
+	t.check(title.find("муж.") >= 0 or title.find("жен.") >= 0, "панель показывает пол")
+	t.check(title.find("лет") >= 0, "панель показывает возраст")
+	t.equal(screen._colonist_name.text, title, "подпись панели — та же строка, что colonist_title()")
+	t.equal(screen.action_text(u), "Свободен", "пустой колонист — «Свободен»")
+	t.check(screen._colonist_action.text.find("Свободен") >= 0, "панель показывает действие")
+	t.near(screen._colonist_satiety_bar.value, u.satiety, 1e-6, "полоска показывает сытость из состояния")
+	t.check(screen.schedule_text(u).find("Расписание:") >= 0, "панель показывает расписание")
+	t.check(screen.schedule_text(u).find("ч в сутках") >= 0, "в расписании есть часы блока")
+	t.check(screen._colonist_reason.text.find("приказа нет") >= 0, "причина для свободного — из состояния")
+
+	# --- Действие по приказу: голод -> «Ест», низкая сытость -> причина «голоден» ---
+	u.satiety = 0.5
+	screen._refresh_colonist_panel()
+	t.check(screen._colonist_reason.text.find("голоден") >= 0, "сытость ниже порога — причина «голоден»")
+	u.order_kind = Unit.ORDER_MOVE
+	t.check(screen.action_text(u) == "Идёт", "приказ движения — «Идёт»")
+	u.order_kind = Unit.ORDER_GATHER
+	t.equal(screen.action_text(u), "Добывает", "приказ добычи — «Добывает»")
+	u.order_kind = Unit.ORDER_NONE
+	u.satiety = 1.0
+
+	# --- Журнал решений: причина из лога и НЕ в state_hash ---
+	var h0: int = session.state_hash()
+	session.world.log_decision(u, "gather", "навык mining 0 < 1 — добыча недоступна")
+	screen._refresh_colonist_panel()
+	t.check(screen._colonist_reason.text.find("навык mining") >= 0, "причина из журнала решений попадает в панель")
+	var log_before: int = session.world.decision_log.size()
+	session.world.decision_log.add(session.world.tick, u.id, "eat", "дубль для лимита")
+	t.equal(session.world.decision_log.size(), log_before + 1, "журнал решений растёт от записи")
+	t.equal(session.world.decision_log.size() <= DecisionLog.LIMIT, true, "журнал решений не больше лимита")
+
+	# --- Отладочный лог на экране: только при debug_mode ---
+	screen.settings.debug_mode = false
+	screen._refresh_debug_log()
+	t.check(not screen._debug_log.visible, "без отладки лог на экране скрыт")
+	screen.settings.debug_mode = true
+	screen._refresh_debug_log()
+	t.check(screen._debug_log.visible, "в отладке лог на экране виден")
+	t.check(screen._debug_log.text.find("Журнал решений") >= 0, "лог на экране подписан")
+	t.check(screen._debug_log.text.find("навык mining") >= 0, "лог на экране показывает записанную причину")
+	screen._update_hud()
+	t.check(screen._debug_log.visible, "обновление HUD не скрывает лог в отладке")
+
+	# Панель и лог — только чтение: state_hash не меняется.
+	t.equal(session.state_hash(), h0, "панель колониста, лог и заглушка не меняют state_hash")
+	screen._refresh_colonist_panel()
+	screen._refresh_debug_log()
+	t.equal(session.state_hash(), h0, "повторное обновление панели не меняет state_hash")
+
+	tree.root.remove_child(screen)
+	screen.queue_free()
+	await tree.process_frame
 	return t.finish()

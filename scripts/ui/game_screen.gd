@@ -27,6 +27,8 @@ const DRAG_THRESHOLD: float = 6.0
 const DOUBLE_CLICK_SEC: float = 0.4
 ## Местный игрок: id фракции в мире (этап 3: один локальный игрок).
 const LOCAL_PLAYER: int = 1
+## Сколько последних строк журнала решений показывать в отладочном логе на экране.
+const DEBUG_LOG_LINES: int = 8
 
 ## Сетка приказов: слева направо, сверху вниз — клавиши левой части клавиатуры
 ## зеркально повторяют расположение иконок (этап 4, Grid Layout).
@@ -86,6 +88,20 @@ var _card_buttons: Dictionary = {}  # id действия -> CommandSlotButton
 var _info_label: Label = null
 var _target_label: Label = null
 var _sector_colonists_btn: Button = null
+## Заглушка «Графики (скоро)»: кнопка выключена, логики нет (как просил заказчик).
+var _charts_btn: Button = null
+
+## Панель колониста (этап 2, справа): имя, пол, возраст, действие, сытость,
+## расписание и причина из состояния мира. Только чтение WorldState — в state_hash не входит.
+var _colonist_panel: PanelContainer = null
+var _colonist_title: Label = null
+var _colonist_name: Label = null
+var _colonist_action: Label = null
+var _colonist_satiety_bar: ProgressBar = null
+var _colonist_schedule: Label = null
+var _colonist_reason: Label = null
+## Отладочный лог решений на экране (виден только при settings.debug_mode).
+var _debug_log: Label = null
 
 ## Режим выбора цели: "" | "attack_move" | "move" | "patrol" | "gather" | "build_house" | "build_farm" | "found_colony".
 var _target_mode: String = ""
@@ -164,6 +180,9 @@ func _ready() -> void:
 	# --- Сетка приказов в углу экрана (иконки фракции + клавиши Q W E R / A S D F / Z X C V) ---
 	add_child(_build_command_card())
 
+	# --- Панель колониста справа (этап 2): читает состояние, ничего не пишет ---
+	add_child(_build_colonist_panel())
+
 	_hint = UiTheme.label("", 14, UiTheme.TEXT_DIM)
 	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_hint.offset_left = 8.0
@@ -174,6 +193,23 @@ func _ready() -> void:
 	_hint.clip_text = true
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_hint)
+
+	# --- Отладочный лог решений на экране (виден только при settings.debug_mode) ---
+	_debug_log = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_debug_log.anchor_left = 0.0
+	_debug_log.anchor_right = 0.45
+	_debug_log.anchor_top = 1.0
+	_debug_log.anchor_bottom = 1.0
+	_debug_log.offset_left = 8.0
+	_debug_log.offset_right = 0.0
+	_debug_log.offset_top = -320.0
+	_debug_log.offset_bottom = -34.0
+	_debug_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_debug_log.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_debug_log.clip_text = true
+	_debug_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_debug_log.visible = false
+	add_child(_debug_log)
 	_update_hud()
 
 
@@ -246,7 +282,72 @@ func _build_command_card() -> Control:
 	_sector_colonists_btn.pressed.connect(func() -> void: _select_sector_colonists())
 	col.add_child(_sector_colonists_btn)
 
+	# Заглушка: «Графики пока заглушка» — кнопка есть, но выключена и ничего не делает.
+	_charts_btn = Button.new()
+	_charts_btn.text = "Графики (скоро)"
+	_charts_btn.focus_mode = Control.FOCUS_NONE
+	_charts_btn.disabled = true
+	_charts_btn.tooltip_text = "Графики пока заглушка — появятся позже"
+	_charts_btn.custom_minimum_size = Vector2(216, 26)
+	col.add_child(_charts_btn)
+
 	return _card
+
+
+## Панель колониста справа: имя, пол, возраст, действие, сытость, расписание, причина.
+## Всё читается из WorldState/Unit/GameData — панель ничего не пишет в мир.
+func _build_colonist_panel() -> Control:
+	_colonist_panel = PanelContainer.new()
+	_colonist_panel.anchor_left = 1.0
+	_colonist_panel.anchor_right = 1.0
+	_colonist_panel.anchor_top = 0.0
+	_colonist_panel.anchor_bottom = 0.0
+	_colonist_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_colonist_panel.offset_left = -8.0
+	_colonist_panel.offset_right = -8.0
+	_colonist_panel.offset_top = float(HUD_HEIGHT) + 8.0
+	_colonist_panel.offset_bottom = float(HUD_HEIGHT) + 8.0
+	_colonist_panel.custom_minimum_size = Vector2(248, 0)
+	_colonist_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	_colonist_panel.add_child(col)
+
+	_colonist_title = UiTheme.label("Колонист", 14, UiTheme.ACCENT)
+	col.add_child(_colonist_title)
+
+	_colonist_name = UiTheme.label("", 16, UiTheme.TEXT)
+	_colonist_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonist_name.custom_minimum_size = Vector2(216, 0)
+	col.add_child(_colonist_name)
+
+	_colonist_action = UiTheme.label("", 13, UiTheme.TEXT)
+	_colonist_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonist_action.custom_minimum_size = Vector2(216, 0)
+	col.add_child(_colonist_action)
+
+	_colonist_satiety_bar = ProgressBar.new()
+	_colonist_satiety_bar.min_value = 0.0
+	_colonist_satiety_bar.max_value = 1.0
+	_colonist_satiety_bar.step = 0.01
+	_colonist_satiety_bar.show_percentage = false
+	_colonist_satiety_bar.custom_minimum_size = Vector2(216, 12)
+	_colonist_satiety_bar.tooltip_text = "Сытость"
+	_colonist_satiety_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_colonist_satiety_bar)
+
+	_colonist_schedule = UiTheme.label("", 13, UiTheme.TEXT_DIM)
+	_colonist_schedule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonist_schedule.custom_minimum_size = Vector2(216, 0)
+	col.add_child(_colonist_schedule)
+
+	_colonist_reason = UiTheme.label("", 13, UiTheme.WARN)
+	_colonist_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonist_reason.custom_minimum_size = Vector2(216, 0)
+	col.add_child(_colonist_reason)
+
+	return _colonist_panel
 
 
 func _set_target_mode(mode: String) -> void:
@@ -375,6 +476,8 @@ func _update_hud() -> void:
 		_hud_label.queue_redraw()
 	_refresh_time_panel()
 	_refresh_card_info()
+	_refresh_colonist_panel()
+	_refresh_debug_log()
 
 
 ## Подпись в карточке приказов: сколько выбрано и кто именно.
@@ -396,6 +499,147 @@ func _refresh_card_info() -> void:
 	if selection.subgroup_count() > 1:
 		sub = "  (%d/%d — Tab)" % [selection.subgroup_index() + 1, selection.subgroup_count()]
 	_info_label.text = "Выбрано: %d — %s%s" % [selection.count(), ", ".join(titles), sub]
+
+
+# ---------------------------------------------------------------- Панель колониста (этап 2)
+
+## Первый выделенный юнит (или null). Панель показывает именно его.
+func _panel_unit() -> Unit:
+	if session == null or selection == null or selection.is_empty():
+		return null
+	return session.world.units.get(selection.selected[0], null) as Unit
+
+
+## Обновить правую панель по текущему выделению (только чтение мира).
+func _refresh_colonist_panel() -> void:
+	if _colonist_panel == null or session == null:
+		return
+	var u: Unit = _panel_unit()
+	if u == null:
+		_colonist_name.text = "не выбран"
+		_colonist_action.text = "Выберите колониста (ЛКМ)"
+		_colonist_satiety_bar.value = 0.0
+		_colonist_schedule.text = ""
+		_colonist_reason.text = ""
+		return
+	_colonist_name.text = colonist_title(u)
+	_colonist_action.text = "Занят: " + action_text(u)
+	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
+	_colonist_schedule.text = schedule_text(u)
+	var reason: String = _colonist_reason_text(u)
+	_colonist_reason.text = ("Причина: " + reason) if reason != "" else ""
+
+
+## Строка «Иван, муж., 27 лет» (или «Поселенец» для юнита без имени).
+func colonist_title(u: Unit) -> String:
+	if u == null:
+		return ""
+	var type_title: String = String(data.colonist_entry(u.type_id).get("title", "Колонист"))
+	var who: String = u.name if u.name != "" else type_title
+	var gender_text: String = ""
+	if u.gender == "male":
+		gender_text = "муж."
+	elif u.gender == "female":
+		gender_text = "жен."
+	var parts: PackedStringArray = PackedStringArray()
+	parts.append(who)
+	if gender_text != "":
+		parts.append(gender_text)
+	if u.age > 0:
+		parts.append("%d лет" % u.age)
+	return ", ".join(parts)
+
+
+## Что колонист делает прямо сейчас (по приказу и состоянию, только чтение).
+func action_text(u: Unit) -> String:
+	if u == null:
+		return ""
+	match u.order_kind:
+		Unit.ORDER_EAT:
+			return "Ест (идёт к складу)"
+		Unit.ORDER_GATHER:
+			var resource_title: String = ""
+			var sector: Sector = session.world.get_sector(u.sector_id)
+			if sector != null:
+				var c: SectorCell = sector.cell_at_vec(u.order_cell)
+				if c != null and c.resource != "":
+					resource_title = String(data.resource_entry(c.resource).get("title", c.resource))
+			if resource_title != "":
+				return "Добывает: %s" % resource_title
+			return "Добывает"
+		Unit.ORDER_BUILD:
+			return "Строит"
+		Unit.ORDER_MOVE:
+			return "Идёт"
+		Unit.ORDER_ATTACK_MOVE:
+			return "Атака-марш"
+		Unit.ORDER_HOLD:
+			return "Держит позицию"
+		Unit.ORDER_TEACH:
+			return "Учит"
+		Unit.ORDER_PRODUCE:
+			return "Работает у здания"
+		Unit.ORDER_ODD_JOB:
+			return "Разовое задание"
+		Unit.ORDER_ATTACK:
+			return "Атака"
+	if u.patrol_points.size() >= 2:
+		return "Патрулирует"
+	if u.is_moving():
+		return "Идёт"
+	return "Свободен"
+
+
+## Расписание на текущий час: блок из data/schedule.json и число часов этого блока в сутках.
+func schedule_text(u: Unit) -> String:
+	if u == null or session == null or data == null:
+		return ""
+	var tick: int = session.world.tick
+	var hour: int = Unit.hour_of_day(tick, data)
+	var day_kind: String = Unit.day_kind_at(tick, data)
+	var block: String = u.schedule_block_at(day_kind, hour)
+	var title: String = data.schedule_block_title(block)
+	if title == "":
+		return "Расписание: недоступно"
+	return "Расписание: %s, %d ч в сутках (сейчас %02d:00)" % [title, u.schedule_hours(day_kind, block), hour]
+
+
+## Причина, почему колонист так делает: из состояния мира, затем из журнала решений.
+func _colonist_reason_text(u: Unit) -> String:
+	if u == null or session == null:
+		return ""
+	var hunger: float = float(data.needs_cfg("satiety").get("hunger_threshold", 0.6))
+	if u.order_kind == Unit.ORDER_EAT:
+		var eat: Dictionary = data.needs_cfg("eat")
+		var cost: float = float(eat.get("satiety_gain", 0.25)) * float(eat.get("food_per_satiety", 2.0))
+		var colony: Colony = session.world.get_colony(u.order_task_id)
+		if colony != null and colony.stock_of("food") + 1e-6 < cost:
+			return "ждёт у склада: еды нет (нужно %.1f)" % cost
+		return "сытость %.2f < %.2f — идёт есть" % [u.satiety, hunger]
+	if u.satiety < hunger:
+		return "сытость %.2f < %.2f — голоден" % [u.satiety, hunger]
+	var logged: String = session.world.decision_log.last_for_unit(u.id)
+	if logged != "":
+		return logged
+	if u.patrol_points.size() >= 2:
+		return "патруль: %d точек" % u.patrol_points.size()
+	if u.order_kind == Unit.ORDER_NONE and u.order_queue.is_empty() and not u.is_moving():
+		return "приказа нет — колонист свободен"
+	return "причина не записана (приказ: %s)" % action_text(u)
+
+
+## Отладочный лог решений на экране: только в режиме отладки, в state_hash не входит.
+func _refresh_debug_log() -> void:
+	if _debug_log == null:
+		return
+	var text: String = ""
+	if settings != null and settings.debug_mode and session != null:
+		var lines: String = session.world.decision_log.text(DEBUG_LOG_LINES)
+		if lines != "":
+			text = "Журнал решений (отладка)\n" + lines
+	_debug_log.visible = text != ""
+	if text != "":
+		_debug_log.text = text
 
 
 # ---------------------------------------------------------------- Панель времени (как в HOI)

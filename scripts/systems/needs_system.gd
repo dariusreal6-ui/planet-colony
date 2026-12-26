@@ -55,7 +55,10 @@ func _starve(world: WorldState, u: Unit, dt: float) -> void:
 func _start_eat(world: WorldState, u: Unit) -> void:
 	var colony: Colony = _colony_of(world, u)
 	if colony == null:
+		# Причина в журнал отладки (этап 2): голоден, но есть негде — не приписан к поселению.
+		world.log_decision(u, "eat", "голоден, но не приписан к поселению")
 		return
+	world.log_decision(u, "eat", "сытость %.2f ниже порога — идёт есть" % u.satiety)
 	u.eat_resume = {
 		"kind": u.order_kind,
 		"cell_x": u.order_cell.x,
