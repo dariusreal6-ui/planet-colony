@@ -9,8 +9,8 @@ var title_text: String = ""
 var glyph: String = ""
 var hotkey: String = ""
 var accent: bool = false
-var font_px: int = 13
-var icon_px: float = 15.0
+var font_px: int = 12
+var icon_px: float = 14.0
 
 
 func setup(p_title: String, p_glyph: String, p_hotkey: String, p_accent: bool = false) -> void:
@@ -39,7 +39,7 @@ func _ready() -> void:
 func _resize_to_text() -> void:
 	var f: Font = get_theme_font("font", "Label")
 	var tw: float = f.get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px).x if f != null else 60.0
-	custom_minimum_size = Vector2(ceil(10.0 + icon_px + 5.0 + tw + 10.0), 36.0)
+	custom_minimum_size = Vector2(ceil(10.0 + icon_px + 5.0 + tw + 10.0), 34.0)
 
 
 func _paint() -> void:
@@ -84,7 +84,7 @@ func _paint() -> void:
 	_draw_glyph(Vector2(10.0, oy), icol)
 	var f: Font = get_theme_font("font", "Label")
 	if f != null:
-		draw_string(f, Vector2(10.0 + icon_px + 5.0, size.y * 0.5 + 4.6), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px, fg)
+			draw_string(f, Vector2(10.0 + icon_px + 5.0, size.y * 0.5 + 4.2), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px, fg)
 
 
 func _draw_glyph(o: Vector2, col: Color) -> void:

@@ -66,6 +66,9 @@ var max_hp: float = 100.0
 
 ## Сытость S в [0, 1] (этап 5). 1.0 — сыт, 0 — голоден (теряет здоровье).
 var satiety: float = 1.0
+## Радость 1..100 (100 — счастлив, 1 — несчастлив). Обновляется NeedsSystem
+## детерминированно от сытости, здоровья и текущего занятия; входит в to_dict/hash.
+var joy: float = 50.0
 ## Экипировка: слот -> item_id ("" — пусто). Слоты: weapon, armour, tool, headwear.
 var equipment: Dictionary = {"weapon": "", "armour": "", "tool": "", "headwear": ""}
 ## В бою ли юнит в этом тике (выставляет CombatSystem). В бою экипировку не меняют.
@@ -491,6 +494,7 @@ func to_dict() -> Dictionary:
 		"hp": hp,
 		"max_hp": max_hp,
 		"satiety": satiety,
+		"joy": joy,
 		"equipment": equipment.duplicate(true),
 		"skills": skills.duplicate(true),
 		"skill_xp": skill_xp.duplicate(true),
@@ -528,6 +532,7 @@ func from_dict(d: Dictionary) -> void:
 	hp = float(d.get("hp", 0.0))
 	max_hp = float(d.get("max_hp", 0.0))
 	satiety = float(d.get("satiety", 1.0))
+	joy = clampf(float(d.get("joy", 50.0)), 1.0, 100.0)
 	equipment = (d.get("equipment", {}) as Dictionary).duplicate(true)
 	skills = (d.get("skills", {}) as Dictionary).duplicate(true)
 	skill_xp = (d.get("skill_xp", {}) as Dictionary).duplicate(true)

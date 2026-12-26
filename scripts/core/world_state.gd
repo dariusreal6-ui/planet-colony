@@ -649,8 +649,8 @@ func state_hash() -> int:
 	uids.sort()
 	for key: Variant in uids:
 		var u: Unit = units[key]
-		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f type=%s" % [
-			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.type_id])
+		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f joy=%.4f type=%s" % [
+			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.joy, u.type_id])
 		lines.append("unit_extra %d prof=%s|%s|%d sched=%s week=%s prio=%s" % [
 			u.id, u.name, u.gender, u.age, canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities)])
 	for key: Variant in work_tasks.keys():

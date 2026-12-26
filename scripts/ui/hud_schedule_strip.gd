@@ -29,7 +29,7 @@ var _blocks: PackedStringArray = PackedStringArray()
 
 func setup(p_screen) -> void:
 	screen = p_screen
-	custom_minimum_size = Vector2(252, 52)
+	custom_minimum_size = Vector2(252, 48)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	tooltip_text = "Расписание выбранного колониста. Нажмите, чтобы открыть вкладку «График» в карточке."
@@ -45,10 +45,12 @@ func refresh() -> void:
 	var data: GameData = screen.data
 	var u: Unit = screen._panel_unit()
 	var hour: int = Unit.hour_of_day(world.tick, data)
-	var day_kind: String = Unit.day_kind_at(world.tick, data)
+	# Единый дневной шаблон: эффективное расписание сегодняшнего дня (после правок
+	# «во все дни недели» оно одинаково для всех семи дней).
+	var day_index: int = Unit.weekday_index(world.tick, data)
 	var blocks: PackedStringArray = PackedStringArray()
 	for h: int in range(24):
-		blocks.append(u.schedule_block_at(day_kind, h) if u != null else "")
+		blocks.append(u.weekly_block_at(day_index, h, data) if u != null else "")
 	var block: String = blocks[hour] if hour >= 0 and hour < blocks.size() else ""
 	var title: String = data.schedule_block_title(block) if block != "" else ""
 	var uid: int = u.id if u != null else 0
@@ -117,17 +119,18 @@ func _draw() -> void:
 	draw_style_box(sb, Rect2(0.0, 0.0, w, h))
 
 	var font: Font = _body_font()
-	draw_string(font, Vector2(13.0, 16.0), "РАСПИСАНИЕ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, HudFx.C_MINT_DIM)
-	draw_string(font, Vector2(13.0, 16.0), "график ›", HORIZONTAL_ALIGNMENT_RIGHT, w - 26.0, 10, HudFx.C_MINT_DIM.lerp(HudFx.C_MINT, t))
+	draw_string(font, Vector2(13.0, 15.0), "РАСПИСАНИЕ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, HudFx.C_MINT_DIM)
+	draw_string(font, Vector2(13.0, 15.0), "график ›", HORIZONTAL_ALIGNMENT_RIGHT, w - 26.0, 10, HudFx.C_MINT_DIM.lerp(HudFx.C_MINT, t))
 
-	var track: Rect2 = Rect2(13.0, 35.0, w - 26.0, 11.0)
+	var track: Rect2 = Rect2(13.0, 32.0, w - 26.0, 10.0)
 
 	if _unit_id == 0 or _block == "":
-		draw_string(font, Vector2(13.0, 29.0), "Выберите колониста", HORIZONTAL_ALIGNMENT_LEFT, w - 26.0, 13, Color(HudFx.C_DIM, 0.9))
+		draw_string(font, Vector2(13.0, 27.0), "Выберите колониста", HORIZONTAL_ALIGNMENT_LEFT, w - 26.0, 12, Color(HudFx.C_DIM, 0.9))
 		return
 
-	draw_string(font, Vector2(13.0, 29.0), "Сейчас: %s" % _title, HORIZONTAL_ALIGNMENT_LEFT, w - 80.0, 13, HudFx.C_TEXT)
-	draw_string(font, Vector2(13.0, 29.0), "%02d:00" % _hour, HORIZONTAL_ALIGNMENT_RIGHT, w - 26.0, 12, HudFx.C_MINT)
+	# Без «Сейчас:» — просто что делает колонист (например, «Работа»).
+	draw_string(font, Vector2(13.0, 27.0), _title, HORIZONTAL_ALIGNMENT_LEFT, w - 80.0, 13, HudFx.C_TEXT)
+	draw_string(font, Vector2(13.0, 27.0), "%02d:00" % _hour, HORIZONTAL_ALIGNMENT_RIGHT, w - 26.0, 12, HudFx.C_MINT)
 	var n: int = 24
 	# Не сплошная «радуга», а 24 квадратика-часа с зазорами.
 	var gap: float = 2.0

@@ -52,7 +52,7 @@ const COLONIST_MODE_WORK: String = "work"
 ## Этап D: вкладка навыков (только чтение состояния).
 const COLONIST_MODE_SKILLS: String = "skills"
 ## Внутренняя ширина содержимого панели колониста (пиксели).
-const COLONIST_INNER_W: float = 276.0
+const COLONIST_INNER_W: float = 252.0
 
 const COMMAND_GRID: Array[Dictionary] = [
 	{"id": "gather", "hotkey": "Q", "icon": "icon_mining", "title": "Добыча (колонист)"},
@@ -81,6 +81,8 @@ const HudHealthOverlay = preload("res://scripts/ui/hud_health_overlay.gd")
 const HudScheduleStrip = preload("res://scripts/ui/hud_schedule_strip.gd")
 const HudCalendarPopup = preload("res://scripts/ui/hud_calendar_popup.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
+const ColonistPortrait = preload("res://scripts/ui/colonist_portrait.gd")
+const HudGradientBar = preload("res://scripts/ui/hud_gradient_bar.gd")
 
 var session: GameSession = null
 var data: GameData = null
@@ -110,6 +112,10 @@ var _show_health_bars: bool = true
 var _health_bars_check: CheckBox = null
 var _colonist_hp_bar: ProgressBar = null
 var _colonist_hp_label: Label = null
+var _colonist_hunger_bar: ProgressBar = null
+var _colonist_joy_bar: Control = null
+var _colonist_joy_label: Label = null
+var _colonist_portrait: Control = null
 var _colonist_scroll: ScrollContainer = null
 var _view3d: ColonyView3D = null
 var _view3d_host: SubViewportContainer = null
@@ -366,7 +372,7 @@ func _ready() -> void:
 	_schedule_strip.anchor_bottom = 1.0
 	_schedule_strip.offset_left = -260.0
 	_schedule_strip.offset_right = -8.0
-	_schedule_strip.offset_top = -60.0
+	_schedule_strip.offset_top = -56.0
 	_schedule_strip.offset_bottom = -8.0
 	_schedule_strip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_schedule_strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -448,16 +454,6 @@ func _build_colonist_panel() -> Control:
 	_colonist_title = _colonist_panel.header_title
 	var col: VBoxContainer = _colonist_panel.content
 
-	_colonist_name = UiTheme.label("", 18, HudFx.C_TEXT)
-	_colonist_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_name.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
-	col.add_child(_colonist_name)
-
-	_colonist_action = UiTheme.label("", 13, HudFx.C_DIM)
-	_colonist_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_action.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
-	col.add_child(_colonist_action)
-
 	# Вкладки: «Обзор» открыт по умолчанию. «График» остаётся вкладкой карточки
 	# (плюс компактная плашка в правом нижнем углу, пока правая панель свёрнута).
 	_colonist_tabs = HBoxContainer.new()
@@ -471,7 +467,7 @@ func _build_colonist_panel() -> Control:
 		COLONIST_MODE_SKILLS: "Навыки",
 	}
 	for mode: String in tab_order:
-		var tab: Button = _compact_button(String(titles[mode]), 60.0, 28.0, 12)
+		var tab: Button = _compact_button(String(titles[mode]), 60.0, 26.0, 12)
 		tab.toggle_mode = true
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		HudFx.tab_button(tab, 12)
@@ -497,12 +493,34 @@ func _build_colonist_panel() -> Control:
 	body.add_theme_constant_override("separation", 6)
 	_colonist_scroll.add_child(body)
 
-	# --- Обзор: здоровье полосой, чекбокс health bar, сытость, расписание, причина.
+	# --- Обзор: портрет + имя/возраст, здоровье, голод, радость, расписание, причина.
 	_colonist_overview = VBoxContainer.new()
-	_colonist_overview.add_theme_constant_override("separation", 4)
+	_colonist_overview.add_theme_constant_override("separation", 3)
 	body.add_child(_colonist_overview)
 
-	_colonist_hp_label = UiTheme.label("Здоровье: —", 13, HudFx.C_TEXT)
+	# Мини-аватар без фона (векторный, с морганием/дыханием) рядом с именем и возрастом.
+	var hero: HBoxContainer = HBoxContainer.new()
+	hero.add_theme_constant_override("separation", 8)
+	hero.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_colonist_overview.add_child(hero)
+	_colonist_portrait = ColonistPortrait.new()
+	_colonist_portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hero.add_child(_colonist_portrait)
+	var hero_col: VBoxContainer = VBoxContainer.new()
+	hero_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hero_col.add_theme_constant_override("separation", 2)
+	hero_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero.add_child(hero_col)
+	_colonist_name = UiTheme.label("", 20, HudFx.C_TEXT)
+	_colonist_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonist_name.custom_minimum_size = Vector2(0, 0)
+	hero_col.add_child(_colonist_name)
+	_colonist_action = UiTheme.label("", 12, HudFx.C_DIM)
+	_colonist_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hero_col.add_child(_colonist_action)
+
+	_colonist_hp_label = UiTheme.label("Здоровье: —", 12, HudFx.C_TEXT)
 	_colonist_hp_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_hp_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_hp_label)
@@ -512,7 +530,7 @@ func _build_colonist_panel() -> Control:
 	_colonist_hp_bar.max_value = 1.0
 	_colonist_hp_bar.step = 0.01
 	_colonist_hp_bar.show_percentage = false
-	_colonist_hp_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 12)
+	_colonist_hp_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 10)
 	_colonist_hp_bar.tooltip_text = "Здоровье колониста"
 	_colonist_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_style_hud_bar(_colonist_hp_bar, Color("#7bd88f"))
@@ -522,7 +540,7 @@ func _build_colonist_panel() -> Control:
 	_health_bars_check.text = "Полоска здоровья над колонистом"
 	_health_bars_check.focus_mode = Control.FOCUS_NONE
 	_health_bars_check.button_pressed = _show_health_bars
-	_health_bars_check.add_theme_font_size_override("font_size", 13)
+	_health_bars_check.add_theme_font_size_override("font_size", 12)
 	# Тема UiTheme задаёт Button.pressed золотым — для CheckBox это давало огромную
 	# золотую плашку во всю ширину. Убираем фоны, оставляя только флажок и подпись.
 	for sb_name: String in ["normal", "hover", "pressed", "focus", "disabled"]:
@@ -542,10 +560,24 @@ func _build_colonist_panel() -> Control:
 	HudFx.wire_button(_health_bars_check)
 	_colonist_overview.add_child(_health_bars_check)
 
-	_colonist_hunger_label = UiTheme.label("Голод: 0%", 13, HudFx.C_TEXT)
+	_colonist_hunger_label = UiTheme.label("Голод: 1%", 12, HudFx.C_TEXT)
 	_colonist_hunger_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_hunger_label)
 
+	# Коричневая полоса голода: 100% = максимально голодный (заполнена целиком).
+	_colonist_hunger_bar = ProgressBar.new()
+	_colonist_hunger_bar.min_value = 0.0
+	_colonist_hunger_bar.max_value = 1.0
+	_colonist_hunger_bar.step = 0.01
+	_colonist_hunger_bar.show_percentage = false
+	_colonist_hunger_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 9)
+	_colonist_hunger_bar.tooltip_text = "Голод: 100% — максимально голодный, 1% — сыт"
+	_colonist_hunger_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_hud_bar(_colonist_hunger_bar, Color("#b07a45"))
+	_colonist_overview.add_child(_colonist_hunger_bar)
+
+	# Совместимость: старая полоса сытости остаётся (тест проверяет её value),
+	# но скрыта — в интерфейсе теперь коричневая полоса голода.
 	_colonist_satiety_bar = ProgressBar.new()
 	_colonist_satiety_bar.min_value = 0.0
 	_colonist_satiety_bar.max_value = 1.0
@@ -555,14 +587,24 @@ func _build_colonist_panel() -> Control:
 	_colonist_satiety_bar.tooltip_text = "Сытость"
 	_colonist_satiety_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_style_hud_bar(_colonist_satiety_bar, Color("#67c23a"))
+	_colonist_satiety_bar.visible = false
 	_colonist_overview.add_child(_colonist_satiety_bar)
 
-	_colonist_schedule = UiTheme.label("", 13, HudFx.C_DIM)
+	_colonist_joy_label = UiTheme.label("Радость: 50%", 12, HudFx.C_TEXT)
+	_colonist_joy_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_overview.add_child(_colonist_joy_label)
+	_colonist_joy_bar = HudGradientBar.new()
+	_colonist_joy_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 9)
+	_colonist_joy_bar.tooltip_text = "Радость: 100% — счастлив, 1% — несчастлив"
+	_colonist_joy_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_colonist_overview.add_child(_colonist_joy_bar)
+
+	_colonist_schedule = UiTheme.label("", 12, HudFx.C_DIM)
 	_colonist_schedule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_schedule.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_schedule)
 
-	_colonist_reason = UiTheme.label("", 13, Color("#f0c27a"))
+	_colonist_reason = UiTheme.label("", 12, Color("#f0c27a"))
 	_colonist_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_reason.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_reason)
@@ -574,7 +616,7 @@ func _build_colonist_panel() -> Control:
 	_colonist_skills_editor = _build_skills_editor()
 	body.add_child(_colonist_skills_editor)
 
-	_colonist_edit_message = UiTheme.label("", 13, HudFx.C_DIM)
+	_colonist_edit_message = UiTheme.label("", 12, HudFx.C_DIM)
 	_colonist_edit_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_edit_message.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_edit_message.visible = false
@@ -673,12 +715,12 @@ func _style_block_button(button: Button, block: String, selected: bool) -> void:
 		button.add_theme_color_override(key, fg)
 
 
-## Вкладка «График»: timetable-сетка часов 0–24 для выбранного колониста.
-## Строки: редактируемый день (шаблон будней/выходных или свой день недели) + превью
-## шаблонов; столбцы — 24 часа; клик по ячейке ставит выбранный блок-кисть.
+## Вкладка «График»: ОДНА дневная timetable-сетка часов 0–24 для выбранного колониста.
+## Клик по часу ставит выбранный блок сразу во все 7 дней недели (SET_WEEKLY_BLOCK ×7).
+## Скрытые переключатели Будни/Выходные и дней недели сохранены только для совместимости.
 func _build_schedule_editor() -> VBoxContainer:
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 5)
+	box.add_theme_constant_override("separation", 4)
 	box.visible = false
 
 	var day_row: HBoxContainer = HBoxContainer.new()
@@ -696,6 +738,7 @@ func _build_schedule_editor() -> VBoxContainer:
 		db.pressed.connect(_on_schedule_day_selected.bind(kind))
 		day_row.add_child(db)
 		_schedule_day_buttons[kind] = db
+	day_row.visible = false
 	box.add_child(day_row)
 	# Этап D: переопределение любого дня недели; такие дни повторяются каждую неделю.
 	var week_row: HBoxContainer = HBoxContainer.new()
@@ -710,16 +753,17 @@ func _build_schedule_editor() -> VBoxContainer:
 		wb.pressed.connect(_on_weekly_day_selected.bind(wd))
 		week_row.add_child(wb)
 		_weekly_day_buttons.append(wb)
+	week_row.visible = false
 	box.add_child(week_row)
 
 	var palette: HBoxContainer = HBoxContainer.new()
-	palette.add_theme_constant_override("separation", 4)
+	palette.add_theme_constant_override("separation", 3)
 	var short_titles: Dictionary = {
 		Unit.BLOCK_SLEEP: "Сон", Unit.BLOCK_WORK: "Работа",
 		Unit.BLOCK_REST: "Отдых", Unit.BLOCK_FREE: "Свободно",
 	}
 	for block_id: String in data.schedule_block_ids():
-		var pb: Button = _compact_button(String(short_titles.get(block_id, block_id)), 64.0, 27.0, 11)
+		var pb: Button = _compact_button(String(short_titles.get(block_id, block_id)), 62.0, 25.0, 11)
 		pb.toggle_mode = true
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pb.tooltip_text = "%s — выберите и кликните по нужным часам" % data.schedule_block_title(block_id)
@@ -738,7 +782,7 @@ func _build_schedule_editor() -> VBoxContainer:
 	var header_row: HBoxContainer = HBoxContainer.new()
 	header_row.add_theme_constant_override("separation", 1)
 	var corner: Control = Control.new()
-	corner.custom_minimum_size = Vector2(46, 14)
+	corner.custom_minimum_size = Vector2(38, 14)
 	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header_row.add_child(corner)
 	header_row.add_child(_schedule_hours_header)
@@ -746,41 +790,21 @@ func _build_schedule_editor() -> VBoxContainer:
 
 	var cells_row: HBoxContainer = HBoxContainer.new()
 	cells_row.add_theme_constant_override("separation", 1)
-	_schedule_active_label = UiTheme.label("Будни", 10, HudFx.C_MINT)
-	_schedule_active_label.custom_minimum_size = Vector2(46, 0)
+	_schedule_active_label = UiTheme.label("День", 10, HudFx.C_MINT)
+	_schedule_active_label.custom_minimum_size = Vector2(38, 0)
 	_schedule_active_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_schedule_active_label.clip_text = true
 	cells_row.add_child(_schedule_active_label)
 	for hour: int in range(24):
-		var hb: Button = _compact_button("", 0.0, 26.0, 9)
-		hb.custom_minimum_size = Vector2(0, 26)
+		var hb: Button = _compact_button("", 0.0, 24.0, 9)
+		hb.custom_minimum_size = Vector2(0, 24)
 		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		hb.tooltip_text = "%02d:00" % hour
-		hb.pressed.connect(_on_schedule_hour_pressed.bind(hour))
+		hb.pressed.connect(_on_daily_hour_pressed.bind(hour))
 		cells_row.add_child(hb)
 		_schedule_hour_buttons.append(hb)
 	box.add_child(cells_row)
-
-	# Превью шаблонов (Будни / Выходные) — строки мини-сетки для сравнения.
-	for kind2: String in data.day_kind_ids():
-		var prow: HBoxContainer = HBoxContainer.new()
-		prow.add_theme_constant_override("separation", 1)
-		var plabel: Label = UiTheme.label("Будни" if kind2 == Unit.DAY_KIND_WEEKDAY else "Выходные", 10, Color(HudFx.C_DIM, 0.8))
-		plabel.custom_minimum_size = Vector2(46, 0)
-		plabel.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		plabel.clip_text = true
-		prow.add_child(plabel)
-		var pcells: Array = []
-		for hour2: int in range(24):
-			var cell: Panel = Panel.new()
-			cell.custom_minimum_size = Vector2(0, 11)
-			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			prow.add_child(cell)
-			pcells.append(cell)
-		box.add_child(prow)
-		_schedule_preview_rows.append({"kind": kind2, "row": prow, "cells": pcells})
 
 	_schedule_hint = UiTheme.label("", 12, HudFx.C_DIM)
 	_schedule_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -973,6 +997,22 @@ func _on_schedule_hour_pressed(hour: int) -> void:
 		session.commands.enqueue(Command.make_set_weekly_block(LOCAL_PLAYER, u.id, _schedule_week_day, hour, _schedule_brush))
 	else:
 		session.commands.enqueue(Command.make_set_schedule(LOCAL_PLAYER, u.id, _schedule_day_kind, hour, _schedule_brush))
+
+
+## Клик по часу в ЕДИНОЙ дневной сетке: одинаковый блок сразу во все 7 дней недели.
+## Отправляем 7 существующих команд SET_WEEKLY_BLOCK (API/команды не меняются);
+## CommandProcessor сам проверит минимум сна и применит/отклонит каждую.
+func _on_daily_hour_pressed(hour: int) -> void:
+	if session == null or data == null:
+		return
+	var u: Unit = _panel_unit()
+	if u == null or u.owner != LOCAL_PLAYER:
+		return
+	if hour < 0 or hour >= 24:
+		return
+	var days: int = maxi(1, data.days_per_week())
+	for wd: int in range(days):
+		session.commands.enqueue(Command.make_set_weekly_block(LOCAL_PLAYER, u.id, wd, hour, _schedule_brush))
 
 
 ## Клик по числу приоритета: только команда SET_PRIORITY.
@@ -1269,6 +1309,15 @@ func _refresh_colonist_panel() -> void:
 		_set_hud_bar_color(_colonist_satiety_bar, Color("#4d6377"))
 		_colonist_hunger_label.text = "Голод: —"
 		_colonist_hunger_label.add_theme_color_override("font_color", HudFx.C_DIM)
+		if _colonist_hunger_bar != null:
+			_colonist_hunger_bar.value = 0.0
+		if _colonist_joy_label != null:
+			_colonist_joy_label.text = "Радость: —"
+			_colonist_joy_label.add_theme_color_override("font_color", HudFx.C_DIM)
+		if _colonist_joy_bar != null:
+			_colonist_joy_bar.value = 0.0
+		if _colonist_portrait != null:
+			_colonist_portrait.set_unit(null)
 		if _colonist_hp_bar != null:
 			_colonist_hp_bar.value = 0.0
 			_set_hud_bar_color(_colonist_hp_bar, Color("#4d6377"))
@@ -1287,6 +1336,8 @@ func _refresh_colonist_panel() -> void:
 			_colonist_scroll.scroll_vertical = 0
 	_colonist_name.text = colonist_title(u)
 	_colonist_action.text = "Занят: " + action_text(u)
+	if _colonist_portrait != null:
+		_colonist_portrait.set_unit(u)
 	# Здоровье — полосой (и числом): зелёный > 55%, янтарный > 25%, красный ниже.
 	var hp_frac: float = clampf(u.hp / maxf(u.max_hp, 1.0), 0.0, 1.0)
 	if _colonist_hp_bar != null:
@@ -1303,9 +1354,20 @@ func _refresh_colonist_panel() -> void:
 	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
 	_colonist_satiety_bar.self_modulate = Color.WHITE
 	_set_hud_bar_color(_colonist_satiety_bar, Color("#d64545").lerp(Color("#67c23a"), clampf(u.satiety, 0.0, 1.0)))
-	_colonist_hunger_label.text = "Голод: %d%%" % hunger_pct(u.satiety)
+	# Голод 1..100%: 100% = максимально голодный (satiety 0), 1% = сыт.
+	var hunger_value: int = hunger_pct(u.satiety)
+	_colonist_hunger_label.text = "Голод: %d%%" % hunger_value
 	var thr: float = float(data.needs_cfg("satiety").get("hunger_threshold", 0.6))
 	_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.WARN if u.satiety < thr else HudFx.C_TEXT)
+	if _colonist_hunger_bar != null:
+		_colonist_hunger_bar.value = clampf(float(hunger_value) / 100.0, 0.0, 1.0)
+	# Радость 1..100%: 100% = счастлив; значение Unit.joy обновляет NeedsSystem.
+	var joy_value: int = clampi(roundi(u.joy), 1, 100)
+	if _colonist_joy_label != null:
+		_colonist_joy_label.text = "Радость: %d%%" % joy_value
+		_colonist_joy_label.add_theme_color_override("font_color", UiTheme.WARN if joy_value < 30 else HudFx.C_TEXT)
+	if _colonist_joy_bar != null:
+		_colonist_joy_bar.value = clampf(float(joy_value) / 100.0, 0.0, 1.0)
 	_colonist_schedule.text = schedule_text(u)
 	var reason: String = _colonist_reason_text(u)
 	_colonist_reason.text = reason
@@ -1338,43 +1400,27 @@ func _refresh_schedule_editor(u: Unit) -> void:
 		pb.button_pressed = is_brush
 		_style_block_button(pb, String(block_id), is_brush)
 	var editable: bool = u != null and u.owner == LOCAL_PLAYER
+	# Единый дневной шаблон: показываем эффективное расписание сегодняшнего дня
+	# (после правок «во все дни недели» оно одинаково для всех семи дней).
+	var today_index: int = 0
+	if session != null and data != null and session.world != null:
+		today_index = Unit.weekday_index(session.world.tick, data)
 	if _schedule_active_label != null:
-		if _schedule_week_day >= 0:
-			_schedule_active_label.text = week_names[clampi(_schedule_week_day, 0, 6)]
-		else:
-			_schedule_active_label.text = "Будни" if _schedule_day_kind == Unit.DAY_KIND_WEEKDAY else "Выходные"
+		_schedule_active_label.text = "День"
 	for hour: int in range(_schedule_hour_buttons.size()):
 		var hb: Button = _schedule_hour_buttons[hour]
 		var block: String = ""
 		if u != null:
-			block = u.weekly_block_at(_schedule_week_day, hour, data) if _schedule_week_day >= 0 else u.schedule_block_at(_schedule_day_kind, hour)
+			block = u.weekly_block_at(today_index, hour, data)
 		hb.text = ""
 		hb.disabled = not editable or block == ""
 		hb.button_pressed = false
 		_style_schedule_cell(hb, block, editable)
 		if u != null and block != "":
-			var day_word: String = _day_kind_title(_schedule_day_kind)
-			if _schedule_week_day >= 0:
-				day_word = "%s (свой день)" % week_names[clampi(_schedule_week_day, 0, 6)]
-			hb.tooltip_text = "%s, %02d:00 — %s. Клик поставит: %s." % [
-				day_word, hour, data.schedule_block_title(block),
-				data.schedule_block_title(_schedule_brush)]
+			hb.tooltip_text = "Ежедневно, %02d:00 — %s. Клик поставит: %s во все дни недели." % [
+				hour, data.schedule_block_title(block), data.schedule_block_title(_schedule_brush)]
 		else:
 			hb.tooltip_text = "%02d:00" % hour
-	# Превью шаблонов: при редактировании шаблона показываем второй шаблон,
-	# при редактировании своего дня недели — оба шаблона для сравнения.
-	for pr: Variant in _schedule_preview_rows:
-		var prd: Dictionary = pr as Dictionary
-		var kk: String = String(prd.get("kind", ""))
-		var prow: Control = prd.get("row") as Control
-		if prow != null:
-			prow.visible = _schedule_week_day >= 0 or kk != _schedule_day_kind
-		var tmpl: Array = data.day_kind_entry(kk).get("template", []) as Array
-		var pcells: Array = prd.get("cells", []) as Array
-		for hour2: int in range(pcells.size()):
-			var cell: Panel = pcells[hour2] as Panel
-			var b: String = String(tmpl[hour2]) if hour2 < tmpl.size() else ""
-			cell.add_theme_stylebox_override("panel", _schedule_cell_box(_schedule_color(b) if b != "" else Color("#22323d"), 2, false))
 	if _schedule_hours_header != null:
 		_schedule_hours_header.queue_redraw()
 	if _schedule_hint != null:
@@ -1383,7 +1429,7 @@ func _refresh_schedule_editor(u: Unit) -> void:
 		elif not editable:
 			_schedule_hint.text = "Расписание чужого колониста доступно только для просмотра."
 		else:
-			_schedule_hint.text = "Клик по ячейке ставит блок «%s». Сон — не меньше %d ч в сутки. Будни/Выходные — шаблоны; выберите день недели, чтобы задать свой." % [
+			_schedule_hint.text = "Клик по часу ставит блок «%s» сразу во все дни недели. Сон — не меньше %d ч в сутки." % [
 				data.schedule_block_title(_schedule_brush), data.min_sleep_hours_per_day()]
 
 
@@ -1615,8 +1661,9 @@ static func satiety_pct(s: float) -> int:
 
 
 ## Голод в процентах 0–100: доля потерянной сытости (сытость 1.0 → голод 0%).
+## Голод 1..100%: 100% — максимально голодный (satiety 0), 1% — сыт (satiety 1).
 static func hunger_pct(s: float) -> int:
-	return clampi(100 - satiety_pct(s), 0, 100)
+	return clampi(100 - satiety_pct(s), 1, 100)
 
 
 ## Причина, почему колонист так делает: из состояния мира, затем из журнала решений.

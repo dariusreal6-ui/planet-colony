@@ -52,13 +52,13 @@ func setup(p_session: GameSession, p_data: GameData, p_faction: String = "human"
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override("panel", HudFx.panel_style(HudFx.C_PANEL, HudFx.C_BORDER, 14, 8, 7, 12))
+	add_theme_stylebox_override("panel", HudFx.panel_style(HudFx.C_PANEL, HudFx.C_BORDER, 13, 7, 6, 12))
 	_build()
 
 
 func _build() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 3)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(row)
 
@@ -105,7 +105,7 @@ func _separator() -> Control:
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var line: ColorRect = ColorRect.new()
 	line.color = Color(1.0, 1.0, 1.0, 0.1)
-	line.custom_minimum_size = Vector2(1, 22)
+	line.custom_minimum_size = Vector2(1, 20)
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(line)

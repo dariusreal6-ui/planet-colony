@@ -45,7 +45,12 @@ func _draw() -> void:
 			col = Color("#e8b04a")
 		var bw: float = 46.0 if selected else 34.0
 		var bh: float = 6.0 if selected else 4.5
-		var pos: Vector2 = p + Vector2(-bw * 0.5, -36.0)
+		# Полоска ПОД ногами колониста (unit_screen_pos даёт середину фигурки).
+		# 2D-оверлей лежит под HUD-панелями, поэтому у нижнего края экрана
+		# полоска естественно скрывается за панелью приказов, а не поверх неё.
+		var pos: Vector2 = p + Vector2(-bw * 0.5, 21.0)
+		if pos.y > view.y - 4.0:
+			continue
 		# Тень + подложка + заполнение.
 		draw_rect(Rect2(pos + Vector2(-2.0, -2.0), Vector2(bw + 4.0, bh + 4.0)), Color(0.01, 0.03, 0.05, 0.82))
 		draw_rect(Rect2(pos, Vector2(bw, bh)), Color("#1c2c3a"))
@@ -58,6 +63,6 @@ func _draw() -> void:
 			draw_rect(Rect2(pos + Vector2(-2.0, -2.0), Vector2(bw + 4.0, bh + 4.0)), HudFx.C_MINT, false, 1.5)
 			var hp_text: String = "%d" % int(ceilf(u.hp))
 			var tw: float = font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			var tp: Vector2 = Vector2(p.x - tw * 0.5, pos.y - 6.0)
+			var tp: Vector2 = Vector2(pos.x + bw + 5.0, pos.y + bh - 0.5)
 			draw_string_outline(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.01, 0.03, 0.05, 0.92))
 			draw_string(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, HudFx.C_TEXT)

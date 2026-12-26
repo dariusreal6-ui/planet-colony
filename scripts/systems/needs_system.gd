@@ -41,6 +41,24 @@ func tick(world: WorldState, dt: float) -> void:
 			_start_eat(world, u)
 		if u.order_kind == Unit.ORDER_EAT:
 			_tick_eat(world, u)
+		# Радость 1..100: детерминированно от сытости, здоровья и занятия
+		# (сон/отдых/еда повышают, голод/бой/безделье понижают). Без RNG.
+		var hp_frac: float = clampf(u.hp / maxf(u.max_hp, 1.0), 0.0, 1.0)
+		var joy_target: float = 45.0 + (u.satiety - 0.5) * 36.0 + (hp_frac - 0.5) * 30.0
+		if u.order_kind == Unit.ORDER_SLEEP:
+			joy_target += 10.0
+		elif u.order_kind == Unit.ORDER_REST:
+			joy_target += 7.0
+		elif u.order_kind == Unit.ORDER_EAT:
+			joy_target += 5.0
+		elif u.order_kind == Unit.ORDER_NONE or u.order_kind == Unit.ORDER_HOLD:
+			joy_target += 2.0
+		if u.satiety < hunger:
+			joy_target -= 10.0
+		if u.in_combat:
+			joy_target -= 12.0
+		joy_target = clampf(joy_target, 1.0, 100.0)
+		u.joy = clampf(u.joy + (joy_target - u.joy) * 0.04, 1.0, 100.0)
 
 
 ## Голод при S == 0: потеря здоровья (в секунду) и смерть.
