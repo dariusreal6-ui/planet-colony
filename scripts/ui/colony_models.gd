@@ -148,7 +148,10 @@ static func _role_for_work(work_type: String) -> String:
 	return "settler"
 
 ## Основная роль колониста для внешнего вида.
-##  - воин: оружие/броня или боевой приказ (ORDER_ATTACK / ORDER_ATTACK_MOVE);
+##  - воин: ТОЛЬКО реально надетые оружие/броня из экипировки;
+##  - боевой приказ (ORDER_ATTACK / ORDER_ATTACK_MOVE) и in_combat НЕ переодевают:
+##    шахтёр/строитель/учёный в бою остаются в своей рабочей одежде, бой показывают
+##    боевая стойка и кольцо в ColonyView3D (это только визуал, роль не меняется);
 ##  - иначе — работа с наибольшим приоритетом (>0), при равенстве — по навыку;
 ##  - приоритеты все нули (старт игры) — тот же ролевой шаблон, что у «Быстрого старта»:
 ##    индекс колониста среди своих (0 — строитель, 1 — фермер, 2 — учёный);
@@ -162,8 +165,6 @@ static func role_for_unit(u: Unit, quick_index: int = -1) -> String:
 	var weapon: String = String(eq.get("weapon", ""))
 	var armour: String = String(eq.get("armour", ""))
 	if weapon != "" or armour != "":
-		return "warrior"
-	if u.order_kind == Unit.ORDER_ATTACK or u.order_kind == Unit.ORDER_ATTACK_MOVE:
 		return "warrior"
 	var best: String = ""
 	var best_val: int = 0

@@ -43,10 +43,11 @@
   },
   "start": {
     "colonists": 3,
-    "stock": {
-      "wood": 60.0,
-      "iron": 20.0,
-      "food": 30.0
-    }
+      "stock": {
+        "wood": 60.0,
+        "iron": 20.0,
+        "food": 30.0,
+        "research": 60.0
+      }
   }
 }

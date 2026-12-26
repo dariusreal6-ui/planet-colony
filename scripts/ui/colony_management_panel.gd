@@ -11,6 +11,8 @@ extends PanelContainer
 signal build_requested(type_id: String)
 ## Открыть модальное древо технологий (кнопка на вкладке «Наука»).
 signal tech_tree_requested
+## Запрос переноса здания из строки панели (GameScreen включает режим выбора клетки).
+signal move_requested(building_id: int)
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const INNER_W: float = 330.0
@@ -44,6 +46,9 @@ var _buildings_box: VBoxContainer = null
 var _empty_buildings_label: Label = null
 var _building_rows: Dictionary = {}  # building_id -> {"root", "title", "status", "buttons"}
 var _building_sig: String = ""
+## Снос с подтверждением: первый клик — «Точно разобрать?», второй в течение 3 с — команда.
+var _pending_dismantle_id: int = 0
+var _pending_dismantle_until: int = 0
 var _research_stock_label: Label = null
 var _research_current_label: Label = null
 var _research_current_bar: ProgressBar = null
@@ -310,6 +315,8 @@ func _colony_in_sector(world: WorldState) -> Colony:
 
 
 func _refresh_production(world: WorldState) -> void:
+	if _pending_dismantle_id != 0 and Time.get_ticks_msec() > _pending_dismantle_until:
+		_reset_dismantle_confirm()
 	var colony: Colony = _colony_in_sector(world)
 	for type_id: Variant in _build_buttons.keys():
 		var bb: Button = _build_buttons[type_id] as Button
@@ -364,6 +371,8 @@ func _refresh_production(world: WorldState) -> void:
 
 
 func _rebuild_building_rows(wanted: Array[Building]) -> void:
+	_pending_dismantle_id = 0
+	_pending_dismantle_until = 0
 	for key: Variant in _building_rows.keys():
 		var old: Dictionary = _building_rows[key] as Dictionary
 		var old_root: Node = old.get("root") as Node
@@ -402,12 +411,19 @@ func _rebuild_building_rows(wanted: Array[Building]) -> void:
 			grid.add_child(rb)
 			buttons[rid] = rb
 		holder.add_child(grid)
-		var dis: Button = _small_button("Разобрать", 160.0, 24.0, 11)
-		dis.tooltip_text = "Разобрать готовое здание. Внутри не должно быть колонистов; вернётся половина стоимости."
+		var actions_row: HBoxContainer = HBoxContainer.new()
+		actions_row.add_theme_constant_override("separation", 4)
+		var mv: Button = _small_button("Перенести", 158.0, 24.0, 11)
+		mv.tooltip_text = "Перенести готовое здание на свободную клетку рядом с колонией. Тип, рецепт, прогресс и склад сохраняются; внутри не должно быть колонистов."
+		mv.pressed.connect(_on_move_pressed.bind(b.id))
+		actions_row.add_child(mv)
+		var dis: Button = _small_button("Разобрать", 158.0, 24.0, 11)
+		dis.tooltip_text = "Разобрать готовое здание. Внутри не должно быть колонистов; вернётся половина стоимости. Второй клик — подтверждение."
 		dis.pressed.connect(_on_dismantle_pressed.bind(b.id))
-		holder.add_child(dis)
+		actions_row.add_child(dis)
+		holder.add_child(actions_row)
 		_buildings_box.add_child(holder)
-		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "workers": workers_lbl, "storage": storage_lbl, "buttons": buttons, "dismantle": dis}
+		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "workers": workers_lbl, "storage": storage_lbl, "buttons": buttons, "dismantle": dis, "move": mv}
 
 
 ## Этап R: ячейки работников здания — кто физически находится внутри и какую роль выполняет.
@@ -593,7 +609,7 @@ func _format_cost(cost: Dictionary, empty_text: String = "бесплатно") -
 func _refresh_feedback(world: WorldState) -> void:
 	var r: Dictionary = session.commands.last_result
 	var typ: String = String(r.get("type", ""))
-	if r.is_empty() or (typ != Command.BUILD and typ != Command.SET_RECIPE and typ != Command.START_RESEARCH and typ != Command.DISMANTLE_BUILDING):
+	if r.is_empty() or (typ != Command.BUILD and typ != Command.SET_RECIPE and typ != Command.START_RESEARCH and typ != Command.DISMANTLE_BUILDING and typ != Command.MOVE_BUILDING):
 		return
 	var ok: bool = bool(r.get("ok", false))
 	_feedback_label.add_theme_color_override("font_color", HudFx.C_MINT if ok else UiTheme.WARN)
@@ -607,6 +623,8 @@ func _refresh_feedback(world: WorldState) -> void:
 			_feedback_label.text = "Рецепт выбран: «%s». Работники с нужным приоритетом возьмутся за цикл." % String(recipe.get("title", r.get("recipe_id", "")))
 		elif typ == Command.DISMANTLE_BUILDING:
 			_feedback_label.text = "Здание разобрано. Материалы возвращены на склад."
+		elif typ == Command.MOVE_BUILDING:
+			_feedback_label.text = "Здание перенесено. Тип, рецепт, прогресс и склад сохранены."
 		else:
 			var tech: Dictionary = data.tech_entry(String(r.get("tech_id", "")))
 			_feedback_label.text = "Исследование начато: «%s». Очки и материалы списаны со склада." % String(tech.get("title", r.get("tech_id", "")))
@@ -632,6 +650,10 @@ func _failure_text(typ: String, reason: String) -> String:
 		return "здание ещё не достроено."
 	if reason == "workers inside":
 		return "внутри ещё колонисты — сначала выведите их."
+	if reason == "resources on cell":
+		return "на клетке есть ценные ресурсы."
+	if reason == "same cell":
+		return "это то же самое место."
 	if reason == "no building":
 		return "здание не найдено."
 	if reason == "unknown building":
@@ -680,4 +702,34 @@ func _on_research_pressed(tech_id: String) -> void:
 func _on_dismantle_pressed(building_id: int) -> void:
 	if session == null:
 		return
+	# Снос с подтверждением: первый клик только меняет подпись кнопки и даёт 3 с на
+	# второй клик; команда DISMANTLE_BUILDING уходит лишь после подтверждения.
+	var now: int = Time.get_ticks_msec()
+	if _pending_dismantle_id != building_id or now > _pending_dismantle_until:
+		_reset_dismantle_confirm()
+		_pending_dismantle_id = building_id
+		_pending_dismantle_until = now + 3000
+		var row: Dictionary = _building_rows.get(building_id, {}) as Dictionary
+		var btn: Button = row.get("dismantle") as Button
+		if btn != null and is_instance_valid(btn):
+			btn.text = "Точно разобрать?"
+		return
+	_reset_dismantle_confirm()
 	session.commands.enqueue(Command.make_dismantle_building(player_id, building_id))
+
+
+func _on_move_pressed(building_id: int) -> void:
+	if session == null:
+		return
+	_reset_dismantle_confirm()
+	move_requested.emit(building_id)
+
+
+func _reset_dismantle_confirm() -> void:
+	if _pending_dismantle_id != 0:
+		var row: Dictionary = _building_rows.get(_pending_dismantle_id, {}) as Dictionary
+		var btn: Button = row.get("dismantle") as Button
+		if btn != null and is_instance_valid(btn):
+			btn.text = "Разобрать"
+	_pending_dismantle_id = 0
+	_pending_dismantle_until = 0

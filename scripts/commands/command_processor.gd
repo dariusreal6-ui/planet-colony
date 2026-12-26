@@ -137,7 +137,7 @@ func _execute_internal(command: Command) -> Dictionary:
 		and t != Command.RENAME_SETTLEMENT and t != Command.LOOT_SETTLEMENT \
 		and t != Command.SEND_RESOURCES and t != Command.SET_ALLIANCE \
 		and t != Command.EXPLORE and t != Command.INVADE_SETTLEMENT \
-		and t != Command.DISMANTLE_BUILDING
+		and t != Command.DISMANTLE_BUILDING and t != Command.MOVE_BUILDING
 	if needs_units:
 		if not _owns_units(command.player, command.unit_ids):
 			return {"ok": false, "reason": "not_owner"}
@@ -209,6 +209,8 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_travel(command)
 	if t == Command.DISMANTLE_BUILDING:
 		return _do_dismantle_building(command)
+	if t == Command.MOVE_BUILDING:
+		return _do_move_building(command)
 	return {"ok": false, "reason": "unknown command: " + t}
 
 
@@ -1268,6 +1270,68 @@ func _do_dismantle_building(command: Command) -> Dictionary:
 		c.occupant_kind = ""
 		c.entry_blocked = false
 	return {"ok": true, "reason": "", "building_id": b.id, "type_id": b.type_id, "refunded": refunded}
+
+
+## Перенос готового своего здания на свободную клетку в радиусе колонии.
+## Сохраняет тот же Building (тип, рецепт, recipe_progress, склад, слоты работников),
+## переносит occupancy старой/новой клетки; колонистов внутри старой клетки быть не должно,
+## на новой клетке не должно быть юнитов/зданий/ценных ресурсов. Стоимость — 0.
+## Работники, чьи приказы указывали на старое место, теряют приказ и переназначаются
+## ScheduleSystem/ProductionSystem по новому b.cell. При отказе мир не меняется.
+func _do_move_building(command: Command) -> Dictionary:
+	var b: Building = world.get_building(int(command.params.get("building_id", command.target_id)))
+	if b == null:
+		return {"ok": false, "reason": "no building"}
+	var colony: Colony = world.get_colony(b.colony_id)
+	if colony == null or colony.owner != command.player:
+		return {"ok": false, "reason": "not_owner"}
+	if not b.complete:
+		return {"ok": false, "reason": "not built"}
+	var sector: Sector = world.get_sector(b.sector_id)
+	if sector == null:
+		return {"ok": false, "reason": "no sector"}
+	var old_cell: Vector2i = b.cell
+	var new_cell: Vector2i = command.target_cell
+	if new_cell == old_cell:
+		return {"ok": false, "reason": "same cell"}
+	var entry: Dictionary = data.building_entry(b.type_id)
+	var radius: int = int(entry.get("radius", 4))
+	if maxi(absi(new_cell.x - colony.cell.x), absi(new_cell.y - colony.cell.y)) > radius:
+		return {"ok": false, "reason": "out of colony radius"}
+	var old_c: SectorCell = sector.cell_at_vec(old_cell)
+	if old_c != null and not old_c.unit_ids.is_empty():
+		return {"ok": false, "reason": "workers inside"}
+	var c: SectorCell = sector.cell_at_vec(new_cell)
+	if c == null or not c.passable:
+		return {"ok": false, "reason": "bad cell"}
+	if not c.is_free() or c.entry_blocked:
+		return {"ok": false, "reason": "cell occupied"}
+	if c.resource != "" and c.amount > 0.0:
+		return {"ok": false, "reason": "resources on cell"}
+	# Снимаем старую occupancy и занимаем новую клетку.
+	if old_c != null:
+		old_c.occupant_id = 0
+		old_c.occupant_kind = ""
+		old_c.entry_blocked = false
+	c.occupant_id = b.id
+	c.occupant_kind = "building"
+	c.entry_blocked = false
+	b.cell = new_cell
+	# Работники, привязанные к старому месту, теряют приказ (очередь/патруль не трогаем
+	# у тех, кто просто шёл мимо): система расписания сама отправит их к новому месту.
+	for key: Variant in world.units.keys():
+		var u: Unit = world.units[key] as Unit
+		if u == null:
+			continue
+		if u.order_task_id == b.id or (u.auto_order and u.order_cell == old_cell):
+			u.clear_orders()
+	# У готового здания задач стройки нет, но на всякий случай синхронизируем ссылки.
+	for key2: Variant in world.work_tasks.keys():
+		var tw: WorkTask = world.work_tasks[key2] as WorkTask
+		if tw != null and tw.building == b:
+			tw.cell = new_cell
+	return {"ok": true, "reason": "", "building_id": b.id, "type_id": b.type_id,
+		"from": [old_cell.x, old_cell.y], "to": [new_cell.x, new_cell.y]}
 
 
 # ---------------------------------------------------------------- Этап 6: query_actions (меню ПКМ)

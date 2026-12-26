@@ -16,6 +16,14 @@ const ColonyArt = preload("res://scripts/ui/colony_models.gd")
 const WorldAtmosphereScript = preload("res://scripts/ui/world_atmosphere.gd")
 ## Процедурные материалы/текстуры гекс-плиток, вода и мелкие детали поверхности.
 const PlanetTiles = preload("res://scripts/ui/planet_tiles.gd")
+## Кастомный курсор (оверлей поверх всего) и СКМ-орбита камеры.
+const GameCursorScript = preload("res://scripts/ui/game_cursor.gd")
+const GameCameraInputScript = preload("res://scripts/ui/game_camera_input.gd")
+
+## Орбита камеры: наклон по умолчанию (~35°) и допустимые пределы СКМ-драга.
+const CAM_ELEV_DEFAULT: float = 0.61548
+const CAM_ELEV_MIN: float = 0.42
+const CAM_ELEV_MAX: float = 1.02
 
 ## Тона хвои для трёх ярусов деревьев (нижний тёмный → светлая макушка).
 const TREE_TONES: Array = [
@@ -24,6 +32,28 @@ const TREE_TONES: Array = [
 	{"dark": Color("1d4127"), "mid": Color("275432"), "top": Color("356d38")},
 ]
 const ROCK_TONES: Array[Color] = [Color("7f8088"), Color("74767d")]
+## Явные визуальные образы рудных гексов: порода + цветные кристаллы/вкрапления +
+## подпись, чтобы железо/металлы/уголь нельзя было спутать с обычной землёй.
+static var RESOURCE_LOOKS: Dictionary = {
+	"iron": {
+		"title": "Железо", "rock": Color("68605d"),
+		"gem": Color("b9562f"), "gem_hi": Color("e88a58"),
+		"label": Color("ffc49c"), "label_outline": Color("28130b"),
+		"gems": 5, "tall": 0.92, "rough": 0.42, "metal": 0.35,
+	},
+	"metal": {
+		"title": "Металлы", "rock": Color("7a756c"),
+		"gem": Color("e6b23a"), "gem_hi": Color("ffe284"),
+		"label": Color("ffe58a"), "label_outline": Color("2a1c05"),
+		"gems": 4, "tall": 1.12, "rough": 0.3, "metal": 0.6,
+	},
+	"coal": {
+		"title": "Уголь", "rock": Color("3b3a3d"),
+		"gem": Color("15171c"), "gem_hi": Color("4d5563"),
+		"label": Color("d6ddec"), "label_outline": Color("05080e"),
+		"gems": 6, "tall": 0.72, "rough": 0.26, "metal": 0.3,
+	},
+}
 
 var _cam: Camera3D = null
 var _env: Environment = null
@@ -49,9 +79,13 @@ var _ghost_key: String = ""
 var _building_ring: MeshInstance3D = null
 ## Этап R: плавающие подписи прогресса 1–100% над зданиями (building_id -> Label3D).
 var _progress_labels: Dictionary = {}
+## 2D-полосы прогресса из GameScreen заменяют Label3D; GameScreen выставляет false.
+var show_progress_labels: bool = true
 ## Этап R: стартовый масштаб крупнее — гексы колонии занимают больше экрана.
 var _zoom: float = 13.5
 var _az: float = 0.7853982
+## Наклон камеры (рад от горизонта); меняется СКМ-драгом по вертикали.
+var _elev: float = CAM_ELEV_DEFAULT
 var _mid: Vector3 = Vector3.ZERO
 var _built_sid: int = -1
 var _built_data: GameData = null
@@ -180,6 +214,34 @@ func _ready() -> void:
 	_building_ring.material_override = br_mat
 	_building_ring.visible = false
 	add_child(_building_ring)
+	_ensure_cursor_and_input()
+
+
+## Кастомный курсор и обработчик СКМ-орбиты живут в корне дерева: SubViewport
+## не получает ввод напрямую, а курсор должен быть виден поверх всего (в т.ч.
+## в меню/на карте после первого входа в поселение). В headless не создаём.
+func _ensure_cursor_and_input() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	var root_node: Window = tree.root
+	if root_node.get_node_or_null("GameCursorLayer") == null:
+		var layer: CanvasLayer = CanvasLayer.new()
+		layer.name = "GameCursorLayer"
+		layer.layer = 128
+		root_node.add_child(layer)
+		var cursor: Control = GameCursorScript.new()
+		cursor.name = "GameCursor"
+		layer.add_child(cursor)
+	var input_node: Node = root_node.get_node_or_null("GameCameraInput")
+	if input_node == null:
+		input_node = GameCameraInputScript.new()
+		input_node.name = "GameCameraInput"
+		root_node.add_child(input_node)
+	if input_node.has_method("bind"):
+		input_node.call("bind", self)
 
 static func _in_island(sector: Sector, x: int, y: int) -> bool:
 	var radius: int = mini(sector.width, sector.height) / 2
@@ -347,6 +409,9 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float) -> void:
 		# Разброс размера дерева по клетке (0.88..1.16) — лес не выглядит строем.
 		var ts: float = 0.88 + 0.28 * _h2(int(round(w.x * 31.0)), int(round(w.z * 29.0)))
 		g.scale = Vector3(ts, ts, ts)
+	elif _resource_kind(c.resource) != "":
+		# Железо / металлы / уголь: цветные кристаллические вкрапления + подпись.
+		_add_ore_cluster(g, _resource_kind(c.resource), c, v)
 	elif c.resource.find("iron") >= 0 or c.resource.find("stone") >= 0 or c.resource.find("ore") >= 0:
 		var rtone: int = int(floor(v * 2.0)) % ROCK_TONES.size()
 		var rock := MeshInstance3D.new()
@@ -458,6 +523,103 @@ func _res_gold_mesh() -> Mesh:
 	nm.rings = 4
 	_res_meshes["gold"] = nm
 	return nm
+
+## Рудный гекс: порода + цветные кристаллы/вкрапления + подпись над жилой.
+## Материалы и меши кристаллов кэшируются по типу ресурса; на клетку —
+## 1–2 камня, 4–6 кристаллов и один Label3D. Визуал только отображения.
+func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float) -> void:
+	var look: Dictionary = RESOURCE_LOOKS.get(kind, RESOURCE_LOOKS["iron"]) as Dictionary
+	var rock_col: Color = look["rock"] as Color
+	var rock := MeshInstance3D.new()
+	rock.mesh = _res_rock_mesh()
+	rock.material_override = _res_mat("ore_rock|" + kind, rock_col, 0.96)
+	rock.position.y = 0.17
+	rock.rotation.y = v * TAU
+	rock.scale = Vector3(0.96 + 0.16 * _h2(int(round(v * 977.0)), 3), 0.9 + 0.18 * v, 0.94 + 0.12 * _h2(7, int(round(v * 613.0))))
+	g.add_child(rock)
+	# второй камень поменьше — жила смотрится естественнее
+	var rock2 := MeshInstance3D.new()
+	rock2.mesh = _res_rock_mesh()
+	rock2.material_override = rock.material_override
+	rock2.position = Vector3(0.23 + 0.05 * v, 0.075, 0.10 - 0.12 * v)
+	rock2.rotation.y = v * 7.0
+	rock2.scale = Vector3(0.54, 0.48 + 0.1 * v, 0.58)
+	g.add_child(rock2)
+	# цветные кристаллы/вкрапления, торчащие из породы
+	var n_gems: int = int(look.get("gems", 5))
+	var tall: float = float(look.get("tall", 1.0))
+	var rough: float = float(look.get("rough", 0.42))
+	var metal: float = float(look.get("metal", 0.35))
+	var gem_col: Color = look["gem"] as Color
+	var gem_hi: Color = look["gem_hi"] as Color
+	for i: int in range(n_gems):
+		var ang: float = TAU * float(i) / float(maxi(n_gems, 1)) + v * 3.1
+		var rad: float = 0.11 + 0.24 * _h2(i * 37 + 11, int(round(v * 100.0)) + 5)
+		var geo_i: int = i % 3
+		var gem := MeshInstance3D.new()
+		gem.mesh = _res_gem_mesh(geo_i == 0, geo_i == 1)
+		gem.material_override = _res_mat("ore_gem|%s|%d" % [kind, i % 2], gem_col if i % 2 == 0 else gem_hi, rough, metal)
+		var sc: float = 0.78 + 0.5 * _h2(i * 53 + 7, int(round(v * 100.0)) + 3)
+		gem.scale = Vector3(sc, sc * tall * (0.82 + 0.36 * _h2(i * 17 + 2, 9)), sc)
+		gem.position = Vector3(cos(ang) * rad, 0.3 + 0.07 * _h2(i + 4, 17), sin(ang) * rad)
+		gem.rotation = Vector3((_h2(i + 23, 5) - 0.5) * 0.7, ang + v * 2.1, (_h2(i + 31, 11) - 0.5) * 0.7)
+		g.add_child(gem)
+	# снежная шапка на холмах/горах — как у обычных камней
+	if c.terrain.find("hill") >= 0 or c.terrain.find("mountain") >= 0:
+		var snow := MeshInstance3D.new()
+		snow.mesh = _res_snow_mesh()
+		snow.material_override = _res_mat("snow", Color("eef2f6"), 0.8)
+		snow.position = Vector3(0.0, 0.39, 0.0)
+		g.add_child(snow)
+	# подпись над жилой: сразу видно, что гекс рудный и какой именно
+	var lbl := Label3D.new()
+	lbl.name = "ResourceLabel"
+	lbl.text = String(look.get("title", kind))
+	lbl.font_size = 42
+	lbl.pixel_size = 0.0056
+	lbl.outline_size = 14
+	lbl.outline_modulate = look.get("label_outline", Color("10161d")) as Color
+	lbl.modulate = look.get("label", Color("ffffff")) as Color
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = false
+	lbl.shaded = false
+	lbl.render_priority = 3
+	lbl.position = Vector3(0.0, 1.12, 0.0)
+	g.add_child(lbl)
+
+
+## Тип рудного ресурса для визуала ("iron"/"metal"/"coal") или "" для прочих.
+func _resource_kind(rid: String) -> String:
+	var r: String = rid.to_lower()
+	if r.find("coal") >= 0:
+		return "coal"
+	if r.find("metal") >= 0 or r.find("gold") >= 0:
+		return "metal"
+	if r.find("iron") >= 0:
+		return "iron"
+	return ""
+
+
+## Кристалл-вкрапление: низкополигональный шип (5 граней) двух-трёх форм.
+func _res_gem_mesh(tall: bool, wide: bool = false) -> Mesh:
+	var key: String = "gem|%s|%s" % [str(tall), str(wide)]
+	if _res_meshes.has(key):
+		return _res_meshes[key] as Mesh
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = 0.0
+	cm.radial_segments = 5
+	cm.rings = 1
+	if tall:
+		cm.bottom_radius = 0.085
+		cm.height = 0.42
+	elif wide:
+		cm.bottom_radius = 0.13
+		cm.height = 0.25
+	else:
+		cm.bottom_radius = 0.105
+		cm.height = 0.30
+	_res_meshes[key] = cm
+	return cm
 
 # ---------------------------------------------------------------- детали поверхности
 
@@ -600,7 +762,7 @@ func _build_ground_details() -> void:
 
 func _place_camera() -> void:
 	var d: float = 60.0
-	var elev: float = 0.61548
+	var elev: float = _elev
 	var az: float = _az
 	_cam.size = _zoom
 	_cam.position = Vector3(sin(az), 0.0, cos(az)) * (cos(elev) * d) + Vector3(0.0, sin(elev) * d, 0.0)
@@ -609,6 +771,16 @@ func _place_camera() -> void:
 ## Поворот камеры вокруг острова (стрелки влево/вправо).
 func rotate_yaw(delta_rad: float) -> void:
 	_az = wrapf(_az + delta_rad, 0.0, TAU)
+	if _cam != null:
+		_place_camera()
+
+## СКМ-орбита: dyaw — поворот вокруг острова, delev — изменение наклона камеры.
+## Вызывается из GameCameraInput (плавно, мелкими шагами); пределы наклона
+## не дают камере уйти под землю или в «вид сверху». pick_cell/кольца не ломаются:
+## камера остаётся ортографической и смотрит в ту же точку, far=120 не меняется.
+func orbit_by(dyaw: float, delev: float) -> void:
+	_az = wrapf(_az + dyaw, 0.0, TAU)
+	_elev = clampf(_elev + delev, CAM_ELEV_MIN, CAM_ELEV_MAX)
 	if _cam != null:
 		_place_camera()
 
@@ -725,6 +897,12 @@ func _animate_structures() -> void:
 
 ## Этап R: текст и видимость шкал 1–100% над зданиями.
 func _update_progress_labels(world: WorldState) -> void:
+	if not show_progress_labels:
+		for key0: Variant in _progress_labels.keys():
+			var lbl0: Label3D = _progress_labels[key0] as Label3D
+			if lbl0 != null and is_instance_valid(lbl0):
+				lbl0.visible = false
+		return
 	for key: Variant in _progress_labels.keys():
 		var lbl: Label3D = _progress_labels[key] as Label3D
 		if lbl == null or not is_instance_valid(lbl):
@@ -1127,6 +1305,39 @@ func unit_screen_pos(uid: int) -> Vector2:
 	if n == null or _cam == null:
 		return Vector2(-1000000.0, -1000000.0)
 	return _cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0))
+
+
+## Экранный bounding box здания в координатах вида (для 2D-обводки и полос
+## прогресса из GameScreen). Ничего не меняет; Rect2() — если здание не в этом виде.
+func building_screen_rect(world: WorldState, b: Building) -> Rect2:
+	if b == null or _cam == null or _built_data == null or _pick_sector == null:
+		return Rect2()
+	if b.sector_id != _built_sid:
+		return Rect2()
+	var cs: Sector = world.get_sector(b.sector_id)
+	if cs == null:
+		return Rect2()
+	var shift: Vector3 = _sector_shift(world, b.sector_id)
+	var bw: Vector3 = _world_of(float(b.cell.x), float(b.cell.y)) - _mid + shift
+	var h: float = _column_h(cs, b.cell.x, b.cell.y, _built_data)
+	var lift: float = ColonyArt.label_lift(b.type_id)
+	var top: Vector2 = _cam.unproject_position(Vector3(bw.x, h * STEP + lift, bw.z))
+	var base: Vector2 = _cam.unproject_position(Vector3(bw.x, h * STEP, bw.z))
+	var vp: Viewport = _cam.get_viewport()
+	var vh: float = float(vp.get_visible_rect().size.y) if vp != null else 720.0
+	var ppu: float = maxf(vh, 1.0) / maxf(_zoom, 0.1)
+	var half_w: float = 0.60 * ppu
+	var top_y: float = top.y + 0.10 * ppu
+	var bottom_y: float = base.y - 0.02 * ppu
+	return Rect2(top.x - half_w, top_y, half_w * 2.0, maxf(bottom_y - top_y, 8.0))
+
+
+## Экранная точка-якорь над зданием (верх рамки), для UI-подсказок.
+func building_screen_pos(world: WorldState, b: Building) -> Vector2:
+	var r: Rect2 = building_screen_rect(world, b)
+	if r.size.x <= 0.0:
+		return Vector2(-1000000.0, -1000000.0)
+	return Vector2(r.position.x + r.size.x * 0.5, r.position.y)
 
 
 ## Этап D: показать/скрыть проекцию стройки. valid=false — красный призрак (нельзя ставить).

@@ -83,6 +83,7 @@ const BuildMenu = preload("res://scripts/ui/build_menu.gd")
 const TechTreeOverlay = preload("res://scripts/ui/tech_tree_overlay.gd")
 const ColonistWindow = preload("res://scripts/ui/colonist_window.gd")
 const HudHealthOverlay = preload("res://scripts/ui/hud_health_overlay.gd")
+const HudWorldOverlay = preload("res://scripts/ui/hud_world_overlay.gd")
 const HudScheduleStrip = preload("res://scripts/ui/hud_schedule_strip.gd")
 const HudCalendarPopup = preload("res://scripts/ui/hud_calendar_popup.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
@@ -111,6 +112,7 @@ var _build_menu = null
 var _tech_overlay = null
 var _calendar_popup = null
 var _health_overlay: Control = null
+var _world_overlay: Control = null
 var _schedule_strip: Control = null
 ## Полоски здоровья над колонистами (2D-оверлей; чекбокс в карточке колониста).
 var _show_health_bars: bool = true
@@ -136,6 +138,21 @@ var _time_panel = null
 var _window_focused: bool = true
 var _selected: Vector2i = Vector2i(-1, -1)
 var _selected_building_id: int = 0
+## Перенос здания: выбранное здание в режиме указания новой клетки (0 — нет).
+var _moving_building_id: int = 0
+## Подтверждение сноса: первый клик — «Точно снести?», второй в течение 3 с — команда.
+var _pending_demolish_id: int = 0
+var _demolish_confirm_until: int = 0
+## Короткое видимое сообщение в панели действий выбранного здания (успех/отказ).
+var _building_notice_text: String = ""
+var _building_notice_until: int = 0
+var _building_notice_check: String = ""
+var _notice_wait: int = 0
+var _notice_prev: String = ""
+var _building_bar: PanelContainer = null
+var _building_bar_title: Label = null
+var _building_move_btn: Button = null
+var _building_demolish_btn: Button = null
 var _dragging: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_now: Vector2 = Vector2.ZERO
@@ -281,6 +298,7 @@ func _ready() -> void:
 	_colony_panel.setup(session, data, LOCAL_PLAYER)
 	_colony_panel.build_requested.connect(_on_colony_panel_build_requested)
 	_colony_panel.tech_tree_requested.connect(_open_tech_tree)
+	_colony_panel.move_requested.connect(_on_colony_panel_move_requested)
 	add_child(_colony_panel)
 
 	# --- Левый нижний чип: контекст выделения и подсказка режима цели ---
@@ -298,6 +316,10 @@ func _ready() -> void:
 	sel_chip.mouse_filter = Control.MOUSE_FILTER_STOP
 	sel_chip.add_theme_stylebox_override("panel", HudFx.panel_style(HudFx.C_PANEL, HudFx.C_BORDER, 11, 10, 6, 8))
 	add_child(sel_chip)
+
+	# --- Панель действий выбранного здания (над чипом выделения, слева внизу):
+	#     «Перенести» (режим выбора новой клетки) и «Снести» (второй клик — подтверждение).
+	add_child(_build_building_bar())
 
 	var sel_col: VBoxContainer = VBoxContainer.new()
 	sel_col.add_theme_constant_override("separation", 2)
@@ -451,6 +473,282 @@ func _build_command_card() -> Control:
 
 func _on_command_bar_requested(cmd_id: String) -> void:
 	_run_command(cmd_id, false)
+
+
+## Панель действий выбранного здания: «Перенести» / «Снести» (с подтверждением).
+func _build_building_bar() -> PanelContainer:
+	_building_bar = PanelContainer.new()
+	_building_bar.anchor_left = 0.0
+	_building_bar.anchor_right = 0.0
+	_building_bar.anchor_top = 1.0
+	_building_bar.anchor_bottom = 1.0
+	_building_bar.grow_horizontal = Control.GROW_DIRECTION_END
+	_building_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_building_bar.offset_left = 8.0
+	_building_bar.offset_right = 8.0
+	_building_bar.offset_top = -54.0
+	_building_bar.offset_bottom = -54.0
+	_building_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_building_bar.add_theme_stylebox_override("panel", HudFx.panel_style(HudFx.C_PANEL, HudFx.C_BORDER, 11, 8, 5, 8))
+	_building_bar.visible = false
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	_building_bar.add_child(row)
+	_building_bar_title = UiTheme.label("", 12, HudFx.C_TEXT)
+	_building_bar_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_building_bar_title)
+	_building_move_btn = _compact_button("Перенести", 86.0, 26.0, 11)
+	_building_move_btn.tooltip_text = "Перенести выбранное здание на свободную клетку рядом с колонией (режим выбора клетки)"
+	HudFx.outline_button(_building_move_btn, 11)
+	HudFx.wire_button(_building_move_btn)
+	_building_move_btn.pressed.connect(_on_building_move_pressed)
+	row.add_child(_building_move_btn)
+	_building_demolish_btn = _compact_button("Снести", 76.0, 26.0, 11)
+	_building_demolish_btn.tooltip_text = "Разобрать выбранное здание: вернётся половина стоимости. Внутри не должно быть колонистов. Второй клик — подтверждение."
+	HudFx.outline_button(_building_demolish_btn, 11)
+	HudFx.wire_button(_building_demolish_btn)
+	_building_demolish_btn.pressed.connect(_on_building_demolish_pressed)
+	row.add_child(_building_demolish_btn)
+	return _building_bar
+
+
+## Держим панель действий здания НАД чипом выделения (чип растёт вверх в режиме
+## указания цели). Нижний край панели — на 6 px выше верхнего края чипа.
+func _position_building_bar() -> void:
+	if _building_bar == null or _info_label == null:
+		return
+	var chip: Control = _info_label.get_parent().get_parent() as Control
+	if chip == null:
+		return
+	var chip_top: float = chip.get_global_rect().position.y
+	var vh: float = size.y if size.y > 1.0 else 720.0
+	var off: float = chip_top - 6.0 - vh
+	if absf(_building_bar.offset_top - off) > 0.5 or absf(_building_bar.offset_bottom - off) > 0.5:
+		_building_bar.offset_top = off
+		_building_bar.offset_bottom = off
+
+
+func _building_short_title(b: Building) -> String:
+	if b == null:
+		return ""
+	match b.type_id:
+		"house":
+			return "Дом"
+		"farm":
+			return "Ферма"
+		"workshop":
+			return "Мастерская"
+		"research_center":
+			return "Исслед. центр"
+		"mine":
+			return "Рудник"
+	return String(data.building_entry(b.type_id).get("title", b.type_id)) if data != null else b.type_id
+
+
+## Выбранное здание, если оно наше, в этом секторе и существует.
+func _selected_own_building() -> Building:
+	if _selected_building_id == 0 or session == null:
+		return null
+	var b: Building = session.world.get_building(_selected_building_id)
+	if b == null or b.sector_id != sector_id:
+		return null
+	var c: Colony = session.world.get_colony(b.colony_id)
+	if c == null or c.owner != LOCAL_PLAYER:
+		return null
+	return b
+
+
+func _move_reason_text(reason: String) -> String:
+	match reason:
+		"workers inside":
+			return "внутри ещё колонисты"
+		"cell occupied":
+			return "клетка занята"
+		"resources on cell":
+			return "на клетке есть ресурсы"
+		"out of colony radius":
+			return "слишком далеко от колонии"
+		"bad cell":
+			return "сюда нельзя"
+		"same cell":
+			return "это то же место"
+		"not built":
+			return "здание не достроено"
+		"not_owner":
+			return "чужое здание"
+		"no building":
+			return "здание не найдено"
+	return reason if reason != "" else "неизвестная причина"
+
+
+## Причина, по которой перенос в клетку невозможен ("" — можно). Зеркало проверок
+## CommandProcessor._do_move_building для призрака/подсказки; истина — в команде.
+func _building_move_reason(b: Building, cell: Vector2i) -> String:
+	if b == null:
+		return "no building"
+	if not b.complete:
+		return "not built"
+	if cell == b.cell:
+		return "same cell"
+	var colony: Colony = session.world.get_colony(b.colony_id)
+	if colony == null or colony.owner != LOCAL_PLAYER:
+		return "not_owner"
+	var entry: Dictionary = data.building_entry(b.type_id)
+	var radius: int = int(entry.get("radius", 4))
+	if maxi(absi(cell.x - colony.cell.x), absi(cell.y - colony.cell.y)) > radius:
+		return "out of colony radius"
+	var sector: Sector = session.world.get_sector(sector_id)
+	if sector == null:
+		return "bad cell"
+	var old_c: SectorCell = sector.cell_at_vec(b.cell)
+	if old_c != null and not old_c.unit_ids.is_empty():
+		return "workers inside"
+	var c: SectorCell = sector.cell_at_vec(cell)
+	if c == null or not c.passable:
+		return "bad cell"
+	if not c.is_free() or c.entry_blocked:
+		return "cell occupied"
+	if c.resource != "" and c.amount > 0.0:
+		return "resources on cell"
+	return ""
+
+
+func _on_building_move_pressed() -> void:
+	var b: Building = _selected_own_building()
+	if b == null or not b.complete:
+		return
+	_begin_move_building(b.id)
+
+
+func _on_colony_panel_move_requested(building_id: int) -> void:
+	if session == null:
+		return
+	var b: Building = session.world.get_building(building_id)
+	if b == null or not b.complete or b.sector_id != sector_id:
+		return
+	_select_building_for_actions(building_id)
+	if _colony_panel != null:
+		_colony_panel.set_open(false)
+	_begin_move_building(building_id)
+
+
+func _select_building_for_actions(building_id: int) -> void:
+	_selected_building_id = building_id
+	_pending_demolish_id = 0
+	_building_notice_text = ""
+	_building_notice_until = 0
+	_refresh_card_info()
+	_refresh_building_actions()
+	if _view3d != null:
+		_view3d.set_selected_building(session.world, _selected_building_id)
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
+
+
+## Войти в режим переноса выбранного здания: ЛКМ по свободной клетке — перенести, Esc — отмена.
+func _begin_move_building(building_id: int) -> void:
+	if session == null or data == null:
+		return
+	var b: Building = session.world.get_building(building_id)
+	if b == null or not b.complete or b.sector_id != sector_id:
+		return
+	var col: Colony = session.world.get_colony(b.colony_id)
+	if col == null or col.owner != LOCAL_PLAYER:
+		return
+	_pending_demolish_id = 0
+	_building_notice_text = ""
+	_building_notice_until = 0
+	_moving_building_id = building_id
+	_target_shift = false
+	_set_target_mode("move_building")
+	_refresh_building_actions()
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
+
+
+func _on_building_demolish_pressed() -> void:
+	var b: Building = _selected_own_building()
+	if b == null or not b.complete or session == null:
+		return
+	var now: int = Time.get_ticks_msec()
+	if _pending_demolish_id != b.id or now > _demolish_confirm_until:
+		# Первый клик — только мини-подтверждение, команду не отправляем.
+		_pending_demolish_id = b.id
+		_demolish_confirm_until = now + 3000
+		_building_notice_text = ""
+		_refresh_building_actions()
+		return
+	# Второй клик в течение 3 с — подтверждённый снос (существующая команда DISMANTLE_BUILDING).
+	_pending_demolish_id = 0
+	_building_notice_check = "dismantle"
+	_notice_wait = 3
+	_notice_prev = JSON.stringify(session.commands.last_result)
+	session.commands.enqueue(Command.make_dismantle_building(LOCAL_PLAYER, b.id))
+	_refresh_building_actions()
+
+
+## Освежить панель действий/подтверждение/сообщение. Вызывается из _update_hud (10 Гц),
+## а также сразу после кликов/выделения. Ничего не пишет в мир.
+func _refresh_building_actions() -> void:
+	if _building_bar == null or session == null:
+		return
+	var now: int = Time.get_ticks_msec()
+	# Ждём результат последней команды сноса/переноса (не сравниваем со старым last_result).
+	if _building_notice_check != "":
+		if _notice_wait > 0:
+			_notice_wait -= 1
+		else:
+			var r: Dictionary = session.commands.last_result
+			var cur: String = JSON.stringify(r)
+			if cur != _notice_prev:
+				var typ: String = String(r.get("type", ""))
+				var expected: String = Command.MOVE_BUILDING if _building_notice_check == "move" else Command.DISMANTLE_BUILDING
+				if typ == expected:
+					var ok: bool = bool(r.get("ok", false))
+					if _building_notice_check == "move":
+						_building_notice_text = "Здание перенесено" if ok else "Перенос не выполнен: " + _move_reason_text(String(r.get("reason", "")))
+					else:
+						_building_notice_text = "Здание разобрано · возвращено 50% стоимости" if ok else "Разбор не выполнен: " + _move_reason_text(String(r.get("reason", "")))
+					_building_notice_until = now + 3000
+				_building_notice_check = ""
+			elif now > _building_notice_until and _building_notice_check != "":
+				# Защита от зависшего ожидания (например, команда так и не была исполнена).
+				pass
+	if _pending_demolish_id != 0 and now > _demolish_confirm_until:
+		_pending_demolish_id = 0
+	var show_notice: bool = _building_notice_text != "" and now < _building_notice_until
+	if show_notice:
+		_building_bar.visible = true
+		if _building_bar_title.text != _building_notice_text:
+			_building_bar_title.text = _building_notice_text
+		_building_bar_title.tooltip_text = _building_notice_text
+		_building_move_btn.visible = false
+		_building_demolish_btn.visible = false
+		_position_building_bar()
+		return
+	if _building_notice_text != "" and now >= _building_notice_until:
+		_building_notice_text = ""
+	var b: Building = _selected_own_building()
+	if b == null:
+		_building_bar.visible = false
+		_pending_demolish_id = 0
+		return
+	_building_bar.visible = true
+	var title: String = "%s  №%d" % [_building_short_title(b), b.id]
+	if _building_bar_title.text != title:
+		_building_bar_title.text = title
+	_building_bar_title.tooltip_text = "%s №%d" % [String(data.building_entry(b.type_id).get("title", b.type_id)), b.id]
+	_building_move_btn.visible = true
+	_building_demolish_btn.visible = true
+	_building_move_btn.disabled = not b.complete
+	_building_demolish_btn.disabled = not b.complete
+	var confirming: bool = _pending_demolish_id == b.id and now <= _demolish_confirm_until
+	var dem_text: String = "Точно снести?" if confirming else "Снести"
+	if _building_demolish_btn.text != dem_text:
+		_building_demolish_btn.text = dem_text
+	if _building_notice_check == "" and _building_notice_text != "":
+		_building_notice_text = ""
+	_position_building_bar()
 
 
 ## Карточка колониста слева: плавающая (drag за заголовок, resize за угол/Ctrl+колесо).
@@ -1081,6 +1379,12 @@ func _on_reset_priorities() -> void:
 
 func _set_target_mode(mode: String) -> void:
 	_target_mode = mode
+	if mode != "move_building":
+		_moving_building_id = 0
+	if mode == "":
+		_pending_demolish_id = 0
+		if _world_overlay != null:
+			_world_overlay.queue_redraw()
 	if _target_label == null:
 		return
 	_target_label.visible = mode != ""
@@ -1098,6 +1402,7 @@ func _set_target_mode(mode: String) -> void:
 		"build_research_center": "Исследовательский центр: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"build_mine": "Рудник: укажите гекс с рудой (железо, металлы или уголь), [Esc] — отмена",
 		"found_colony": "Колония: укажите клетку (ЛКМ)",
+		"move_building": "Перенос: укажите клетку (ЛКМ), [Esc] — отмена",
 	}
 	_target_label.text = String(titles.get(mode, ""))
 
@@ -1264,6 +1569,7 @@ func _update_hud() -> void:
 	_refresh_time_panel()
 	_refresh_card_info()
 	_refresh_colonist_panel()
+	_refresh_building_actions()
 	_refresh_debug_log()
 	if _colony_panel != null:
 		_colony_panel.refresh(w, sector_id)
@@ -2274,6 +2580,8 @@ func _ensure_3d() -> void:
 	_view3d_host.add_child(_view3d)
 	_grid.add_child(_view3d_host)
 	_view3d.rebuild(session, sector_id, data)
+	# Прогресс зданий рисуем 2D-полосами в HudWorldOverlay, старые Label3D скрываем.
+	_view3d.show_progress_labels = false
 	# 2D-полоски здоровья над колонистами — поверх 3D-сцены, но под HUD-панелями.
 	_health_overlay = HudHealthOverlay.new()
 	_health_overlay.screen = self
@@ -2281,6 +2589,12 @@ func _ensure_3d() -> void:
 	_health_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_grid.add_child(_health_overlay)
 	_health_overlay.visible = _show_health_bars
+	# 2D-оверлей мира: рамка drag-выделения, обводка выбранного здания, полосы прогресса.
+	_world_overlay = HudWorldOverlay.new()
+	_world_overlay.screen = self
+	_world_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_world_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_grid.add_child(_world_overlay)
 
 
 func _screen_to_cell(pos: Vector2) -> Vector2i:
@@ -2369,10 +2683,18 @@ func _nearest_unit_in_cell(cell: Vector2i, pos: Vector2, fallback: Unit) -> Unit
 ## Все юниты местного игрока этого сектора, попавшие в прямоугольник экрана.
 func _units_in_rect(rect: Rect2) -> Array[int]:
 	if _view3d != null and session != null:
+		# Только СВОИ живые колонисты этого сектора (не враги/не бойцы/не чужие юниты).
 		var ids3: Array[int] = []
-		for uid: int in session.world.units:
+		var keys3: Array = session.world.units.keys()
+		keys3.sort()
+		for uid: int in keys3:
 			var u: Unit = session.world.units[uid] as Unit
-			if u != null and u.sector_id == sector_id and rect.has_point(_view3d.unit_screen_pos(uid)):
+			if u == null or u.sector_id != sector_id or u.owner != LOCAL_PLAYER or not u.is_colonist() or u.is_dead():
+				continue
+			var sp: Vector2 = _view3d.unit_screen_pos(uid)
+			if sp.x < -900000.0:
+				continue
+			if rect.has_point(sp):
 				ids3.append(uid)
 		return ids3
 	var out: Array[int] = []
@@ -2439,8 +2761,11 @@ func _on_grid_input(event: InputEvent) -> void:
 		_hover_cell = _screen_to_cell(mm.position)
 		if (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 			_drag_now = mm.position
-			if not _dragging and _press_pos.distance_to(mm.position) > DRAG_THRESHOLD:
+			# Рамка выделения — только вне режима указания цели (стройка/перенос/приказы).
+			if _target_mode == "" and not _dragging and _press_pos.distance_to(mm.position) > DRAG_THRESHOLD:
 				_dragging = true
+			if _dragging and _world_overlay != null:
+				_world_overlay.queue_redraw()
 		elif (mm.button_mask & MOUSE_BUTTON_MASK_MIDDLE) != 0:
 			_cam_pan += mm.relative
 		if _grid != null:
@@ -2449,7 +2774,7 @@ func _on_grid_input(event: InputEvent) -> void:
 
 func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 	_dragging = _dragging and _press_pos.distance_to(pos) > DRAG_THRESHOLD
-	if _dragging:
+	if _dragging and _target_mode == "":
 		_finish_drag_select(shift)
 		_dragging = false
 		return
@@ -2461,8 +2786,11 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 
 	# Режим выбора цели (после A / M / P / Q / D / F / V): клик отдаёт приказ.
 	if _target_mode != "":
-		_apply_target_cell(_target_mode, cell, shift or _target_shift)
-		_set_target_mode("")
+		var tm: String = _target_mode
+		_apply_target_cell(tm, cell, shift or _target_shift)
+		# Перенос в невалидную клетку остаётся в режиме выбора (объяснение в подсказке).
+		if tm != "move_building" or _moving_building_id == 0:
+			_set_target_mode("")
 		return
 
 	_selected = cell
@@ -2483,19 +2811,48 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 	if unit != null and (ctrl or is_double):
 		var ids: Array[int] = _units_of_type_on_screen(unit.type_id)
 		selection.select_units(ids)
+		_pending_demolish_id = 0
+		_building_notice_text = ""
 		_refresh_card_info()
+		_refresh_building_actions()
+		if _world_overlay != null:
+			_world_overlay.queue_redraw()
 		return
 
 	if unit == null:
+		if _selected_building_id != 0:
+			# Выбор здания НЕ сбрасывает выбранных колонистов — выделения независимы.
+			_pending_demolish_id = 0
+			_building_notice_text = ""
+			_building_notice_until = 0
+			_refresh_card_info()
+			_refresh_building_actions()
+			if _world_overlay != null:
+				_world_overlay.queue_redraw()
+			return
+		# Пустая клетка: снять выбор здания, без Shift — и выделение колонистов.
+		_moving_building_id = 0
+		_pending_demolish_id = 0
+		_building_notice_text = ""
+		_building_notice_until = 0
 		if not shift:
 			selection.clear()
 		_refresh_card_info()
+		_refresh_colonist_panel()
+		_refresh_building_actions()
+		if _world_overlay != null:
+			_world_overlay.queue_redraw()
 		return
 	if shift:
 		selection.toggle_unit(unit.id)
 	else:
 		selection.select_units([unit.id])
+	_pending_demolish_id = 0
+	_building_notice_text = ""
 	_refresh_card_info()
+	_refresh_building_actions()
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
 
 
 func _finish_drag_select(shift: bool) -> void:
@@ -2508,7 +2865,17 @@ func _finish_drag_select(shift: bool) -> void:
 		selection.select_units(ids)
 	else:
 		selection.clear()
+	_selected_building_id = 0
+	_moving_building_id = 0
+	_pending_demolish_id = 0
+	_building_notice_text = ""
 	_refresh_card_info()
+	_refresh_colonist_panel()
+	_refresh_building_actions()
+	if _view3d != null:
+		_view3d.set_selected_building(session.world, _selected_building_id)
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
 
 
 ## ПКМ по клетке: умное действие для выделенных — добыча по ресурсу, иначе движение.
@@ -2549,6 +2916,14 @@ func _smart_right_click(cell: Vector2i) -> void:
 ## Этап D: проекция (призрак) здания под курсором в режиме стройки. Только отрисовка.
 func _update_build_preview() -> void:
 	if _view3d == null:
+		return
+	# Режим переноса: призрак выбранного здания в клетке под курсором (зелёный/красный).
+	if _target_mode == "move_building" and _moving_building_id != 0:
+		var mb: Building = session.world.get_building(_moving_building_id) if session != null else null
+		if mb != null and _hover_cell.x >= 0:
+			_view3d.set_build_preview(mb.type_id, _hover_cell, _building_move_reason(mb, _hover_cell) == "")
+		else:
+			_view3d.clear_build_preview()
 		return
 	var type_id: String = ""
 	match _target_mode:
@@ -2642,6 +3017,37 @@ func _apply_target_cell(mode: String, cell: Vector2i, shift: bool) -> void:
 			_issue_build("mine", cell, false)
 		"found_colony":
 			_issue_found_colony(ids, cell)
+		"move_building":
+			_finish_move_building(cell)
+
+
+## Завершить перенос выбранного здания в клетку cell (ЛКМ в режиме move_building).
+func _finish_move_building(cell: Vector2i) -> void:
+	if session == null or data == null:
+		_moving_building_id = 0
+		return
+	var b: Building = session.world.get_building(_moving_building_id) if _moving_building_id != 0 else null
+	if b == null:
+		_moving_building_id = 0
+		_set_target_mode("")
+		_refresh_building_actions()
+		return
+	var reason: String = _building_move_reason(b, cell)
+	if reason != "":
+		# Невалидная клетка: ничего не меняем, остаёмся в режиме выбора и объясняем причину.
+		if _target_label != null:
+			_target_label.text = "Нельзя перенести сюда: %s. Укажите другую клетку (ЛКМ), [Esc] — отмена." % _move_reason_text(reason)
+		return
+	var bid: int = b.id
+	session.commands.enqueue(Command.make_move_building(LOCAL_PLAYER, bid, cell))
+	_moving_building_id = 0
+	_set_target_mode("")
+	_building_notice_check = "move"
+	_notice_wait = 3
+	_notice_prev = JSON.stringify(session.commands.last_result)
+	_refresh_building_actions()
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
 
 
 func _issue_move(ids: Array[int], cell: Vector2i, kind: String, shift: bool) -> void:

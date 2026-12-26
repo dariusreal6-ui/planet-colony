@@ -1149,9 +1149,12 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.check(not met.disabled and met.text.find("Исследовать: Металлургия") >= 0, "металлургия доступна для исследования")
 	t.check(met.text.find("40") >= 0 and met.text.find("20") >= 0, "кнопка показывает стоимость металлургии")
 	t.check(smith.disabled and smith.text.find("Нужна технология: Металлургия") >= 0, "кузнечное дело заблокировано до металлургии")
-	t.check(panel._research_stock_label.text.find("0.0") >= 0, "панель показывает запас очков исследований")
+	t.check(panel._research_stock_label.text.find("60.0") >= 0, "панель показывает стартовые 60 очков исследований")
+	# Для проверки отказа временно обнуляем стартовые очки (новая партия даёт 60).
+	home.stock["research"] = 0.0
+	panel.refresh(w, screen.sector_id)
 
-	# Отказ: очков ещё нет.
+	# Отказ: очков нет.
 	panel._on_research_pressed("metallurgy")
 	session.step_ticks(data.input_delay())
 	t.equal(String(session.commands.last_result.get("reason", "")), "not enough research", "без 40 очков старт металлургии отклонён")
