@@ -57,12 +57,14 @@
       "title": "Перенос",
       "requires": {"skill": "social", "min_level": 1},
       "tasks": ["odd_job"],
+      "odd_job": "odd_carry",
       "source": "needs.json: odd_jobs.odd_carry (skill social)"
     },
     "clean": {
       "title": "Уборка",
       "requires": {"skill": "construction", "min_level": 1},
       "tasks": ["odd_job"],
+      "odd_job": "odd_clean",
       "source": "needs.json: odd_jobs.odd_clean (skill construction)"
     }
   }

@@ -18,6 +18,9 @@ const ORDER_PRODUCE: String = "produce"
 const ORDER_ODD_JOB: String = "odd_job"
 ## Этап 5: атака конкретной цели (команда ATTACK; бой — минимальный, см. CombatSystem).
 const ORDER_ATTACK: String = "attack"
+## Этап B: поведение по расписанию — сон и отдых в своей колонии.
+const ORDER_SLEEP: String = "sleep"
+const ORDER_REST: String = "rest"
 
 ## Миграция навыков этапа 5: старые id -> новые (набор из 12 навыков skills.json).
 const SKILL_MIGRATION: Dictionary = {"gather": "mining", "build": "construction"}
@@ -101,6 +104,10 @@ var age: int = 0
 var schedule: Dictionary = {}
 ## Приоритеты работ: work_type (data/work_priorities.json) -> int (0 — выключено, 1..max).
 var priorities: Dictionary = {}
+## Этап B: true — приказ поставлен системой поведения (ScheduleSystem), а не игроком.
+## Только такие приказы расписание может снять или заменить при смене блока;
+## ручные приказы (движение, атака, стройка, удержание...) оно уважает до их завершения.
+var auto_order: bool = false
 
 
 func is_moving() -> bool:
@@ -257,6 +264,7 @@ func clear_work_order() -> void:
 	order_task_id = 0
 	order_job = ""
 	order_skill = ""
+	auto_order = false
 
 
 func clear_orders() -> void:
@@ -399,6 +407,7 @@ func to_dict() -> Dictionary:
 		"order_task_id": order_task_id,
 		"order_job": order_job,
 		"order_skill": order_skill,
+		"auto_order": auto_order,
 	}
 
 
@@ -431,3 +440,4 @@ func from_dict(d: Dictionary) -> void:
 	order_task_id = int(d.get("order_task_id", 0))
 	order_job = String(d.get("order_job", ""))
 	order_skill = String(d.get("order_skill", ""))
+	auto_order = bool(d.get("auto_order", false))

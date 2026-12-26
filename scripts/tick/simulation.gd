@@ -7,6 +7,7 @@ extends RefCounted
 ##   1. Ресурсы (регенерация)
 ##   2. Движение
 ##   3. Потребности (сытость, еда, потеря здоровья при S = 0)
+##   3b. Расписание и приоритеты (этап B): сон/отдых/выбор автоматической работы
 ##   4. Добыча
 ##   5. Навыки (опыт, обучение, разовые задания)
 ##   6. Бой (с учётом m(S) и экипировки)
@@ -31,6 +32,7 @@ var gather: GatherSystem = null
 var construction: ConstructionSystem = null
 var colonies: ColonySystem = null
 var needs: NeedsSystem = null
+var schedule: ScheduleSystem = null
 var skills: SkillsSystem = null
 var combat: CombatSystem = null
 var production: ProductionSystem = null
@@ -51,6 +53,7 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 	var regen: ResourceRegenSystem = ResourceRegenSystem.new(p_data)
 	movement = MovementSystem.new(p_data)
 	needs = NeedsSystem.new(p_data, movement)
+	schedule = ScheduleSystem.new(p_data, movement)
 	gather = GatherSystem.new(p_data)
 	skills = SkillsSystem.new(p_data)
 	combat = CombatSystem.new(p_data)
@@ -61,6 +64,7 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 	systems.append(regen)
 	systems.append(movement)
 	systems.append(needs)
+	systems.append(schedule)
 	systems.append(gather)
 	systems.append(skills)
 	systems.append(combat)

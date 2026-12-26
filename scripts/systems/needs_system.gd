@@ -66,6 +66,7 @@ func _start_eat(world: WorldState, u: Unit) -> void:
 		"task": u.order_task_id,
 		"job": u.order_job,
 		"skill": u.order_skill,
+		"auto": u.auto_order,
 	}
 	u.clear_work_order()
 	u.patrol_points.clear()
@@ -116,6 +117,7 @@ func _resume(world: WorldState, u: Unit) -> void:
 	u.order_task_id = int(resume.get("task", 0))
 	u.order_job = String(resume.get("job", ""))
 	u.order_skill = String(resume.get("skill", ""))
+	u.auto_order = bool(resume.get("auto", false))
 	if (kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD or kind == Unit.ORDER_PRODUCE) and _movement != null:
 		if maxi(absi(u.cell.x - u.order_cell.x), absi(u.cell.y - u.order_cell.y)) > 1:
 			_movement.issue_move(world, u, u.order_cell)

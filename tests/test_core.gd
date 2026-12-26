@@ -504,8 +504,8 @@ static func _test_tick_loop() -> bool:
 	var names: Array[String] = []
 	for sys: SimSystem in sim.systems:
 		names.append(sys.system_name())
-	var expected_names: Array[String] = ["resources", "movement", "needs", "gather", "skills", "combat", "construction", "production", "research", "colonies"]
-	t.equal(names, expected_names, "порядок систем: ресурсы, движение, потребности, добыча, навыки, бой, стройка, производство, исследования, колонии")
+	var expected_names: Array[String] = ["resources", "movement", "needs", "schedule", "gather", "skills", "combat", "construction", "production", "research", "colonies"]
+	t.equal(names, expected_names, "порядок систем: ресурсы, движение, потребности, расписание, добыча, навыки, бой, стройка, производство, исследования, колонии")
 
 	# Вызов систем в фиксированном порядке внутри одного тика.
 	var probe_world: WorldState = WorldState.new()

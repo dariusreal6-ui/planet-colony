@@ -66,7 +66,13 @@ func record_result(command: Command, result: Dictionary) -> void:
 
 ## Немедленное исполнение команды (валидация + применение).
 func execute(command: Command) -> Dictionary:
-	last_result = _execute_internal(command)
+	var result: Dictionary = _execute_internal(command)
+	# Метаданные для UI: по last_result панель понимает, результат какой команды показывать.
+	if command != null:
+		result["type"] = command.type
+		if command.target_type == Command.TARGET_UNIT and not result.has("unit_id"):
+			result["unit_id"] = command.target_id
+	last_result = result
 	return last_result
 
 
@@ -391,6 +397,7 @@ func _assign_gather(u: Unit, cell: Vector2i) -> String:
 	u.order_kind = Unit.ORDER_GATHER
 	u.order_cell = cell
 	u.order_task_id = 0
+	u.auto_order = false
 	u.patrol_points.clear()
 	return ""
 
@@ -1046,7 +1053,17 @@ func _do_set_priority(command: Command) -> Dictionary:
 		var fail: String = data.requires_failure(data.work_type_entry(work_type), u.skill_level(data.requires_skill(data.work_type_entry(work_type))))
 		if fail != "":
 			return {"ok": false, "reason": fail}
-	u.set_priority(work_type, value)
+	var changed: bool = u.set_priority(work_type, value)
+	# Этап B: изменившиеся приоритеты сразу пересматриваются. Текущее авто-задание
+	# снимается (сон/отдых и ручные приказы не трогаем), и ScheduleSystem в этом же
+	# тике выбирает работу заново. Повтор того же значения ничего не прерывает.
+	var work_kinds: Array[String] = [Unit.ORDER_GATHER, Unit.ORDER_BUILD, Unit.ORDER_PRODUCE, Unit.ORDER_ODD_JOB]
+	if changed and u.auto_order and work_kinds.has(u.order_kind):
+		u.clear_orders()
+	elif changed and u.order_kind == Unit.ORDER_EAT and bool(u.eat_resume.get("auto", false)) \
+			and work_kinds.has(String(u.eat_resume.get("kind", ""))):
+		# Голодный колонист доест, а после еды возьмётся за работу по новым приоритетам.
+		u.eat_resume = {}
 	return {"ok": true, "reason": "", "unit_id": u.id, "work_type": work_type, "value": value}
 
 

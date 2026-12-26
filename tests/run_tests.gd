@@ -17,6 +17,10 @@ func _initialize() -> void:
 	ok = await TestVisual.run_all(self) and ok
 	print("=== Planet Colony: тесты этапа A (расписание, приоритеты, команды SET_PRIORITY/SET_SCHEDULE) ===")
 	ok = TestSchedule.run_all() and ok
+	print("=== Planet Colony: тесты этапа B (поведение по расписанию и приоритетам) ===")
+	ok = TestBehavior.run_all() and ok
+	print("=== Planet Colony: тесты этапа B UI (вкладки «График» и «Работы») ===")
+	ok = await TestBehaviorUi.run_all(self) and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
 	print("=== Итог: %s ===" % ("ВСЕ ТЕСТЫ ПРОЙДЕНЫ" if ok else "ЕСТЬ ПРОВАЛЫ"))

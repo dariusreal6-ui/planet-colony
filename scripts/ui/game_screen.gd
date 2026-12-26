@@ -44,6 +44,14 @@ const COMMAND_SHORT: Dictionary = {
 	"idle_worker": "Рабочий", "same_type": "Свои", "center": "Центр", "found_colony": "Колония",
 }
 
+## Этап B: режимы панели колониста. Обзор — прежняя читающая сводка;
+## «График» и «Работы» отправляют SET_SCHEDULE / SET_PRIORITY в очередь команд.
+const COLONIST_MODE_OVERVIEW: String = "overview"
+const COLONIST_MODE_SCHEDULE: String = "schedule"
+const COLONIST_MODE_WORK: String = "work"
+## Внутренняя ширина содержимого панели колониста (пиксели).
+const COLONIST_INNER_W: float = 276.0
+
 const COMMAND_GRID: Array[Dictionary] = [
 	{"id": "gather", "hotkey": "Q", "icon": "icon_mining", "title": "Добыча (колонист)"},
 	{"id": "move", "hotkey": "W", "icon": "icon_pickup", "title": "Движение [M] — идти без боя"},
@@ -122,6 +130,25 @@ var _island_noise_cache: ValueNoise = null
 var _island_noise_seed: int = -1
 var _colonist_schedule: Label = null
 var _colonist_reason: Label = null
+## Этап B: интерактивные вкладки «Обзор / График / Работы».
+var _colonist_mode: String = COLONIST_MODE_OVERVIEW
+var _colonist_overview: VBoxContainer = null
+var _colonist_tabs: HBoxContainer = null
+var _colonist_tab_buttons: Dictionary = {}  # mode -> Button
+var _colonist_schedule_editor: VBoxContainer = null
+var _colonist_work_editor: VBoxContainer = null
+var _colonist_edit_message: Label = null
+var _editor_unit_id: int = 0
+var _schedule_day_kind: String = Unit.DAY_KIND_WEEKDAY
+var _schedule_brush: String = Unit.BLOCK_WORK
+var _schedule_day_buttons: Dictionary = {}  # day_kind -> Button
+var _schedule_brush_buttons: Dictionary = {}  # block -> Button
+var _schedule_hour_buttons: Array[Button] = []
+var _schedule_hint: Label = null
+var _priority_buttons: Dictionary = {}  # work_type -> Array[Button] (0..max)
+var _priority_labels: Dictionary = {}  # work_type -> Label
+var _priority_preset_btn: Button = null
+var _priority_reset_btn: Button = null
 ## Отладочный лог решений на экране (виден только при settings.debug_mode).
 var _debug_log: Label = null
 
@@ -370,7 +397,7 @@ func _build_colonist_panel() -> Control:
 	_colonist_panel.offset_right = 8.0
 	_colonist_panel.offset_top = 76.0
 	_colonist_panel.offset_bottom = 76.0
-	_colonist_panel.custom_minimum_size = Vector2(248, 0)
+	_colonist_panel.custom_minimum_size = Vector2(310, 0)
 	_colonist_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -382,40 +409,318 @@ func _build_colonist_panel() -> Control:
 
 	_colonist_name = UiTheme.label("", 16, UiTheme.TEXT)
 	_colonist_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_name.custom_minimum_size = Vector2(216, 0)
+	_colonist_name.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	col.add_child(_colonist_name)
+
+	# Сводка (только чтение). Редакторы расписания и приоритетов — ниже, в своих вкладках.
+	_colonist_overview = VBoxContainer.new()
+	_colonist_overview.add_theme_constant_override("separation", 4)
+	col.add_child(_colonist_overview)
 
 	_colonist_action = UiTheme.label("", 13, UiTheme.TEXT)
 	_colonist_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_action.custom_minimum_size = Vector2(216, 0)
-	col.add_child(_colonist_action)
+	_colonist_action.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_overview.add_child(_colonist_action)
 
 	_colonist_satiety_bar = ProgressBar.new()
 	_colonist_satiety_bar.min_value = 0.0
 	_colonist_satiety_bar.max_value = 1.0
 	_colonist_satiety_bar.step = 0.01
 	_colonist_satiety_bar.show_percentage = false
-	_colonist_satiety_bar.custom_minimum_size = Vector2(216, 12)
+	_colonist_satiety_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 12)
 	_colonist_satiety_bar.tooltip_text = "Сытость"
 	_colonist_satiety_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(_colonist_satiety_bar)
+	_colonist_overview.add_child(_colonist_satiety_bar)
 
 	# Голод в процентах (1–100): доля потерянной сытости, крупно и читаемо.
 	_colonist_hunger_label = UiTheme.label("Голод: 0%", 14, UiTheme.TEXT)
-	_colonist_hunger_label.custom_minimum_size = Vector2(216, 0)
-	col.add_child(_colonist_hunger_label)
+	_colonist_hunger_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_overview.add_child(_colonist_hunger_label)
 
 	_colonist_schedule = UiTheme.label("", 13, UiTheme.TEXT_DIM)
 	_colonist_schedule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_schedule.custom_minimum_size = Vector2(216, 0)
-	col.add_child(_colonist_schedule)
+	_colonist_schedule.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_overview.add_child(_colonist_schedule)
 
 	_colonist_reason = UiTheme.label("", 13, UiTheme.WARN)
 	_colonist_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_reason.custom_minimum_size = Vector2(216, 0)
-	col.add_child(_colonist_reason)
+	_colonist_reason.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_overview.add_child(_colonist_reason)
 
+	# Вкладки: «Обзор» открыт по умолчанию, поэтому прежнее поведение панели сохранено.
+	_colonist_tabs = HBoxContainer.new()
+	_colonist_tabs.add_theme_constant_override("separation", 4)
+	col.add_child(_colonist_tabs)
+	for mode: String in [COLONIST_MODE_OVERVIEW, COLONIST_MODE_SCHEDULE, COLONIST_MODE_WORK]:
+		var titles: Dictionary = {
+			COLONIST_MODE_OVERVIEW: "Обзор",
+			COLONIST_MODE_SCHEDULE: "График",
+			COLONIST_MODE_WORK: "Работы",
+		}
+		var tab: Button = _compact_button(String(titles[mode]), 88.0, 27.0, 12)
+		tab.toggle_mode = true
+		tab.tooltip_text = "Расписание дня колониста" if mode == COLONIST_MODE_SCHEDULE else (
+			"Приоритеты работ колониста" if mode == COLONIST_MODE_WORK else "Сводка о колонисте")
+		tab.pressed.connect(_on_colonist_tab_pressed.bind(mode))
+		_colonist_tabs.add_child(tab)
+		_colonist_tab_buttons[mode] = tab
+
+	_colonist_schedule_editor = _build_schedule_editor()
+	col.add_child(_colonist_schedule_editor)
+	_colonist_work_editor = _build_work_editor()
+	col.add_child(_colonist_work_editor)
+
+	_colonist_edit_message = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_colonist_edit_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonist_edit_message.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_edit_message.visible = false
+	col.add_child(_colonist_edit_message)
+
+	_apply_colonist_mode_visibility()
 	return _colonist_panel
+
+
+## Компактная кнопка панели колониста (обычная тема Button + меньшие отступы).
+func _compact_button(text_value: String, width: float, height: float, font_size: int = 12) -> Button:
+	var b: Button = Button.new()
+	b.text = text_value
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(width, height)
+	b.add_theme_font_size_override("font_size", font_size)
+	return b
+
+
+## Маленькая ячейка-цвет: те же цвета, что у блоков расписания в data/schedule.json.
+func _cell_box(bg: Color, border: Color, radius: int = 7) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = UiTheme.box(bg, border, radius)
+	sb.content_margin_left = 3
+	sb.content_margin_right = 3
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	return sb
+
+
+func _schedule_color(block: String) -> Color:
+	var entry: Dictionary = data.schedule_block(block) if data != null else {}
+	var arr: Array = entry.get("color", [60, 70, 86]) as Array
+	if arr.size() >= 3:
+		return Color8(clampi(int(arr[0]), 0, 255), clampi(int(arr[1]), 0, 255), clampi(int(arr[2]), 0, 255))
+	return Color("#3c4656")
+
+
+## Окрасить кнопку блока/часа: фон — цвет блока, выбранный элемент ярче и с акцентной рамкой.
+func _style_block_button(button: Button, block: String, selected: bool) -> void:
+	if button == null:
+		return
+	var base: Color = _schedule_color(block) if block != "" else Color("#253142")
+	var bg: Color = base.lightened(0.08) if selected else base.darkened(0.12)
+	if block == "":
+		bg = Color("#253142")
+	var border: Color = Color("#fff3cf") if selected else base.lightened(0.28)
+	if block == "":
+		border = UiTheme.PANEL_BORDER
+	var fg: Color = UiTheme.INK if (0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b) > 0.46 else UiTheme.TEXT
+	if block == "":
+		fg = UiTheme.TEXT_DIM
+	button.add_theme_stylebox_override("normal", _cell_box(bg, border, 7))
+	button.add_theme_stylebox_override("hover", _cell_box(base.lightened(0.16), Color("#fff3cf"), 7))
+	button.add_theme_stylebox_override("pressed", _cell_box(base.lightened(0.12), Color("#fff3cf"), 7))
+	button.add_theme_stylebox_override("focus", _cell_box(bg, Color("#fff3cf"), 7))
+	for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(key, fg)
+
+
+## Вкладка «График»: выбор дня (будни/выходной), блока-кисти и 24 часа.
+func _build_schedule_editor() -> VBoxContainer:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.visible = false
+
+	var day_row: HBoxContainer = HBoxContainer.new()
+	day_row.add_theme_constant_override("separation", 4)
+	for kind: String in data.day_kind_ids():
+		var entry: Dictionary = data.day_kind_entry(kind)
+		var label_text: String = "Будни" if kind == Unit.DAY_KIND_WEEKDAY else "Выходные"
+		if kind != Unit.DAY_KIND_WEEKDAY and kind != Unit.DAY_KIND_WEEKEND:
+			label_text = String(entry.get("title", kind))
+		var db: Button = _compact_button(label_text, 136.0, 27.0, 12)
+		db.toggle_mode = true
+		db.tooltip_text = String(entry.get("title", kind))
+		db.pressed.connect(_on_schedule_day_selected.bind(kind))
+		day_row.add_child(db)
+		_schedule_day_buttons[kind] = db
+	box.add_child(day_row)
+
+	var pal_title: Label = UiTheme.label("Блок для установки:", 12, UiTheme.TEXT_DIM)
+	box.add_child(pal_title)
+	var palette: HBoxContainer = HBoxContainer.new()
+	palette.add_theme_constant_override("separation", 4)
+	var short_titles: Dictionary = {
+		Unit.BLOCK_SLEEP: "Сон", Unit.BLOCK_WORK: "Работа",
+		Unit.BLOCK_REST: "Отдых", Unit.BLOCK_FREE: "Свободно",
+	}
+	for block_id: String in data.schedule_block_ids():
+		var pb: Button = _compact_button(String(short_titles.get(block_id, block_id)), 66.0, 28.0, 11)
+		pb.toggle_mode = true
+		pb.tooltip_text = "%s — выберите и кликните по нужным часам" % data.schedule_block_title(block_id)
+		pb.pressed.connect(_on_schedule_brush_selected.bind(block_id))
+		palette.add_child(pb)
+		_schedule_brush_buttons[block_id] = pb
+	box.add_child(palette)
+
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	for hour: int in range(24):
+		var hb: Button = _compact_button("%02d" % hour, 41.0, 28.0, 11)
+		hb.tooltip_text = "%02d:00" % hour
+		hb.pressed.connect(_on_schedule_hour_pressed.bind(hour))
+		grid.add_child(hb)
+		_schedule_hour_buttons.append(hb)
+	box.add_child(grid)
+
+	_schedule_hint = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_schedule_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_schedule_hint.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	box.add_child(_schedule_hint)
+	return box
+
+
+## Вкладка «Работы»: 10 видов работ × значения 0..4, быстрые кнопки и сброс.
+func _build_work_editor() -> VBoxContainer:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	box.visible = false
+
+	var header: Label = UiTheme.label("Приоритет работ: 0 — выключено, 4 — важнее всего", 12, UiTheme.TEXT_DIM)
+	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	box.add_child(header)
+
+	var max_value: int = data.work_priority_max()
+	for work_type: String in data.work_type_ids():
+		var entry: Dictionary = data.work_type_entry(work_type)
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 3)
+		var title: Label = UiTheme.label(String(entry.get("title", work_type)), 12, UiTheme.TEXT)
+		title.custom_minimum_size = Vector2(112.0, 0)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.clip_text = true
+		row.add_child(title)
+		_priority_labels[work_type] = title
+		var arr: Array[Button] = []
+		for value: int in range(0, max_value + 1):
+			var vb: Button = _compact_button(str(value), 27.0, 24.0, 11)
+			vb.toggle_mode = true
+			vb.tooltip_text = "Приоритет %d" % value
+			vb.pressed.connect(_on_priority_pressed.bind(work_type, value))
+			row.add_child(vb)
+			arr.append(vb)
+		_priority_buttons[work_type] = arr
+		box.add_child(row)
+
+	var footer: HBoxContainer = HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 4)
+	_priority_preset_btn = _compact_button("Включить доступные", 186.0, 28.0, 11)
+	_priority_preset_btn.tooltip_text = "Доступным работам с приоритетом 0 поставить приоритет 2"
+	_priority_preset_btn.pressed.connect(_on_enable_available_priorities)
+	footer.add_child(_priority_preset_btn)
+	_priority_reset_btn = _compact_button("Сброс", 86.0, 28.0, 11)
+	_priority_reset_btn.tooltip_text = "Выключить все работы (приоритет 0)"
+	_priority_reset_btn.pressed.connect(_on_reset_priorities)
+	footer.add_child(_priority_reset_btn)
+	box.add_child(footer)
+	return box
+
+
+# ---------------------------------------------------------------- Этап B: действия вкладок
+
+func _on_colonist_tab_pressed(mode: String) -> void:
+	if _colonist_mode == mode:
+		# Повторный клик по активной вкладке не должен снимать её нажатие.
+		_apply_colonist_mode_visibility()
+		return
+	_colonist_mode = mode
+	if mode == COLONIST_MODE_SCHEDULE and data != null and session != null:
+		_schedule_day_kind = Unit.day_kind_at(session.world.tick, data)
+	_refresh_colonist_editor(_panel_unit())
+
+
+## Показать/скрыть блоки панели по активной вкладке. Мир не меняет.
+func _apply_colonist_mode_visibility() -> void:
+	if _colonist_overview == null:
+		return
+	_colonist_overview.visible = _colonist_mode == COLONIST_MODE_OVERVIEW
+	_colonist_schedule_editor.visible = _colonist_mode == COLONIST_MODE_SCHEDULE
+	_colonist_work_editor.visible = _colonist_mode == COLONIST_MODE_WORK
+	for mode: Variant in _colonist_tab_buttons.keys():
+		var tab: Button = _colonist_tab_buttons[mode] as Button
+		tab.button_pressed = String(mode) == _colonist_mode
+	if _colonist_edit_message != null:
+		_colonist_edit_message.visible = _colonist_mode != COLONIST_MODE_OVERVIEW and _colonist_edit_message.text != ""
+
+
+func _on_schedule_day_selected(day_kind: String) -> void:
+	if data == null or data.day_kind_entry(day_kind).is_empty():
+		return
+	_schedule_day_kind = day_kind
+	_refresh_colonist_editor(_panel_unit())
+
+
+func _on_schedule_brush_selected(block: String) -> void:
+	if data == null or not data.has_schedule_block(block):
+		return
+	_schedule_brush = block
+	_refresh_colonist_editor(_panel_unit())
+
+
+## Клик по часу: только команда SET_SCHEDULE; проверку и применение делает CommandProcessor.
+func _on_schedule_hour_pressed(hour: int) -> void:
+	if session == null or data == null:
+		return
+	var u: Unit = _panel_unit()
+	if u == null:
+		return
+	session.commands.enqueue(Command.make_set_schedule(LOCAL_PLAYER, u.id, _schedule_day_kind, hour, _schedule_brush))
+
+
+## Клик по числу приоритета: только команда SET_PRIORITY.
+func _on_priority_pressed(work_type: String, value: int) -> void:
+	if session == null or data == null:
+		return
+	var u: Unit = _panel_unit()
+	if u == null:
+		return
+	session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, u.id, work_type, value))
+
+
+## Быстрый старт: доступным по навыку работам с приоритетом 0 ставим 2.
+func _on_enable_available_priorities() -> void:
+	if session == null or data == null:
+		return
+	var u: Unit = _panel_unit()
+	if u == null:
+		return
+	for work_type: String in data.work_type_ids():
+		if u.priority_of(work_type) != 0:
+			continue
+		var entry: Dictionary = data.work_type_entry(work_type)
+		var skill: String = data.requires_skill(entry)
+		if data.requires_failure(entry, u.skill_level(skill)) != "":
+			continue
+		session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, u.id, work_type, 2))
+
+
+func _on_reset_priorities() -> void:
+	if session == null or data == null:
+		return
+	var u: Unit = _panel_unit()
+	if u == null:
+		return
+	for work_type: String in data.work_type_ids():
+		if u.priority_of(work_type) > 0:
+			session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, u.id, work_type, 0))
 
 
 func _set_target_mode(mode: String) -> void:
@@ -591,13 +896,22 @@ func _refresh_colonist_panel() -> void:
 		return
 	var u: Unit = _panel_unit()
 	if u == null:
+		_colonist_mode = COLONIST_MODE_OVERVIEW
+		_editor_unit_id = 0
+		if _colonist_edit_message != null:
+			_colonist_edit_message.text = ""
 		_colonist_name.text = "не выбран"
 		_colonist_action.text = "Выберите колониста (ЛКМ)"
 		_colonist_satiety_bar.value = 0.0
 		_colonist_hunger_label.text = "Голод: —"
 		_colonist_schedule.text = ""
 		_colonist_reason.text = ""
+		_refresh_colonist_editor(null)
 		return
+	if u.id != _editor_unit_id:
+		_editor_unit_id = u.id
+		if _colonist_edit_message != null:
+			_colonist_edit_message.text = ""
 	_colonist_name.text = colonist_title(u)
 	_colonist_action.text = "Занят: " + action_text(u)
 	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
@@ -608,6 +922,140 @@ func _refresh_colonist_panel() -> void:
 	_colonist_schedule.text = schedule_text(u)
 	var reason: String = _colonist_reason_text(u)
 	_colonist_reason.text = reason
+	_refresh_colonist_editor(u)
+
+
+# ---------------------------------------------------------------- Этап B: обновление редакторов
+
+## Освежить вкладки «График» и «Работы» по состоянию мира. Только чтение и отрисовка.
+func _refresh_colonist_editor(u: Unit) -> void:
+	if _schedule_hour_buttons.is_empty() or _colonist_edit_message == null:
+		return
+	_refresh_schedule_editor(u)
+	_refresh_work_editor(u)
+	_refresh_edit_message(u)
+	_apply_colonist_mode_visibility()
+
+
+func _refresh_schedule_editor(u: Unit) -> void:
+	for kind: Variant in _schedule_day_buttons.keys():
+		var db: Button = _schedule_day_buttons[kind] as Button
+		db.button_pressed = String(kind) == _schedule_day_kind
+	for block_id: Variant in _schedule_brush_buttons.keys():
+		var pb: Button = _schedule_brush_buttons[block_id] as Button
+		var is_brush: bool = String(block_id) == _schedule_brush
+		pb.button_pressed = is_brush
+		_style_block_button(pb, String(block_id), is_brush)
+	var editable: bool = u != null and u.owner == LOCAL_PLAYER
+	for hour: int in range(_schedule_hour_buttons.size()):
+		var hb: Button = _schedule_hour_buttons[hour]
+		var block: String = u.schedule_block_at(_schedule_day_kind, hour) if u != null else ""
+		hb.text = "%02d" % hour
+		hb.disabled = not editable or block == ""
+		hb.button_pressed = false
+		_style_block_button(hb, block, false)
+		if u != null and block != "":
+			hb.tooltip_text = "%s, %02d:00 — %s. Клик поставит: %s." % [
+				_day_kind_title(_schedule_day_kind), hour, data.schedule_block_title(block),
+				data.schedule_block_title(_schedule_brush)]
+		else:
+			hb.tooltip_text = "%02d:00" % hour
+	if _schedule_hint != null:
+		if u == null:
+			_schedule_hint.text = "Выберите колониста, чтобы редактировать его расписание."
+		elif not editable:
+			_schedule_hint.text = "Расписание чужого колониста доступно только для просмотра."
+		else:
+			_schedule_hint.text = "Клик по часу ставит блок «%s». Сон — не меньше %d ч в сутки." % [
+				data.schedule_block_title(_schedule_brush), data.min_sleep_hours_per_day()]
+
+
+func _day_kind_title(day_kind: String) -> String:
+	return String(data.day_kind_entry(day_kind).get("title", day_kind))
+
+
+func _refresh_work_editor(u: Unit) -> void:
+	var editable: bool = u != null and u.owner == LOCAL_PLAYER
+	for work_type: Variant in _priority_buttons.keys():
+		var wt: String = String(work_type)
+		var entry: Dictionary = data.work_type_entry(wt)
+		var skill: String = data.requires_skill(entry)
+		var level: int = u.skill_level(skill) if u != null else 0
+		var need: int = data.requires_level(entry)
+		var allowed: bool = data.requires_failure(entry, level) == ""
+		var current: int = u.priority_of(wt) if u != null else 0
+		var arr: Array = _priority_buttons[work_type] as Array
+		for value: int in range(arr.size()):
+			var vb: Button = arr[value] as Button
+			vb.button_pressed = value == current
+			vb.disabled = not editable or (value > 0 and not allowed)
+			if value == 0:
+				vb.tooltip_text = "0 — работа выключена"
+			elif allowed:
+				vb.tooltip_text = "Приоритет %d (чем больше число, тем важнее работа)" % value
+			else:
+				vb.tooltip_text = "Недоступно: нужен навык «%s» %d ур. (у колониста %d)" % [
+					String(data.skill_entry(skill).get("title", skill)), need, level]
+		var title_label: Label = _priority_labels.get(work_type, null) as Label
+		if title_label != null:
+			title_label.add_theme_color_override("font_color", UiTheme.TEXT if allowed else UiTheme.TEXT_DIM)
+			var req_title: String = String(data.skill_entry(skill).get("title", skill))
+			title_label.tooltip_text = "%s — требуется навык «%s» %d ур.; у колониста %d" % [
+				data.work_type_title(wt), req_title, need, level]
+	if _priority_preset_btn != null:
+		_priority_preset_btn.disabled = not editable
+	if _priority_reset_btn != null:
+		_priority_reset_btn.disabled = not editable
+
+
+## Сообщение о результате последней команды расписания/приоритета для выбранного колониста.
+func _refresh_edit_message(u: Unit) -> void:
+	if u == null or _colonist_mode == COLONIST_MODE_OVERVIEW:
+		_colonist_edit_message.text = ""
+		return
+	var r: Dictionary = session.commands.last_result
+	if r.is_empty() or String(r.get("type", "")) == "":
+		return
+	if int(r.get("unit_id", -1)) != u.id:
+		return
+	var typ: String = String(r.get("type", ""))
+	if typ != Command.SET_SCHEDULE and typ != Command.SET_PRIORITY:
+		return
+	var ok: bool = bool(r.get("ok", false))
+	if ok:
+		_colonist_edit_message.add_theme_color_override("font_color", UiTheme.ACCENT)
+		if typ == Command.SET_SCHEDULE:
+			var kind: String = String(r.get("day_kind", ""))
+			var hour: int = int(r.get("hour", 0))
+			var block: String = String(r.get("block", ""))
+			_colonist_edit_message.text = "Сохранено: %s, %02d:00 — %s." % [
+				_day_kind_title(kind), hour, data.schedule_block_title(block)]
+		else:
+			var wt: String = String(r.get("work_type", ""))
+			var value: int = int(r.get("value", 0))
+			if value == 0:
+				_colonist_edit_message.text = "«%s»: выключено." % data.work_type_title(wt)
+			else:
+				_colonist_edit_message.text = "«%s»: приоритет %d." % [data.work_type_title(wt), value]
+	else:
+		_colonist_edit_message.add_theme_color_override("font_color", UiTheme.WARN)
+		_colonist_edit_message.text = "Не применено: " + _edit_failure_text(String(r.get("reason", "")))
+
+
+func _edit_failure_text(reason: String) -> String:
+	if reason == "not_owner":
+		return "это чужой колонист."
+	if reason.begins_with("sleep_below_min"):
+		return "сон должен быть не меньше %d ч в сутки." % data.min_sleep_hours_per_day()
+	if reason.begins_with("skill_too_low"):
+		return "навык ещё слишком низкий для этой работы."
+	if reason.begins_with("bad_priority"):
+		return "недопустимый приоритет."
+	if reason.begins_with("unknown work type"):
+		return "неизвестный вид работы."
+	if reason.begins_with("unknown block"):
+		return "неизвестный блок расписания."
+	return reason + "."
 
 
 ## Строка «Иван, муж., 27 лет» (или «Поселенец» для юнита без имени).
@@ -663,6 +1111,10 @@ func action_text(u: Unit) -> String:
 			return "Разовое задание"
 		Unit.ORDER_ATTACK:
 			return "Атака"
+		Unit.ORDER_SLEEP:
+			return "Идёт спать" if u.is_moving() else "Спит (по расписанию)"
+		Unit.ORDER_REST:
+			return "Идёт отдыхать" if u.is_moving() else "Отдыхает (по расписанию)"
 	if u.patrol_points.size() >= 2:
 		return "Патрулирует"
 	if u.is_moving():
