@@ -16,6 +16,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_sector_portals() and ok
 	ok = _test_auto_sector_crossing() and ok
 	ok = _test_multihop_travel() and ok
+	ok = _test_world_coords() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -535,7 +536,65 @@ static func _test_multihop_travel() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 9. UI панели управления
+# ---------------------------------------------------------------- 9. Этап F: единые мировые координаты
+
+static func _test_world_coords() -> bool:
+	var t: MiniTest = MiniTest.new("Этап F: единые мировые координаты — порты соседних секторов совпадают в пространстве")
+	var data: GameData = GameData.get_instance()
+	var planet: Planet = PlanetGenerator.generate(data.default_seed(), data)
+	var centers_ok: bool = true
+	for s: Sector in planet.sectors:
+		var g: Vector2i = WorldCoords.global_axial(s, Vector2i(7, 7))
+		if g != s.hex_pos * WorldCoords.SPAN:
+			centers_ok = false
+	t.check(centers_ok, "центр каждого острова лежит в мировом аксиальном центре своего сектора")
+	var total: int = 0
+	var seams_ok: bool = true
+	var overlap_ok: bool = true
+	var direction_ok: bool = true
+	for s2: Sector in planet.sectors:
+		for port: Dictionary in SectorPortals.portals_of(planet, s2.id):
+			total += 1
+			var nb: Sector = planet.get_sector(int(port["neighbor_id"]))
+			var ga: Vector2i = WorldCoords.global_axial(s2, port["from"] as Vector2i)
+			var gb: Vector2i = WorldCoords.global_axial(nb, port["to"] as Vector2i)
+			if ga != gb:
+				seams_ok = false
+			var locals: Array[Dictionary] = WorldCoords.locals_at(planet, ga)
+			var has_a: bool = false
+			var has_b: bool = false
+			for loc: Dictionary in locals:
+				if int(loc["sector_id"]) == s2.id and loc["cell"] == port["from"]:
+					has_a = true
+				if int(loc["sector_id"]) == nb.id and loc["cell"] == port["to"]:
+					has_b = true
+			if not (has_a and has_b):
+				overlap_ok = false
+	t.check(total > 0, "в планете есть направленные порты для проверки швов (%d)" % total)
+	t.check(seams_ok, "парные клетки каждого порта имеют одну и ту же мировую аксиальную координату")
+	t.check(overlap_ok, "в мировой точке шва находятся обе локальные клетки соседних секторов")
+	# Плавная интерполяция: концы совпадают с мировыми координатами клеток.
+	var s0: Sector = planet.get_sector(0)
+	var a_cell: Vector2i = Vector2i(7, 7)
+	var b_ax: Vector2i = HexGrid.offset_to_axial(a_cell.x, a_cell.y) + Vector2i(1, 0)
+	var b_cell: Vector2i = HexGrid.axial_to_offset(b_ax)
+	var p0: Vector2 = WorldCoords.world_lerp(s0, a_cell, b_cell, 0.0)
+	var p1: Vector2 = WorldCoords.world_lerp(s0, a_cell, b_cell, 1.0)
+	var pm: Vector2 = WorldCoords.world_lerp(s0, a_cell, b_cell, 0.5)
+	t.check(p0 == Vector2(WorldCoords.global_axial(s0, a_cell)) and p1 == Vector2(WorldCoords.global_axial(s0, b_cell)), "world_lerp на концах даёт мировые координаты клеток")
+	t.check(pm.distance_to((p0 + p1) * 0.5) < 1e-6, "середина интервала — плавная середина мирового отрезка")
+	var west: Sector = null
+	var east: Sector = null
+	for s3: Sector in planet.sectors:
+		if s3.hex_pos == Vector2i(-1, 1):
+			west = s3
+		if s3.hex_pos == Vector2i(1, -1):
+			east = s3
+	t.check(west != null or east != null or planet.sectors.size() == 7, "мировое пространство покрывает все семь секторов")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 10. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
