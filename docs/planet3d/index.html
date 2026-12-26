@@ -49,6 +49,20 @@
   #orders button:focus-visible, #buildmenu button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   #buildmenu{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);display:none;flex-direction:column;gap:6px;padding:8px;z-index:3}
   #buildmenu.open{display:flex}
+  #unit{position:fixed;right:16px;top:150px;padding:10px 12px;width:196px;display:none;flex-direction:column;gap:6px}
+  #unit .u-head{display:flex;justify-content:space-between;align-items:baseline}
+  #unit .u-head b{font:700 12px/1 Manrope,sans-serif}
+  #unit .u-head span{font:600 10px/1 Manrope,sans-serif;color:var(--ink-dim)}
+  #unit .u-row{display:flex;align-items:center;gap:6px;font:600 10.5px/1 Manrope,sans-serif;color:var(--ink-dim)}
+  #unit .u-row b{min-width:34px;text-align:right;color:var(--ink);font-size:11px}
+  #unit .bar{flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+  #unit .bar i{display:block;height:100%;border-radius:4px;transition:width .3s}
+  #unit .u-sep{height:1px;background:var(--line);margin:2px 0}
+  #unit .sk{display:flex;align-items:center;gap:6px;font:600 10.5px/1 Manrope,sans-serif;color:var(--ink-dim)}
+  #unit .sk span{width:64px}
+  #unit .sk b{width:14px;text-align:right;color:var(--ink)}
+  #unit .xbar{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+  #unit .xbar i{display:block;height:100%;background:var(--accent);border-radius:3px}
   @media (prefers-reduced-motion:reduce){ #toast{transition:none} }
 </style>
 </head>
@@ -61,6 +75,12 @@
     <div class="res"><i style="background:#9aa0aa"></i><b id="r_iron">0</b><span>железо</span></div>
     <div class="res"><i style="background:#c9b23c"></i><b id="r_food">0</b><span>еда</span></div>
     <div class="res"><i style="background:#5b84c4"></i><b id="r_pop">0/6</b><span>колонисты</span></div>
+  </div>
+  <div id="unit" class="chip">
+    <div class="u-head"><b id="u_name">Поселенец</b><span id="u_loc"></span></div>
+    <div class="u-row"><span>Голод</span><div class="bar"><i id="u_hunger" style="width:0%;background:#7fae5e"></i></div><b id="u_hunger_v">0%</b></div>
+    <div class="u-sep"></div>
+    <div id="u_skills" style="display:flex;flex-direction:column;gap:5px"></div>
   </div>
   <div id="buildmenu" class="chip">
     <button data-m="build_house" type="button">Дом<kbd>D</kbd></button>
@@ -345,6 +365,33 @@ function showHands(c, res){
 function hideHands(c){ c.hands.wood.visible = false; c.hands.iron.visible = false; }
 
 const colonists = [];
+// Навыки поселенца (стартовые уровни из data/colonists.json) и сытость (data/needs.json).
+const SKILL_TITLES = { mining: 'Добыча', construction: 'Стройка', plants: 'Растения', cooking: 'Готовка', intellectual: 'Наука', melee: 'Бой' };
+function mkSkills(){
+  const sk = {};
+  for (const k in SKILL_TITLES) sk[k] = { lvl: 1, xp: 0 };
+  return sk;
+}
+function workMult(c){ return c.satiety >= 0.6 ? 1 : Math.max(0.4, c.satiety / 0.6); }
+function addXp(c, skill, amount){
+  const sk = c.skills[skill];
+  sk.xp += amount;
+  const need = 6 + 4 * sk.lvl;
+  if (sk.xp >= need){
+    sk.xp -= need; sk.lvl++;
+    toast(SKILL_TITLES[skill] + ': уровень ' + sk.lvl + (selC === c ? ' (выделен колонист)' : ''));
+  }
+}
+function startEat(c){
+  dropSlot(c);
+  c.pv.rotation.x = 0;
+  const prev = (c.task && c.task.kind !== 'eat') ? { kind: c.task.kind, tx: c.task.tx, ty: c.task.ty } : null;
+  c.task = { kind: 'eat', phase: 'go', t: 0, prev: prev };
+  const p = bfs(c.x, c.y, porch.x, porch.y);
+  if (p === null){ c.task = null; return; }
+  setPath(c, p);
+  if (!p.length) c.task.phase = 'work';
+}
 function spawnColonist(x, y){
   const g = makeColonistMesh();
   g.scale.setScalar(1.55);
@@ -354,7 +401,7 @@ function spawnColonist(x, y){
   if (si >= 0 && si < 6){ const o = slotOff(si); p.x += o.x; p.z += o.z; }
   g.position.copy(p);
   scene.add(g);
-  colonists.push({ g: g, x: x, y: y, path: [], fx:0, fy:0, fz:0, tx:0, ty:0, tz:0, t:0, segLen:1, speed:1.7, phase: Math.random() * 6.28, slotKey: x + ',' + y, slotIdx: si, nextSlot: null, txCell: null, pv: g.userData.pivot, hands: g.userData.hands });
+  colonists.push({ g: g, x: x, y: y, path: [], fx:0, fy:0, fz:0, tx:0, ty:0, tz:0, t:0, segLen:1, speed:1.7, phase: Math.random() * 6.28, slotKey: x + ',' + y, slotIdx: si, nextSlot: null, txCell: null, pv: g.userData.pivot, hands: g.userData.hands, satiety: 1.0, skills: mkSkills(), task: null });
 }
 (function(){
   const land = [];
@@ -567,6 +614,7 @@ function standCellFor(tx, ty, c){
   return best;
 }
 function startGather(c, x, y){
+  if (!map[y] || !map[y][x] || map[y][x].a <= 0) return false;
   const stand = standCellFor(x, y, c);
   if (!stand) return false;
   const cp = cellPos(x, y);
@@ -610,6 +658,37 @@ function tryPlaceBuild(kind, cell, list){
 function updateTask(c, dt, now){
   const T = c.task;
   if (!T) return;
+  if (T.kind === 'eat'){
+    if (T.phase === 'go'){
+      if (!c.path.length){
+        if (c.x === porch.x && c.y === porch.y){ T.phase = 'work'; T.t = 0; }
+        else c.task = null;
+      }
+      return;
+    }
+    T.t += dt;
+    if (T.t >= 0.8){
+      const need = Math.min(S.food, Math.max(1, Math.ceil((0.8 - c.satiety) * 4)));
+      S.food -= need;
+      c.satiety = Math.min(1, c.satiety + need * 0.25);
+      const prev = T.prev;
+      c.task = null;
+      if (prev){
+        if (prev.kind === 'gather') startGather(c, prev.tx, prev.ty);
+        else if (pendingBuild){
+          const stand = standCellFor(pendingBuild.x, pendingBuild.y, c);
+          if (stand){
+            const cp = cellPos(pendingBuild.x, pendingBuild.y);
+            c.task = { kind: prev.kind, tx: pendingBuild.x, ty: pendingBuild.y, sx: stand[0], sy: stand[1], phase: 'go', t: 0, lx: cp.x, lz: cp.z };
+            const p2 = bfs(c.x, c.y, stand[0], stand[1]);
+            if (p2 !== null) setPath(c, p2);
+            if (!p2 || !p2.length) c.task.phase = 'work';
+          }
+        }
+      }
+    }
+    return;
+  }
   if (T.phase === 'go'){
     if (!c.path.length){
       if (c.x === T.sx && c.y === T.sy){ T.phase = 'work'; T.t = 0; }
@@ -619,7 +698,8 @@ function updateTask(c, dt, now){
   }
   if (T.phase === 'work'){
     if (T.kind === 'gather'){
-      T.t += dt;
+      T.t += dt * workMult(c);
+      addXp(c, T.res === 'wood' ? 'plants' : 'mining', dt * 1.2);
       if (T.t >= 2.5){
         T.t = 0;
         const cd = map[T.ty][T.tx];
@@ -638,7 +718,8 @@ function updateTask(c, dt, now){
       return;
     }
     if (!pendingBuild){ c.task = null; return; }
-    pendingBuild.workLeft -= dt;
+    pendingBuild.workLeft -= dt * workMult(c);
+    addXp(c, 'construction', dt * 1.2);
     if (pendingBuild.workLeft <= 0){
       const b = BUILD[T.kind];
       scene.remove(pendingBuild.mesh);
@@ -780,7 +861,18 @@ canvas.addEventListener('contextmenu', function(e){ e.preventDefault(); });
 // --- Экран обновления механики ---
 const elWood = document.getElementById('r_wood'), elIron = document.getElementById('r_iron'),
       elFood = document.getElementById('r_food'), elPop = document.getElementById('r_pop');
+const unitEl = document.getElementById('unit'), uLoc = document.getElementById('u_loc'),
+      uHunger = document.getElementById('u_hunger'), uHungerV = document.getElementById('u_hunger_v'),
+      uSkills = document.getElementById('u_skills');
 function tickMech(dt, now){
+  for (const c of colonists){
+    c.satiety = Math.max(0, c.satiety - dt * 0.008);
+    if (!c.task || c.task.kind !== 'eat'){
+      if (c.satiety < 0.3 || (!c.task && c.satiety < 0.6)){
+        if (S.food > 0) startEat(c);
+      }
+    }
+  }
   for (const f of farms){ f.t += dt; if (f.t >= 4){ f.t -= 4; S.food += 2; } }
   popT += dt;
   if (popT >= 6){
@@ -803,6 +895,23 @@ function tickMech(dt, now){
     elIron.textContent = Math.floor(S.iron);
     elFood.textContent = Math.floor(S.food);
     elPop.textContent = colonists.length + '/' + housing;
+    if (selC){
+      unitEl.style.display = 'flex';
+      uLoc.textContent = '(' + selC.x + ', ' + selC.y + ')' + (selC.task ? ' · ' + ({ gather: 'добыча', eat: 'едит', house: 'строит дом', farm: 'строит ферму' }[selC.task.kind] || 'идёт') : ' · свободен');
+      const hunger = Math.round((1 - selC.satiety) * 100);
+      uHungerV.textContent = hunger + '%';
+      uHunger.style.width = Math.min(100, hunger) + '%';
+      uHunger.style.background = hunger >= 75 ? '#d05a4a' : hunger >= 40 ? '#d9a43c' : '#7fae5e';
+      let html = '';
+      for (const k in SKILL_TITLES){
+        const sk = selC.skills[k], need = 6 + 4 * sk.lvl;
+        const pct = Math.min(100, Math.round(sk.xp / need * 100));
+        html += '<div class="sk"><span>' + SKILL_TITLES[k] + '</span><b>' + sk.lvl + '</b><div class="xbar"><i style="width:' + pct + '%"></i></div></div>';
+      }
+      uSkills.innerHTML = html;
+    } else {
+      unitEl.style.display = 'none';
+    }
   }
 }
 // --- Новый pick: выделение колониста + контекстные приказы ---
