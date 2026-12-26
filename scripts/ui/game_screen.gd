@@ -890,10 +890,28 @@ func _process(delta: float) -> void:
 	_now += delta
 	session.update(delta)
 	selection.prune(session.world.units)
+	_follow_selected_traveler()
 	_pan_camera(delta)
 	_update_hud()
 	if _grid != null:
 		_grid.queue_redraw()
+
+
+## Этап E: если выбранный колонист автоматически перешёл в соседний сектор,
+## текущий вид поселения следует за ним, а не оставляет его за кадром.
+func _follow_selected_traveler() -> void:
+	if session == null or selection.is_empty() or _view3d == null:
+		return
+	for uid: int in selection.selected:
+		var u: Unit = session.world.units.get(uid, null) as Unit
+		if u == null or not u.is_colonist():
+			continue
+		if u.sector_id != sector_id:
+			sector_id = u.sector_id
+			_cam_pan = Vector2.ZERO
+			_view3d.rebuild(session, sector_id, data)
+			_update_hud()
+		return
 
 
 ## Потеря/возврат фокуса окна: мир, часы и скорость НЕ меняются; накопленное
