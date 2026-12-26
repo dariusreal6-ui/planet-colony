@@ -76,9 +76,16 @@ func _build() -> void:
 	_header_btn.pressed.connect(_on_header_pressed)
 	col.add_child(_header_btn)
 
+	# P0 из UI-ревью: содержимое прокручивается, футер сообщений всегда виден.
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(INNER_W + 16.0, 500.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(scroll)
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 7)
-	col.add_child(_body)
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_body)
 
 	_tabs_row = HBoxContainer.new()
 	_tabs_row.add_theme_constant_override("separation", 5)
@@ -99,7 +106,7 @@ func _build() -> void:
 	_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_feedback_label.custom_minimum_size = Vector2(INNER_W, 0)
 	_feedback_label.visible = false
-	_body.add_child(_feedback_label)
+	col.add_child(_feedback_label)
 	_apply_open_state()
 
 
@@ -140,7 +147,7 @@ func _build_production_box() -> VBoxContainer:
 	box.add_child(row)
 	box.add_child(_hint_label("Нажмите, затем укажите свободную клетку рядом с колонией. Нужные материалы спишутся сразу; работники с приоритетом «Строительство» подключатся сами."))
 	box.add_child(_section_label("Здания колонии"))
-	_empty_buildings_label = _hint_label("В этом секторе пока нет фермы, мастерской или исследовательского центра.")
+	_empty_buildings_label = _hint_label("В этом секторе пока нет фермы, мастерской, исследовательского центра или рудника.")
 	box.add_child(_empty_buildings_label)
 	_buildings_box = VBoxContainer.new()
 	_buildings_box.add_theme_constant_override("separation", 7)
@@ -248,7 +255,7 @@ func _refresh_production(world: WorldState) -> void:
 		for b: Building in colony.buildings:
 			if b == null:
 				continue
-			if not data.recipes_for_building(b.type_id).is_empty():
+			if b.type_id == "mine" or not data.recipes_for_building(b.type_id).is_empty():
 				wanted.append(b)
 	var parts: PackedStringArray = PackedStringArray()
 	for b: Building in wanted:

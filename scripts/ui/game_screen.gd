@@ -892,6 +892,8 @@ func _process(delta: float) -> void:
 	session.update(delta)
 	selection.prune(session.world.units)
 	_follow_selected_traveler()
+	if _hint != null:
+		_hint.visible = not (_colony_panel != null and _colony_panel.visible)
 	_pan_camera(delta)
 	_update_hud()
 	if _grid != null:
@@ -995,7 +997,7 @@ func _update_hud() -> void:
 			"  ★ столица" if sector.is_capital else "",
 			data.biome_entry(sector.biome).get("title", sector.biome)]
 	if _hint != null:
-		_hint.text = str("ЛКМ — выбор   •   ПКМ — идти   •   A атака-марш   •   S стоп   •   H держать   •   P патруль   •   M движение   •   Ctrl/Shift+1..9 группы   •   F1 рабочий   •   F2..F8 закладки   •   Space пауза   •   −/= скорость   •   Tab карта / сектор   •   Esc меню игры").left(120)
+		_hint.text = str("ЛКМ — выбор   •   ПКМ — идти   •   A атака-марш   •   S стоп   •   H держать   •   P патруль   •   M движение   •   Ctrl/Shift+1..9 группы   •   F1 рабочий   •   F2..F8 закладки   •   Space пауза   •   −/= скорость   •   Tab карта / сектор   •   Esc меню игры")
 	_hud.queue_redraw()
 	if _hud_label != null:
 		_hud_label.queue_redraw()
