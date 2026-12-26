@@ -8,8 +8,6 @@ const R: float = 1.0
 const HEXW: float = 1.7320508
 const STEP: float = 0.55
 const BOTTOM: float = -0.3
-## Этап D: крышка шире колонны на 3.5%, чтобы в узле трёх гексов не оставалось щели до моря.
-const CAP_RADIUS: float = 1.035
 ## Процедурные модели зданий/колонистов (scripts/ui/colony_models.gd). Ссылаемся
 ## через preload, а не на глобальное имя класса: так вид работает и без перескана
 ## кэша class_name (headless-тесты, свежий клон).
@@ -216,16 +214,6 @@ func _column_h(sector: Sector, x: int, y: int, data: GameData) -> float:
 static func _world_of(x: float, y: float) -> Vector3:
 	return Vector3(HEXW * (x + 0.5 * float(int(absi(roundi(y))) & 1)), 0.0, 1.5 * R * y)
 
-## Широкая крышка: перекрывает щели в стыках трёх гексов (радиус > колонки).
-## Теперь это бевел-меш из PlanetTiles: плоский верх + скошенная тёмная кромка.
-var _cap_geo: Mesh = null
-
-func _cap_mesh() -> Mesh:
-	if _cap_geo == null:
-		_cap_geo = PlanetTiles.cap_mesh()
-	return _cap_geo
-
-
 func _hex_mesh(hgt: float) -> CylinderMesh:
 	var key: int = int(round(hgt * 40.0))
 	if _geo_cache.has(key):
@@ -303,31 +291,29 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 		return
 	var v: float = _h2(x, y)
 	var water: bool = _is_water(c.terrain)
-	var mi := MeshInstance3D.new()
-	mi.mesh = _hex_mesh(hgt)
 	if water:
 		# Анимированная вода: рябь, светлые нити, блики (шейдер в мировых координатах).
-		mi.material_override = PlanetTiles.water_material()
+		# Тело — тот же hex-контур радиуса 1.0 (pointy-top, как у колонн).
+		var wmi := MeshInstance3D.new()
+		wmi.mesh = _hex_mesh(hgt)
+		wmi.material_override = PlanetTiles.water_material()
+		wmi.position = Vector3(w.x, BOTTOM + hgt * 0.5, w.z)
+		_terrain_root.add_child(wmi)
 	else:
-		# Боковина: земля/сухая почва/скала (3 кэшированных материала на семейство).
-		var sv: int = int(floor(_h2(x + 17, y + 53) * 3.0)) % 3
-		mi.material_override = PlanetTiles.side_material(c.terrain, sv)
-	mi.position = Vector3(w.x, BOTTOM + hgt * 0.5, w.z)
-	_terrain_root.add_child(mi)
-	if not water:
 		# y — высота верхушки плитки: нужна атмосфере, чтобы облако на экране
 		# оставалось над самой плиткой (а не над её основанием у воды).
 		_land_tiles.append(Vector3(w.x, top_y, w.z))
-		var cap := MeshInstance3D.new()
-		cap.mesh = _cap_mesh()
-		# Верх: процедурная текстура травы/леса/земли/камня + мягкий бевел-шов.
-		# Материал выбирается из 3 кэшированных оттенков по детерминированному хэшу.
+		# ЕДИНАЯ колонна: боковины + бевел-крышка по одним и тем же 6 вершинам
+		# полного радиуса 1.0 (без свеса крышки и без щелей на стыках/обрывах).
+		var col := MeshInstance3D.new()
+		col.mesh = PlanetTiles.column_mesh(top_y, BOTTOM)
+		col.position = Vector3(w.x, 0.0, w.z)
+		# Верх и боковина — 3 кэшированных оттенка на семейство по хэшу клетки.
 		var tv: int = int(floor(_h2(x + 91, y + 37) * 3.0)) % 3
-		cap.material_override = PlanetTiles.top_material(c.terrain, tv)
-		# Небольшой детерминированный разброс высоты (±0.0015) не даёт копланарным
-		# перекрытиям крышек мерцать, но остаётся меньше их толщины и не открывает щелей.
-		cap.position = Vector3(w.x, top_y + 0.028 + (_h2(x * 13, y * 7) - 0.5) * 0.003, w.z)
-		_terrain_root.add_child(cap)
+		var sv: int = int(floor(_h2(x + 17, y + 53) * 3.0)) % 3
+		col.set_surface_override_material(0, PlanetTiles.top_material(c.terrain, tv))
+		col.set_surface_override_material(1, PlanetTiles.side_material(c.terrain, sv))
+		_terrain_root.add_child(col)
 		_queue_ground_details(c, w, top_y, tv)
 	if c.resource != "" and c.amount > 0.0:
 		_add_resource(c, w, top_y, v)

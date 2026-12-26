@@ -39,12 +39,16 @@ const SIDE_OFFSETS: Array[Vector3] = [
 	Vector3(0.61, 0.17, 0.34),
 ]
 
-## Параметры бевел-крышки (координаты локальные, начало — центр крышки).
-const CAP_RADIUS: float = 1.035
-const CAP_INNER_RADIUS: float = 0.965
-const CAP_TOP_Y: float = 0.025
-const CAP_RIM_Y: float = 0.0
-const CAP_TOP_OFFSET: float = 0.028 + CAP_TOP_Y
+## Единая призма-колонна: боковины и бевел-крышка строятся по ОДНИМ И ТЕМ ЖЕ
+## 6 вершинам полного circumradius 1.0 (pointy-top, вершина в +Z — как у
+## CylinderMesh и гекс-сетки). Крышка НЕ свешивается за стенку: внешний контур
+## не сужается к вершинам, поэтому на обрывах под кромкой нет полости/щели.
+const COLUMN_RADIUS: float = 1.0
+const CAP_INNER_RADIUS: float = 0.95
+## Высота подъёма плоского верха над top_y (скошенная кромка уходит к стенке).
+const CAP_BEVEL_H: float = 0.03
+## Высота верхней плоскости над top_y (для деталей на поверхности).
+const CAP_TOP_OFFSET: float = CAP_BEVEL_H
 
 const WATER_SHADER = preload("res://scripts/ui/water_tile.gdshader")
 
@@ -102,7 +106,7 @@ static var _tex: Dictionary = {}
 static var _mats: Dictionary = {}
 static var _detail_meshes: Dictionary = {}
 static var _detail_mats: Dictionary = {}
-static var _cap_mesh_res: ArrayMesh = null
+static var _column_meshes: Dictionary = {}
 static var _water_mat: ShaderMaterial = null
 static var _sea_mat: ShaderMaterial = null
 static var _tipped: Dictionary = {}
@@ -214,24 +218,36 @@ static func _new_tile_material(kind: String, side: bool, variant: int = 0) -> St
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 
-## Бевел-крышка гекса: плоский верх + скошенная тёмная кромка (читаемые швы).
-## Нормали заданы явно (плоский верх / наклонный скос), вершины не общие.
-static func cap_mesh() -> ArrayMesh:
-	if _cap_mesh_res != null:
-		return _cap_mesh_res
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+## Единая колонна гекса: одна ArrayMesh, 2 поверхности:
+##   0) плоский верх + скошенная кромка (vertex colors — тёмный бевел-шов);
+##   1) боковины от bottom_y до top_y по тем же 6 вершинам радиуса 1.0.
+## Внешний контур полный (circumradius 1.0) на всех вершинах; крышка и стенка
+## сходятся в одной точке (r=1.0, y=top_y) — свеса/полости под кромкой нет.
+## Кэшируется по высоте (top_y/bottom_y), так что на все клетки — 4–5 мешей.
+static func column_mesh(top_y: float, bottom_y: float = -0.3) -> ArrayMesh:
+	var key: int = int(round(top_y * 200.0)) * 10000 + int(round(bottom_y * 200.0))
+	if _column_meshes.has(key):
+		return _column_meshes[key] as ArrayMesh
 	var n: int = 6
+	var rad: Array[Vector3] = []
+	var top_rim: Array[Vector3] = []
 	var inner: Array[Vector3] = []
-	var outer: Array[Vector3] = []
-	var nrm: Array[Vector3] = []
+	var bottom: Array[Vector3] = []
+	var bev_n: Array[Vector3] = []
+	var flat_y: float = top_y + CAP_BEVEL_H
 	for k: int in range(n):
 		var ang: float = deg_to_rad(90.0 - 60.0 * float(k))
 		var radial: Vector3 = Vector3(cos(ang), 0.0, sin(ang))
-		inner.append(radial * CAP_INNER_RADIUS + Vector3(0.0, CAP_TOP_Y, 0.0))
-		outer.append(radial * CAP_RADIUS + Vector3(0.0, CAP_RIM_Y, 0.0))
-		# Нормаль скоса: наклон наружу (dr=0.07, dy=0.025 → ~19.7°).
-		nrm.append((radial * 0.34 + Vector3(0.0, 0.94, 0.0)).normalized())
+		rad.append(radial)
+		top_rim.append(radial * COLUMN_RADIUS + Vector3(0.0, top_y, 0.0))
+		inner.append(radial * CAP_INNER_RADIUS + Vector3(0.0, flat_y, 0.0))
+		bottom.append(radial * COLUMN_RADIUS + Vector3(0.0, bottom_y, 0.0))
+		# Нормаль скоса: dr=0.05, dy=0.03 → (0.03, 0.05) наружу-вверх.
+		bev_n.append((radial * 0.514 + Vector3(0.0, 0.857, 0.0)).normalized())
+	var mesh: ArrayMesh = ArrayMesh.new()
+	# --- поверхность 0: верх + бевел
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var top_col: Color = Color(1.0, 1.0, 0.985)
 	var ring_col: Color = Color(0.93, 0.93, 0.90)
 	var bev_in_col: Color = Color(0.80, 0.80, 0.76)
@@ -242,7 +258,7 @@ static func cap_mesh() -> ArrayMesh:
 		st.set_normal(Vector3.UP)
 		st.set_color(top_col)
 		st.set_uv(Vector2(0.5, 0.5))
-		st.add_vertex(Vector3(0.0, CAP_TOP_Y, 0.0))
+		st.add_vertex(Vector3(0.0, flat_y, 0.0))
 		st.set_normal(Vector3.UP)
 		st.set_color(ring_col)
 		st.set_uv(Vector2(0.5 + inner[k3].x * 0.5, 0.5 + inner[k3].z * 0.5))
@@ -251,33 +267,60 @@ static func cap_mesh() -> ArrayMesh:
 		st.set_color(ring_col)
 		st.set_uv(Vector2(0.5 + inner[k2].x * 0.5, 0.5 + inner[k2].z * 0.5))
 		st.add_vertex(inner[k2])
-		# Скос: две треугольные грани (лицевая сторона — сверху, как у крышки).
-		st.set_normal(nrm[k2])
+		# Скос: от inner (r=0.95, y=top_y+0.03) к стенке (r=1.0, y=top_y).
+		st.set_normal(bev_n[k2])
 		st.set_color(bev_in_col)
 		st.set_uv(Vector2(0.0, 0.0))
 		st.add_vertex(inner[k2])
-		st.set_normal(nrm[k3])
+		st.set_normal(bev_n[k3])
 		st.set_color(bev_in_col)
 		st.set_uv(Vector2(0.0, 0.0))
 		st.add_vertex(inner[k3])
-		st.set_normal(nrm[k3])
+		st.set_normal(bev_n[k3])
 		st.set_color(bev_out_col)
 		st.set_uv(Vector2(0.0, 0.0))
-		st.add_vertex(outer[k3])
-		st.set_normal(nrm[k2])
+		st.add_vertex(top_rim[k3])
+		st.set_normal(bev_n[k2])
 		st.set_color(bev_in_col)
 		st.set_uv(Vector2(0.0, 0.0))
 		st.add_vertex(inner[k2])
-		st.set_normal(nrm[k3])
+		st.set_normal(bev_n[k3])
 		st.set_color(bev_out_col)
 		st.set_uv(Vector2(0.0, 0.0))
-		st.add_vertex(outer[k3])
-		st.set_normal(nrm[k2])
+		st.add_vertex(top_rim[k3])
+		st.set_normal(bev_n[k2])
 		st.set_color(bev_out_col)
 		st.set_uv(Vector2(0.0, 0.0))
-		st.add_vertex(outer[k2])
-	_cap_mesh_res = st.commit()
-	return _cap_mesh_res
+		st.add_vertex(top_rim[k2])
+	st.commit(mesh)
+	# --- поверхность 1: боковины (обход и нормали — как у CylinderMesh[6])
+	var ss: SurfaceTool = SurfaceTool.new()
+	ss.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k4: int in range(n):
+		var k5: int = (k4 + 1) % n
+		var u0: float = float(k4) / float(n)
+		var u1: float = float(k4 + 1) / float(n)
+		ss.set_normal(rad[k4])
+		ss.set_uv(Vector2(u0, 1.0))
+		ss.add_vertex(top_rim[k4])
+		ss.set_normal(rad[k5])
+		ss.set_uv(Vector2(u1, 1.0))
+		ss.add_vertex(top_rim[k5])
+		ss.set_normal(rad[k4])
+		ss.set_uv(Vector2(u0, 0.0))
+		ss.add_vertex(bottom[k4])
+		ss.set_normal(rad[k5])
+		ss.set_uv(Vector2(u1, 1.0))
+		ss.add_vertex(top_rim[k5])
+		ss.set_normal(rad[k5])
+		ss.set_uv(Vector2(u1, 0.0))
+		ss.add_vertex(bottom[k5])
+		ss.set_normal(rad[k4])
+		ss.set_uv(Vector2(u0, 0.0))
+		ss.add_vertex(bottom[k4])
+	ss.commit(mesh)
+	_column_meshes[key] = mesh
+	return mesh
 
 # ---------------------------------------------------------------- вода
 
