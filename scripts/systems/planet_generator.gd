@@ -11,6 +11,20 @@ static func generate(p_seed: int, data: GameData) -> Planet:
 	var count: int = data.sector_count()
 	var cols: int = int(ceil(sqrt(float(count))))
 	var rows: int = int(ceil(float(count) / float(cols)))
+	# Этап D: для центрированного гексального числа 1+3r(r+1) (7 = центр + 6 соседей)
+	# раскладываем сектора цельным большим гексом из маленьких гексов.
+	var hex_coords: Array[Vector2i] = centered_hex_coords(count)
+	var offset_points: Array[Vector2i] = []
+	var min_off: Vector2i = Vector2i(9999, 9999)
+	var max_off: Vector2i = Vector2i(-9999, -9999)
+	if not hex_coords.is_empty():
+		for hc: Vector2i in hex_coords:
+			var off: Vector2i = HexGrid.axial_to_offset(hc)
+			offset_points.append(off)
+			min_off = Vector2i(mini(min_off.x, off.x), mini(min_off.y, off.y))
+			max_off = Vector2i(maxi(max_off.x, off.x), maxi(max_off.y, off.y))
+		cols = max_off.x - min_off.x + 1
+		rows = max_off.y - min_off.y + 1
 	planet.columns = cols
 	planet.rows = rows
 	planet.width = data.sector_width()
@@ -25,8 +39,12 @@ static func generate(p_seed: int, data: GameData) -> Planet:
 	for i: int in range(count):
 		var s: Sector = Sector.new()
 		s.id = i
-		s.grid_pos = Vector2i(i % cols, i / cols)
-		s.hex_pos = HexGrid.offset_to_axial(s.grid_pos.x, s.grid_pos.y)
+		if not hex_coords.is_empty():
+			s.hex_pos = hex_coords[i]
+			s.grid_pos = offset_points[i] - min_off
+		else:
+			s.grid_pos = Vector2i(i % cols, i / cols)
+			s.hex_pos = HexGrid.offset_to_axial(s.grid_pos.x, s.grid_pos.y)
 		s.width = planet.width
 		s.height = planet.height
 		var weights: Array = []
@@ -66,6 +84,26 @@ static func generate(p_seed: int, data: GameData) -> Planet:
 			s.base_resources[res_id] = s.total_resource(res_id)
 
 	return planet
+
+
+## Этап D: координаты цельного гекса из гексов радиуса r (count == 1 + 3r(r+1)).
+## [] — число секторов не является центрированным гексальным, используется прежняя раскладка.
+static func centered_hex_coords(count: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var radius: int = -1
+	for r: int in range(0, 20):
+		if 1 + 3 * r * (r + 1) == count:
+			radius = r
+			break
+	if radius < 0:
+		return out
+	for dist: int in range(0, radius + 1):
+		for q: int in range(-radius, radius + 1):
+			for rr: int in range(-radius, radius + 1):
+				var d: int = maxi(maxi(absi(q), absi(rr)), absi(q + rr))
+				if d == dist:
+					out.append(Vector2i(q, rr))
+	return out
 
 
 ## Столица — периферийный сектор с наименьшей угрозой (не в центре сетки секторов).

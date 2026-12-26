@@ -125,6 +125,26 @@ static func _test_real_economic_chain() -> bool:
 	var data: GameData = GameData.get_instance()
 	var session: GameSession = GameSession.new(data.default_seed(), data, [])
 	var w: WorldState = session.world
+	# Этап D: планета — цельный большой гекс радиуса 1: центр + шесть соседей.
+	t.equal(w.planet.sectors.size(), 7, "планета состоит из 7 секторов-гексов")
+	var radius1_count: int = 0
+	var ring_adjacent_to_center: int = 0
+	var center_sec: Sector = null
+	for sec0: Sector in w.planet.sectors:
+		var dist0: int = HexGrid.distance(sec0.hex_pos, Vector2i.ZERO)
+		if dist0 == 0:
+			center_sec = sec0
+		elif dist0 == 1:
+			radius1_count += 1
+	t.check(center_sec != null, "есть центральный гекс планеты")
+	t.equal(radius1_count, 6, "вокруг центра ровно 6 гексов-соседей — форма большого гекса")
+	if center_sec != null:
+		for sec1: Sector in w.planet.sectors:
+			if sec1.id == center_sec.id:
+				continue
+			if center_sec.neighbors.has(sec1.id):
+				ring_adjacent_to_center += 1
+	t.equal(ring_adjacent_to_center, 6, "все шесть внешних гексов примыкают к центральному")
 	var home: Colony = w.colonies_of(1)[0]
 	var units: Array[Unit] = w.units_of(1)
 	t.equal(units.size(), 3, "старт: трое колонистов")
