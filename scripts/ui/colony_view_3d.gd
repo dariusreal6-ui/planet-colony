@@ -14,6 +14,7 @@ var _terrain_root: Node3D = null
 var _struct_root: Node3D = null
 var _unit_root: Node3D = null
 var _unit_nodes: Dictionary = {}
+var _disp_pos: Dictionary = {}
 var _sel_ring: MeshInstance3D = null
 var _zoom: float = 17.0
 var _az: float = 0.7853982
@@ -490,7 +491,7 @@ func _make_unit_node() -> Node3D:
 	g.add_child(head)
 	return g
 
-func sync_units(screen, world: WorldState, sid: int, selected: Array) -> void:
+func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: float = 0.016) -> void:
 	if _built_sid != sid:
 		rebuild(screen.session, sid, screen.data)
 	var sector: Sector = world.get_sector(sid)
@@ -508,7 +509,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array) -> void:
 			node = _make_unit_node()
 			_unit_nodes[uid] = node
 			_unit_root.add_child(node)
-		_place_unit(node, u, screen, sector)
+		_place_unit(node, u, screen, sector, delta)
 	var dead: Array = []
 	for uid2: int in _unit_nodes:
 		if not seen.has(uid2):
@@ -518,6 +519,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array) -> void:
 		if n2 != null:
 			n2.queue_free()
 		_unit_nodes.erase(uid3)
+		_disp_pos.erase(uid3)
 	_sync_structures(world, sid)
 	_sel_ring.visible = false
 	for sel_id in selected:
@@ -530,14 +532,31 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array) -> void:
 			_sel_ring.visible = true
 		break
 
-func _place_unit(node: Node3D, u: Unit, screen, sector: Sector) -> void:
+func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) -> void:
 	var rp: Vector2 = Vector2(float(u.cell.x), float(u.cell.y))
 	var tgt: Vector2i = Vector2i(roundi(rp.x), roundi(rp.y))
 	var frac: float = clampf(u.move_progress, 0.0, 1.0) if u.is_moving() else 0.0
 	var w: Vector3 = _world_of(rp.x, rp.y)
 	var h0: float = _column_h(sector, u.cell.x, u.cell.y, _built_data)
 	var h1: float = _column_h(sector, tgt.x, tgt.y, _built_data)
-	node.position = Vector3(w.x - _mid.x, lerpf(h0, h1, frac) * STEP, w.z - _mid.z)
+	var target: Vector3 = Vector3(w.x - _mid.x, lerpf(h0, h1, frac) * STEP, w.z - _mid.z)
+	var key: int = u.id
+	var cur: Vector3 = target
+	if _disp_pos.has(key):
+		cur = (_disp_pos[key] as Vector3).lerp(target, clampf(delta * 7.0, 0.0, 1.0))
+	_disp_pos[key] = cur
+	node.position = cur
+	# Лёгкий «шаг» в такт движению — маскирует дискретные тики симуляции.
+	if u.is_moving():
+		node.position.y += absf(sin(float(Time.get_ticks_msec()) * 0.009 + float(key % 10) * 1.7)) * 0.05
+
+## Экранная позиция фигурки юнита (для рамки выделения в 3D).
+func unit_screen_pos(uid: int) -> Vector2:
+	var n: Node3D = _unit_nodes.get(uid) as Node3D
+	if n == null or _cam == null:
+		return Vector2(-1000000.0, -1000000.0)
+	return _cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0))
+
 
 func pick_cell(pos: Vector2) -> Vector2i:
 	if _cam == null or _pick_sector == null:

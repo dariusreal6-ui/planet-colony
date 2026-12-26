@@ -443,7 +443,7 @@ func _process(delta: float) -> void:
 	if session != null and _view3d == null:
 		_ensure_3d()
 	if _view3d != null and session != null:
-		_view3d.sync_units(self, session.world, sector_id, selection.selected)
+		_view3d.sync_units(self, session.world, sector_id, selection.selected, delta)
 		if Input.is_key_pressed(KEY_LEFT):
 			_view3d.rotate_yaw(-0.03)
 		elif Input.is_key_pressed(KEY_RIGHT):
@@ -901,6 +901,8 @@ static func _is_water_terrain(t: String) -> bool:
 
 
 func _draw_grid() -> void:
+	if _view3d != null and _view3d_host != null and _view3d_host.visible:
+		return
 	if session == null or _grid == null:
 		return
 	var gs: Control = _grid
@@ -1325,6 +1327,13 @@ func _unit_at_cell(cell: Vector2i) -> Unit:
 
 ## Все юниты местного игрока этого сектора, попавшие в прямоугольник экрана.
 func _units_in_rect(rect: Rect2) -> Array[int]:
+	if _view3d != null and session != null:
+		var ids3: Array[int] = []
+		for uid: int in session.world.units:
+			var u: Unit = session.world.units[uid] as Unit
+			if u != null and u.sector_id == sector_id and rect.has_point(_view3d.unit_screen_pos(uid)):
+				ids3.append(uid)
+		return ids3
 	var out: Array[int] = []
 	var sector: Sector = session.world.get_sector(sector_id)
 	if sector == null:
