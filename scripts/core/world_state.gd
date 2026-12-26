@@ -428,10 +428,15 @@ func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = nul
 	var sector: Sector = get_sector(sector_id)
 	if sector != null:
 		var c: SectorCell = sector.cell_at_vec(cell)
-		if c != null and c.is_free():
-			c.occupant_id = u.id
-			c.occupant_kind = "unit"
+		if c != null and c.can_unit_enter(max_units_per_cell(data)):
+			c.add_unit(u.id, max_units_per_cell(data))
 	return u
+
+
+func max_units_per_cell(data: GameData = null) -> int:
+	if data == null:
+		data = GameData.get_instance()
+	return data.max_units_per_cell() if data != null else 6
 
 
 ## Спавн колониста: поля из colonists.json (type_id), стартовые навыки из colonists.json.
@@ -502,9 +507,7 @@ func remove_unit(unit: Unit, drop_items: bool = true) -> void:
 	if sector != null:
 		var c: SectorCell = sector.cell_at_vec(unit.cell)
 		if c != null:
-			if c.occupant_id == unit.id:
-				c.occupant_id = 0
-				c.occupant_kind = ""
+			c.remove_unit(unit.id)
 			if drop_items:
 				for item_id: String in unit.equipped_items():
 					c.dropped_items.append(item_id)

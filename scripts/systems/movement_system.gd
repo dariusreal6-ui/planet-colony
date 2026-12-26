@@ -55,7 +55,7 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 		if ncell == null or not ncell.passable:
 			u.clear_orders()
 			return
-		if not ncell.is_free():
+		if not ncell.can_unit_enter(_data.max_units_per_cell()):
 			# Клетка занята — ждём, не тратя прогресс (этап 3).
 			u.blocked_ticks += 1
 			u.move_progress = 1.0
@@ -76,12 +76,10 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 			break
 		# Освобождаем текущую клетку и занимаем следующую.
 		var cur: SectorCell = sector.cell_at_vec(u.cell)
-		if cur != null and cur.occupant_id == u.id:
-			cur.occupant_id = 0
-			cur.occupant_kind = ""
+		if cur != null:
+			cur.remove_unit(u.id)
 		u.cell = next
-		ncell.occupant_id = u.id
-		ncell.occupant_kind = "unit"
+		ncell.add_unit(u.id, _data.max_units_per_cell())
 		u.path.remove_at(0)
 		u.move_progress -= 1.0
 		u.blocked_ticks = 0
@@ -162,7 +160,7 @@ func _free_neighbor_of(sector: Sector, goal: Vector2i, from: Vector2i) -> Vector
 	for d: Vector2i in dirs:
 		var spot: Vector2i = Vector2i(goal.x + d.x, goal.y + d.y)
 		var c: SectorCell = sector.cell_at_vec(spot)
-		if c != null and c.passable and c.is_free():
+		if c != null and c.can_unit_enter(_data.max_units_per_cell()):
 			return spot
 	return Vector2i(-1, -1)
 

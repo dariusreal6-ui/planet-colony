@@ -270,6 +270,10 @@ func blocked_ticks() -> int:
 	return maxi(1, int((config.get("pathfinding", {}) as Dictionary).get("blocked_ticks", 3)))
 
 
+func max_units_per_cell() -> int:
+	return maxi(1, int((config.get("pathfinding", {}) as Dictionary).get("max_units_per_cell", 6)))
+
+
 # ---------- Этап 5: потребности, рецепты, предметы, бой ----------
 
 ## Секция needs.json ("satiety", "eat", "work", "health", "growth", "teaching", "odd_jobs").

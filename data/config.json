@@ -29,7 +29,8 @@
     "max_climb": 1,
     "climb_cost_penalty": 0.5,
     "diagonal": true,
-    "blocked_ticks": 3
+    "blocked_ticks": 3,
+    "max_units_per_cell": 6
   },
   "generation": {
     "water_level": 0.26,

@@ -34,7 +34,7 @@ static func find_path_result(sector: Sector, start: Vector2i, goal: Vector2i, op
 	var goal_cell: SectorCell = sector.cell_at_vec(goal)
 	if goal_cell == null or not goal_cell.passable:
 		return empty
-	if not ignore_occupancy and not goal_cell.is_free() and not allow_occupied_goal:
+	if not ignore_occupancy and not goal_cell.can_unit_enter() and not allow_occupied_goal:
 		return empty
 
 	var n: int = sector.cells.size()
@@ -97,7 +97,7 @@ static func find_path_result(sector: Sector, start: Vector2i, goal: Vector2i, op
 				if side_a == null or side_b == null or not side_a.passable or not side_b.passable:
 					continue
 			# Занятость: нельзя входить в занятую клетку (кроме цели, если это разрешено).
-			if not ignore_occupancy and not nb.is_free() and not (allow_occupied_goal and nb_idx == goal_idx):
+			if not ignore_occupancy and not nb.can_unit_enter() and not (allow_occupied_goal and nb_idx == goal_idx):
 				continue
 			# Перепад высот: подъём/спуск больше max_climb запрещён.
 			var climb: int = nb.height - cur_cell.height

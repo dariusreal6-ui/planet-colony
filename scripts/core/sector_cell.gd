@@ -19,6 +19,10 @@ var weight: float = 1.0
 ## Занятость клетки (юнит или здание). 0 — свободна.
 var occupant_id: int = 0
 var occupant_kind: String = ""
+## Этап D: в клетке может стоять до 6 юнитов; они же могут входить в здание.
+## Для здания occupant_id/occupant_kind хранят само здание, unit_ids — вошедших юнитов.
+const MAX_UNITS_PER_CELL: int = 6
+var unit_ids: Array[int] = []
 
 ## Задел под туман войны (этап 3): id фракций, видевших клетку.
 var explored_by: Array[int] = []
@@ -49,11 +53,42 @@ func add_resource(add: float) -> float:
 
 
 func is_free() -> bool:
-	return occupant_id == 0
+	return occupant_id == 0 and unit_ids.is_empty()
 
 
 func is_walkable() -> bool:
-	return passable and occupant_id == 0
+	return passable and can_unit_enter()
+
+
+func can_unit_enter(limit: int = MAX_UNITS_PER_CELL) -> bool:
+	if not passable:
+		return false
+	# Старые данные могли выставить occupant_id юнита напрямую, без списка.
+	if occupant_kind == "unit" and occupant_id != 0 and not unit_ids.has(occupant_id):
+		return false
+	return unit_ids.size() < maxi(1, limit)
+
+
+func add_unit(unit_id: int, limit: int = MAX_UNITS_PER_CELL) -> bool:
+	if unit_id <= 0 or not can_unit_enter(limit):
+		return false
+	if unit_ids.has(unit_id):
+		return true
+	unit_ids.append(unit_id)
+	if occupant_kind == "":
+		occupant_kind = "unit"
+		occupant_id = unit_ids[0]
+	return true
+
+
+func remove_unit(unit_id: int) -> void:
+	unit_ids.erase(unit_id)
+	if occupant_kind == "unit":
+		if unit_ids.is_empty():
+			occupant_id = 0
+			occupant_kind = ""
+		else:
+			occupant_id = unit_ids[0]
 
 
 ## Очистить точку ресурса (используется, например, при размещении столицы).

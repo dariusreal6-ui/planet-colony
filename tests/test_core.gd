@@ -385,6 +385,7 @@ static func _test_pathfinding() -> bool:
 	_set_blocked(s4, 3, 3)
 	t.check(Pathfinder.find_path(s4, Vector2i(0, 0), Vector2i(3, 3), opts).is_empty(), "цель-препятствие недостижима")
 	s4.cell_at(4, 4).occupant_id = 7
+	s4.cell_at(4, 4).occupant_kind = "unit"
 	t.check(Pathfinder.find_path(s4, Vector2i(0, 0), Vector2i(4, 4), opts).is_empty(), "занятая цель без разрешения недостижима")
 	var occ_opts: Dictionary = opts.duplicate()
 	occ_opts["allow_occupied_goal"] = true
@@ -623,10 +624,10 @@ static func _test_commands_and_movement() -> bool:
 		ticks_used += 1
 		if unit.cell != start:
 			left_start = true
-			if sector.cell_at_vec(start).occupant_id == unit.id:
+			if sector.cell_at_vec(start).unit_ids.has(unit.id):
 				occupied_ok = false
 		var cur: SectorCell = sector.cell_at_vec(unit.cell)
-		if cur.occupant_id != unit.id:
+		if not cur.unit_ids.has(unit.id):
 			occupied_ok = false
 	t.equal(unit.cell, goal, "юнит дошёл до цели")
 	t.check(left_start, "юнит покинул стартовую клетку")
@@ -731,14 +732,29 @@ static func _test_occupancy() -> bool:
 			into_occupied = true
 		if a.cell == b.cell:
 			share_bad = true
-	t.check(waited_seen, "юнит ждёт занятую клетку (blocked_ticks растёт)")
-	t.check(not into_occupied, "юнит не входит в занятую клетку и не вытесняет её владельца")
-	t.check(not share_bad, "два юнита не стоят в одной клетке")
-	t.check(maxi(absi(a.cell.x - 2), absi(a.cell.y - 0)) <= 1 and a.cell != Vector2i(2, 0),
-		"юнит остановился в соседней клетке занятой цели")
-	t.check(not a.is_moving(), "после остановки рядом с целью путь пуст")
-	t.check(w1.decision_log.last_for_unit(a.id).contains("остаюсь рядом"), "в журнале решений — причина «остаюсь рядом»")
-	t.equal(s1.cell_at_vec(a.cell).occupant_id, a.id, "занятость клетки согласована с позицией юнита")
+	t.check(not waited_seen, "при вместимости 6 второй юнит не ждёт у занятой клетки")
+	t.check(into_occupied, "юнит входит в клетку с другим колонистом и не вытесняет владельца")
+	t.check(share_bad, "два юнита могут стоять в одном гексе")
+	t.check(a.cell == Vector2i(2, 0), "юнит дошёл до общей клетки")
+	t.check(not a.is_moving(), "после прибытия путь пуст")
+	t.check(not w1.decision_log.last_for_unit(a.id).contains("остаюсь рядом"), "сообщения об ожидании у цели нет")
+	var shared: SectorCell = s1.cell_at_vec(a.cell)
+	t.check(shared.unit_ids.has(a.id) and shared.unit_ids.has(b.id) and shared.unit_ids.size() == 2, "оба юнита учтены в клетке")
+	t.equal(shared.occupant_id, b.id, "первый пришедший остаётся главным occupant_id")
+	# Заполняем клетку до шести: седьмой не входит, пока место не освободится.
+	var cap_cell: SectorCell = _make_flat_sector(2, 2).cell_at(0, 0)
+	for k: int in range(1, 7):
+		cap_cell.add_unit(k)
+	t.check(not cap_cell.can_unit_enter() and not cap_cell.add_unit(7), "седьмой юнит не входит в заполненный гекс")
+	cap_cell.remove_unit(1)
+	t.check(cap_cell.can_unit_enter() and cap_cell.add_unit(7), "после ухода одного место для седьмого освобождается")
+	# Здание и юниты сосуществуют: в здание можно войти, оно не вытесняется.
+	var bld: SectorCell = _make_flat_sector(2, 2).cell_at(0, 0)
+	bld.occupant_id = 77
+	bld.occupant_kind = "building"
+	t.check(bld.add_unit(5) and bld.occupant_kind == "building" and bld.occupant_id == 77, "юнит входит в клетку со зданием, здание остаётся occupant")
+	bld.remove_unit(5)
+	t.check(bld.occupant_id == 77 and bld.occupant_kind == "building", "после выхода из здания юнитов нет, здание на месте")
 
 	# 2. Коридор без обхода: юнит ждёт перед занятой клеткой и пишет причину в журнал.
 	var s2: Sector = _make_flat_sector(5, 3)
@@ -751,6 +767,8 @@ static func _test_occupancy() -> bool:
 	t.check(sim2.movement.issue_move(w2, c1, Vector2i(4, 1)), "коридор: путь найден")
 	# Второй юнит встаёт в коридор уже после выдачи приказа — обхода нет.
 	var c2: Unit = w2.spawn_unit(1, 0, Vector2i(2, 1))
+	for extra: int in range(5):
+		w2.spawn_unit(1, 0, Vector2i(2, 1))
 	# Сначала юнит доходит до клетки (1;1) перед занятой, затем ждёт и не входит в неё.
 	var reach: int = 0
 	while c1.cell != Vector2i(1, 1) and reach < 60:
