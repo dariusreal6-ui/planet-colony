@@ -45,7 +45,11 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 		u.clear_orders()
 		return
 
-	u.move_progress += u.speed * dt
+	var terrain_now: SectorCell = sector.cell_at_vec(u.cell)
+	var speed_mult: float = 1.0
+	if terrain_now != null:
+		speed_mult = clampf(float(_data.terrain_entry(terrain_now.terrain).get("move_cost_mult", 1.0)), 0.1, 1.0)
+	u.move_progress += u.speed * speed_mult * dt
 	# За один тик юнит может пройти несколько клеток, если скорость велика.
 	var guard: int = 0
 	var last_from: Vector2i = u.cell
