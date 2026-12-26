@@ -18,6 +18,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_multihop_travel() and ok
 	ok = _test_world_coords() and ok
 	ok = _test_cross_border_combat() and ok
+	ok = _test_carry_state() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -636,7 +637,31 @@ static func _test_cross_border_combat() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 11. UI панели управления
+# ---------------------------------------------------------------- 11. Экономика R: физический перенос
+
+static func _test_carry_state() -> bool:
+	var t: MiniTest = MiniTest.new("Экономика R: груз колониста — вместимость 5 и перенос предметов")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = TestStage5._flat_session()
+	var u: Unit = session.world.spawn_colonist(1, 0, Vector2i(3, 3), data)
+	t.equal(u.carry_capacity, 5, "стартовая вместимость из colonists.json — 5 предметов")
+	t.check(u.carry_type == "" and u.carry_amount == 0 and not u.carry_is_full(), "новый колонист с пустыми руками")
+	t.equal(u.carry_add("wood", 4), 4, "взял 4 дерева")
+	t.equal(u.carry_add("iron", 3), 0, "нельзя смешивать железо с уже несённым деревом")
+	t.equal(u.carry_type, "wood", "тип груза остался дерево")
+	t.equal(u.carry_add("wood", 3), 1, "взял только оставшееся место — 1 дерево")
+	t.check(u.carry_is_full() and u.carry_amount == 5, "полные руки: 5 из 5")
+	var part: Dictionary = u.carry_take(2)
+	t.check(String(part["type"]) == "wood" and int(part["amount"]) == 2 and u.carry_amount == 3, "выдача 2 предметов уменьшает груз до 3")
+	var copy: Unit = Unit.new()
+	copy.from_dict(u.to_dict())
+	t.check(copy.carry_type == "wood" and copy.carry_amount == 3 and copy.carry_capacity == 5, "груз сохраняется в to_dict/from_dict")
+	var rest: Dictionary = u.carry_take(99)
+	t.check(int(rest["amount"]) == 3 and u.carry_amount == 0 and u.carry_type == "", "выгрузка остатка опустошает руки")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 12. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
