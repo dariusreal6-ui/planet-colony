@@ -297,7 +297,6 @@ static func _test_research_requires_assigned_work() -> bool:
 		session.sim.step(0.1)
 	t.check(w.research_progress(1, "metallurgy") > 0.4, "назначенный работник двигает исследование: %.2f с за 1 с" % w.research_progress(1, "metallurgy"))
 	return t.finish()
-	return t.finish()
 
 
 # ---------------------------------------------------------------- 4. Этап D: состав гекса на глобальной карте
@@ -370,6 +369,24 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.equal(units[2].priority_of("crafting"), 3, "UI: учёный получил ремесло 3")
 	t.equal(units[1].priority_of("research"), 0, "UI: роли различаются, а не дублируют друг друга")
 
+	# Этап D: ПКМ по ресурсу — выбранный колонист идёт добывать именно эту точку вручную.
+	var res_cell: Vector2i = Vector2i(-1, -1)
+	var res_id: String = ""
+	for c0: SectorCell in w.get_sector(home.sector_id).cells:
+		if c0 != null and c0.amount > 0.0 and (c0.resource == "wood" or c0.resource == "iron") and w.is_resource_unlocked(c0.resource, data, 1):
+			res_cell = Vector2i(c0.x, c0.y)
+			res_id = c0.resource
+			break
+	t.check(res_cell.x >= 0, "в стартовом секторе есть доступная ресурсная точка для ПКМ")
+	screen.selection.select_units([units[0].id])
+	screen._smart_right_click(res_cell)
+	t.equal(w.command_queue.count, 1, "ПКМ по ресурсу ставит GATHER в очередь")
+	session.step_ticks(data.input_delay())
+	t.equal(String(session.commands.last_result.get("type", "")), Command.GATHER, "ПКМ по ресурсу отправил команду добычи")
+	t.check(bool(session.commands.last_result.get("ok", false)), "ручная добыча принята для колониста с навыком горного дела")
+	t.check(units[0].order_kind == Unit.ORDER_GATHER and units[0].order_cell == res_cell and not units[0].auto_order, "колонист получил ручной приказ добывать выбранный ресурс (%s)" % res_id)
+	session.commands.execute(Command.make_stop(1, [units[0].id]))
+	session.sim.step(0.1)
 	# --- Этап D: групповое выделение — кольцо под каждым выбранным, а не только под первым ---
 	var group_ids: Array[int] = [units[0].id, units[1].id]
 	screen.selection.select_units(group_ids)
