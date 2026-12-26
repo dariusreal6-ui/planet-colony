@@ -198,6 +198,22 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 			if c == null:
 				continue
 			_add_column(x, y, c, _world_of(float(x), float(y)) - _mid, data)
+	# Этап F: единый рендер соседних гексов в мировых координатах.
+	# Смещение центра соседа = (hex_pos соседа - hex_pos текущего) * SPAN, в пикселях гекс-сетки.
+	for nb_id: int in sector.neighbors:
+		var nb: Sector = session.world.get_sector(nb_id)
+		if nb == null:
+			continue
+		var off_px: Vector2 = HexGrid.to_pixel((nb.hex_pos - sector.hex_pos) * WorldCoords.SPAN, 1.0)
+		var shift: Vector3 = Vector3(off_px.x, 0.0, off_px.y)
+		for ny: int in range(nb.height):
+			for nx: int in range(nb.width):
+				if not _in_island(nb, nx, ny):
+					continue
+				var nc: SectorCell = nb.cell_at(nx, ny)
+				if nc == null:
+					continue
+				_add_column(nx, ny, nc, _world_of(float(nx), float(ny)) - _mid + shift, data)
 	_place_camera()
 	_struct_sig = Vector2i(-1, -1)
 	_sync_structures(session.world, sid)
