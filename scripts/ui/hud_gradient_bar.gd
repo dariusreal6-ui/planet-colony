@@ -9,6 +9,9 @@ var value: float = 0.5:
 	set(v):
 		value = clampf(v, 0.0, 1.0)
 		queue_redraw()
+## Цвета градиента по всей ширине: здоровье (зелёный), голод (коричневый),
+## радость (красный → оранжевый → зелёный). По умолчанию — радость.
+var stops: Array = [Color("#e05a4f"), Color("#e69a3a"), Color("#58b96a")]
 
 
 func _ready() -> void:
@@ -17,10 +20,13 @@ func _ready() -> void:
 
 
 func _color_at(t: float) -> Color:
+	var palette: Array = stops if stops.size() >= 2 else STOPS
 	var x: float = clampf(t, 0.0, 1.0) * 2.0
+	if palette.size() == 2:
+		return (palette[0] as Color).lerp(palette[1] as Color, clampf(t, 0.0, 1.0))
 	if x <= 1.0:
-		return STOPS[0].lerp(STOPS[1], x)
-	return STOPS[1].lerp(STOPS[2], x - 1.0)
+		return (palette[0] as Color).lerp(palette[1] as Color, x)
+	return (palette[1] as Color).lerp(palette[2] as Color, x - 1.0)
 
 
 func _draw() -> void:
@@ -46,8 +52,10 @@ func _draw() -> void:
 			var x1: float = 1.0 + fill_w * float(i + 1) / float(slices)
 			var t: float = clampf((x0 + x1) * 0.5 / maxf(w - 2.0, 1.0), 0.0, 1.0)
 			draw_rect(Rect2(x0, inset, (x1 - x0) + 0.6, inner_h), _color_at(t))
-		# Мягкий блик сверху.
-		draw_line(Vector2(4.0, inset + 1.0), Vector2(1.0 + fill_w - 4.0, inset + 1.0), Color(1.0, 1.0, 1.0, 0.2), 1.0)
+		# Объём: светлый блик сверху, мягкая тень снизу (bevel-эффект).
+		if fill_w > 10.0:
+			draw_line(Vector2(4.0, inset + 0.7), Vector2(1.0 + fill_w - 4.0, inset + 0.7), Color(1.0, 1.0, 1.0, 0.34), 1.2)
+			draw_line(Vector2(4.0, h - inset - 1.2), Vector2(1.0 + fill_w - 4.0, h - inset - 1.2), Color(0.0, 0.0, 0.0, 0.28), 1.4)
 	# Тонкая рамка поверх, чтобы края оставались аккуратными.
 	var frame: StyleBoxFlat = StyleBoxFlat.new()
 	frame.bg_color = Color(0.0, 0.0, 0.0, 0.0)

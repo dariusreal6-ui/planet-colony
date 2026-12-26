@@ -26,6 +26,7 @@ var _blink_until: float = -1.0
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(78, 88)
+	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_process(true)
 	resized.connect(queue_redraw)
@@ -100,7 +101,11 @@ func _draw() -> void:
 		return
 	var sway: float = sin(_time * 1.35) * 0.9
 	var breath: float = sin(_time * 1.7) * 0.8
-	draw_set_transform(Vector2(sway, breath * 0.35), 0.0, Vector2.ONE)
+	# Рисуем в собственной системе 78×110, но вписываем в клип 78×88 целиком:
+	# масштаб 0.82 + центрирование по X, лёгкое покачивание/дыхание — внутри рамки.
+	# Так голова/плечи не выходят за контейнер и не наезжают на «Здоровье».
+	var fit: float = 0.82
+	draw_set_transform(Vector2(39.0 * (1.0 - fit) + sway, -1.0 + breath * 0.3), 0.0, Vector2(fit, fit))
 	var skin: Color = t["skin"] as Color
 	var hair: Color = t["hair"] as Color
 	var clothes: Color = t["clothes"] as Color

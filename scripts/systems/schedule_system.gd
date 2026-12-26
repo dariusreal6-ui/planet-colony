@@ -109,6 +109,13 @@ func _auto_order_valid(world: WorldState, u: Unit, block: String) -> bool:
 
 ## Колония, в которой колонист спит/отдыхает, всё ещё существует и принадлежит ему.
 func _resting_colony_valid(world: WorldState, u: Unit) -> bool:
+	# Сон в прикреплённом доме: order_task_id указывает на Building, а не на колонию.
+	if u.order_kind == Unit.ORDER_SLEEP:
+		var hb: Building = world.get_building(u.order_task_id)
+		if hb != null and hb.type_id == "house" and hb.complete and hb.sector_id == u.sector_id:
+			var hc: Colony = world.get_colony(hb.colony_id)
+			if hc != null and hc.owner == u.owner:
+				return true
 	var colony: Colony = world.get_colony(u.order_task_id)
 	return colony != null and colony.owner == u.owner
 
@@ -191,6 +198,19 @@ func _mine_valid(world: WorldState, u: Unit) -> bool:
 # ---------------------------------------------------------------- Сон и отдых
 
 func _go_to_colony(world: WorldState, u: Unit, kind: String) -> void:
+	if kind == Unit.ORDER_SLEEP:
+		var house: Building = _free_house(world, u)
+		if house != null:
+			u.clear_work_order()
+			u.patrol_points.clear()
+			u.order_kind = Unit.ORDER_SLEEP
+			u.order_task_id = house.id
+			u.order_cell = house.cell
+			u.auto_order = true
+			if u.cell != house.cell and _movement != null:
+				_movement.issue_move(world, u, house.cell)
+			world.log_decision(u, "schedule", "по расписанию: Сон (дом №%d)" % house.id)
+			return
 	var colony: Colony = _colony_of(world, u)
 	var title: String = _block_title(kind)
 	if colony == null:
@@ -205,6 +225,35 @@ func _go_to_colony(world: WorldState, u: Unit, kind: String) -> void:
 	if _chebyshev(u.cell, colony.cell) > 1 and _movement != null:
 		_movement.issue_move(world, u, colony.cell)
 	world.log_decision(u, "schedule", "по расписанию: %s" % title)
+
+
+## Свой готовый дом в секторе со свободным местом (вместимость housing из buildings.json).
+## Предпочтение — ближайший по клеткам, при равенстве — меньший id.
+func _free_house(world: WorldState, u: Unit) -> Building:
+	var housing: int = int((_data.building_entry("house").get("provides", {}) as Dictionary).get("housing", 4))
+	if housing <= 0:
+		return null
+	var best: Building = null
+	var best_d: int = 999999
+	for key: Variant in world.buildings.keys():
+		var b: Building = world.buildings[key] as Building
+		if b == null or b.type_id != "house" or not b.complete or b.sector_id != u.sector_id:
+			continue
+		var c: Colony = world.get_colony(b.colony_id)
+		if c == null or c.owner != u.owner:
+			continue
+		var used: int = 0
+		for uk: Variant in world.units.keys():
+			var other: Unit = world.units[uk] as Unit
+			if other != null and other.id != u.id and other.order_kind == Unit.ORDER_SLEEP and other.order_task_id == b.id:
+				used += 1
+		if used >= housing:
+			continue
+		var d: int = maxi(absi(u.cell.x - b.cell.x), absi(u.cell.y - b.cell.y))
+		if d < best_d or (d == best_d and (best == null or b.id < best.id)):
+			best = b
+			best_d = d
+	return best
 
 
 # ---------------------------------------------------------------- Выбор работы по приоритетам

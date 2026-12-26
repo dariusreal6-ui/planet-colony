@@ -132,7 +132,9 @@ func _on_single_player() -> void:
 			return
 		var dlg: Control = load("res://scripts/ui/new_game_dialog.gd").new()
 		_new_game_dialog = dlg
-		add_child(dlg)
+		# Диалог обязан жить в полноэкранном _screen_root (CanvasLayer + тема),
+		# иначе Control с full-rect якорями оказывается вне раскладки/под фоном.
+		_screen_root.add_child(dlg)
 		dlg.start_requested.connect(func(s: WorldGenSettings) -> void:
 			_gen_settings = s
 			_new_game_dialog = null

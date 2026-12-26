@@ -24,6 +24,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_dismantle_building() and ok
 	ok = _test_world_gen_settings() and ok
 	ok = _test_worldgen_integration() and ok
+	ok = _test_sleep_in_house() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -873,7 +874,37 @@ static func _test_worldgen_integration() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 17. UI панели управления
+# ---------------------------------------------------------------- 17. R: сон в прикреплённом доме
+
+static func _test_sleep_in_house() -> bool:
+	var t: MiniTest = MiniTest.new("Колонисты: сон в своём доме, а не только в главном здании")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = TestStage5._flat_session()
+	var w: WorldState = session.world
+	var colony: Colony = TestBehavior._base(session)
+	var hc: Vector2i = Vector2i(4, 5)
+	var house: Building = w.add_building(colony, "house", 0, hc, 0.0)
+	house.complete = true
+	var cell: SectorCell = w.get_sector(0).cell_at_vec(hc)
+	cell.occupant_id = house.id
+	cell.occupant_kind = "building"
+	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(3, 4), {"mining": 1})
+	u.priorities["mining"] = 2
+	TestBehavior._step_at_hour(session, 0)
+	t.equal(u.order_kind, Unit.ORDER_SLEEP, "в 00:00 включён сон")
+	t.check(u.auto_order, "сон автоматический")
+	t.equal(u.order_task_id, house.id, "сон привязан к готовому дому, а не к главному зданию")
+	var guard: int = 0
+	while u.cell != hc and guard < 120:
+		session.sim.step(0.1)
+		guard += 1
+	t.equal(u.cell, hc, "колонист физически пришёл и находится в клетке дома")
+	t.equal(u.order_kind, Unit.ORDER_SLEEP, "в доме сон продолжается")
+	t.check(cell.unit_ids.has(u.id), "занятость клетки дома учитывает спящего")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 18. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])

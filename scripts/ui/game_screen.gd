@@ -110,9 +110,9 @@ var _schedule_strip: Control = null
 ## Полоски здоровья над колонистами (2D-оверлей; чекбокс в карточке колониста).
 var _show_health_bars: bool = true
 var _health_bars_check: CheckBox = null
-var _colonist_hp_bar: ProgressBar = null
+var _colonist_hp_bar: Control = null
 var _colonist_hp_label: Label = null
-var _colonist_hunger_bar: ProgressBar = null
+var _colonist_hunger_bar: Control = null
 var _colonist_joy_bar: Control = null
 var _colonist_joy_label: Label = null
 var _colonist_portrait: Control = null
@@ -285,25 +285,25 @@ func _ready() -> void:
 	sel_chip.grow_horizontal = Control.GROW_DIRECTION_END
 	sel_chip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	sel_chip.offset_left = 8.0
-	sel_chip.offset_top = -8.0
+	sel_chip.offset_top = -6.0
 	sel_chip.offset_right = 8.0
-	sel_chip.offset_bottom = -8.0
+	sel_chip.offset_bottom = -6.0
 	sel_chip.mouse_filter = Control.MOUSE_FILTER_STOP
-	sel_chip.add_theme_stylebox_override("panel", HudFx.panel_style(HudFx.C_PANEL, HudFx.C_BORDER, 12, 11, 8, 8))
+	sel_chip.add_theme_stylebox_override("panel", HudFx.panel_style(HudFx.C_PANEL, HudFx.C_BORDER, 11, 10, 6, 8))
 	add_child(sel_chip)
 
 	var sel_col: VBoxContainer = VBoxContainer.new()
 	sel_col.add_theme_constant_override("separation", 2)
 	sel_chip.add_child(sel_col)
 
-	_info_label = UiTheme.label("", 13, HudFx.C_TEXT)
+	_info_label = UiTheme.label("", 12, HudFx.C_TEXT)
 	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info_label.custom_minimum_size = Vector2(236, 0)
+	_info_label.custom_minimum_size = Vector2(226, 0)
 	sel_col.add_child(_info_label)
 
-	_target_label = UiTheme.label("", 12, Color("#f0c27a"))
+	_target_label = UiTheme.label("", 11, Color("#f0c27a"))
 	_target_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_target_label.custom_minimum_size = Vector2(236, 0)
+	_target_label.custom_minimum_size = Vector2(226, 0)
 	_target_label.tooltip_text = "Текущий режим указания цели. Esc — отмена."
 	_target_label.visible = false
 	sel_col.add_child(_target_label)
@@ -520,61 +520,47 @@ func _build_colonist_panel() -> Control:
 	_colonist_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hero_col.add_child(_colonist_action)
 
-	_colonist_hp_label = UiTheme.label("Здоровье: —", 12, HudFx.C_TEXT)
-	_colonist_hp_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_hp_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
-	_colonist_overview.add_child(_colonist_hp_label)
+	# --- Единый контейнер трёх полос: каждая подпись — отдельной строкой над своей
+	# полосой; все подписи холодного голубого цвета, все полосы одной ширины (100%).
+	var meter_color: Color = Color("#7fb5ff")
+	var meters: VBoxContainer = VBoxContainer.new()
+	meters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meters.add_theme_constant_override("separation", 2)
+	meters.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_colonist_overview.add_child(meters)
 
-	_colonist_hp_bar = ProgressBar.new()
-	_colonist_hp_bar.min_value = 0.0
-	_colonist_hp_bar.max_value = 1.0
-	_colonist_hp_bar.step = 0.01
-	_colonist_hp_bar.show_percentage = false
-	_colonist_hp_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 10)
+	_colonist_hp_label = UiTheme.label("Здоровье: —", 12, meter_color)
+	_colonist_hp_label.custom_minimum_size = Vector2(0, 0)
+	_colonist_hp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meters.add_child(_colonist_hp_label)
+	_colonist_hp_bar = HudGradientBar.new()
+	_colonist_hp_bar.stops = [Color("#2f8f5c"), Color("#62cc86"), Color("#a4efb5")]
+	_colonist_hp_bar.custom_minimum_size = Vector2(0, 10)
+	_colonist_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_colonist_hp_bar.tooltip_text = "Здоровье колониста"
-	_colonist_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style_hud_bar(_colonist_hp_bar, Color("#7bd88f"))
-	_colonist_overview.add_child(_colonist_hp_bar)
+	meters.add_child(_colonist_hp_bar)
 
-	_health_bars_check = CheckBox.new()
-	_health_bars_check.text = "Полоска здоровья над колонистом"
-	_health_bars_check.focus_mode = Control.FOCUS_NONE
-	_health_bars_check.button_pressed = _show_health_bars
-	_health_bars_check.add_theme_font_size_override("font_size", 12)
-	# Тема UiTheme задаёт Button.pressed золотым — для CheckBox это давало огромную
-	# золотую плашку во всю ширину. Убираем фоны, оставляя только флажок и подпись.
-	for sb_name: String in ["normal", "hover", "pressed", "focus", "disabled"]:
-		var flat: StyleBoxEmpty = StyleBoxEmpty.new()
-		flat.content_margin_left = 0
-		flat.content_margin_right = 0
-		flat.content_margin_top = 0
-		flat.content_margin_bottom = 0
-		_health_bars_check.add_theme_stylebox_override(sb_name, flat)
-	_health_bars_check.add_theme_color_override("font_color", HudFx.C_TEXT)
-	_health_bars_check.add_theme_color_override("font_hover_color", HudFx.C_MINT)
-	_health_bars_check.add_theme_color_override("font_pressed_color", HudFx.C_TEXT)
-	_health_bars_check.add_theme_color_override("font_hover_pressed_color", HudFx.C_MINT)
-	_health_bars_check.add_theme_color_override("font_focus_color", HudFx.C_TEXT)
-	_health_bars_check.tooltip_text = "Показывать полоски здоровья над выбранным и всеми видимыми колонистами в 3D"
-	_health_bars_check.toggled.connect(_on_health_bars_toggled)
-	HudFx.wire_button(_health_bars_check)
-	_colonist_overview.add_child(_health_bars_check)
-
-	_colonist_hunger_label = UiTheme.label("Голод: 1%", 12, HudFx.C_TEXT)
-	_colonist_hunger_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
-	_colonist_overview.add_child(_colonist_hunger_label)
-
+	_colonist_hunger_label = UiTheme.label("Голод: 1%", 12, meter_color)
+	_colonist_hunger_label.custom_minimum_size = Vector2(0, 0)
+	_colonist_hunger_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meters.add_child(_colonist_hunger_label)
 	# Коричневая полоса голода: 100% = максимально голодный (заполнена целиком).
-	_colonist_hunger_bar = ProgressBar.new()
-	_colonist_hunger_bar.min_value = 0.0
-	_colonist_hunger_bar.max_value = 1.0
-	_colonist_hunger_bar.step = 0.01
-	_colonist_hunger_bar.show_percentage = false
-	_colonist_hunger_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 9)
+	_colonist_hunger_bar = HudGradientBar.new()
+	_colonist_hunger_bar.stops = [Color("#7a4d2a"), Color("#b07a45"), Color("#d6a36a")]
+	_colonist_hunger_bar.custom_minimum_size = Vector2(0, 10)
+	_colonist_hunger_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_colonist_hunger_bar.tooltip_text = "Голод: 100% — максимально голодный, 1% — сыт"
-	_colonist_hunger_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style_hud_bar(_colonist_hunger_bar, Color("#b07a45"))
-	_colonist_overview.add_child(_colonist_hunger_bar)
+	meters.add_child(_colonist_hunger_bar)
+
+	_colonist_joy_label = UiTheme.label("Радость: 50%", 12, meter_color)
+	_colonist_joy_label.custom_minimum_size = Vector2(0, 0)
+	_colonist_joy_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meters.add_child(_colonist_joy_label)
+	_colonist_joy_bar = HudGradientBar.new()
+	_colonist_joy_bar.custom_minimum_size = Vector2(0, 10)
+	_colonist_joy_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonist_joy_bar.tooltip_text = "Радость: 100% — счастлив, 1% — несчастлив"
+	meters.add_child(_colonist_joy_bar)
 
 	# Совместимость: старая полоса сытости остаётся (тест проверяет её value),
 	# но скрыта — в интерфейсе теперь коричневая полоса голода.
@@ -590,23 +576,46 @@ func _build_colonist_panel() -> Control:
 	_colonist_satiety_bar.visible = false
 	_colonist_overview.add_child(_colonist_satiety_bar)
 
-	_colonist_joy_label = UiTheme.label("Радость: 50%", 12, HudFx.C_TEXT)
-	_colonist_joy_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
-	_colonist_overview.add_child(_colonist_joy_label)
-	_colonist_joy_bar = HudGradientBar.new()
-	_colonist_joy_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 9)
-	_colonist_joy_bar.tooltip_text = "Радость: 100% — счастлив, 1% — несчастлив"
-	_colonist_joy_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_colonist_overview.add_child(_colonist_joy_bar)
+	# Тонкий разделитель и чекбокс health bar — отдельной строкой НИЖЕ всех полос.
+	var sep: ColorRect = ColorRect.new()
+	sep.color = Color(1.0, 1.0, 1.0, 0.08)
+	sep.custom_minimum_size = Vector2(0, 1)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_colonist_overview.add_child(sep)
+	_health_bars_check = CheckBox.new()
+	_health_bars_check.text = "Полоска здоровья над колонистом"
+	_health_bars_check.focus_mode = Control.FOCUS_NONE
+	_health_bars_check.button_pressed = _show_health_bars
+	_health_bars_check.add_theme_font_size_override("font_size", 12)
+	# Тема UiTheme задаёт Button.pressed золотым — для CheckBox это давало огромную
+	# золотую плашку во всю ширину. Убираем фоны, оставляя только флажок и подпись.
+	for sb_name: String in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var flat: StyleBoxEmpty = StyleBoxEmpty.new()
+		flat.content_margin_left = 0
+		flat.content_margin_right = 0
+		flat.content_margin_top = 0
+		flat.content_margin_bottom = 0
+		_health_bars_check.add_theme_stylebox_override(sb_name, flat)
+	_health_bars_check.add_theme_color_override("font_color", HudFx.C_DIM)
+	_health_bars_check.add_theme_color_override("font_hover_color", HudFx.C_MINT)
+	_health_bars_check.add_theme_color_override("font_pressed_color", HudFx.C_TEXT)
+	_health_bars_check.add_theme_color_override("font_hover_pressed_color", HudFx.C_MINT)
+	_health_bars_check.add_theme_color_override("font_focus_color", HudFx.C_TEXT)
+	_health_bars_check.tooltip_text = "Показывать полоски здоровья под ногами выбранного и всех видимых колонистов в 3D"
+	_health_bars_check.toggled.connect(_on_health_bars_toggled)
+	HudFx.wire_button(_health_bars_check)
+	_colonist_overview.add_child(_health_bars_check)
 
 	_colonist_schedule = UiTheme.label("", 12, HudFx.C_DIM)
 	_colonist_schedule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_schedule.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_schedule.custom_minimum_size = Vector2(0, 0)
+	_colonist_schedule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_colonist_overview.add_child(_colonist_schedule)
 
 	_colonist_reason = UiTheme.label("", 12, Color("#f0c27a"))
 	_colonist_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_colonist_reason.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_reason.custom_minimum_size = Vector2(0, 0)
+	_colonist_reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_colonist_overview.add_child(_colonist_reason)
 
 	_colonist_schedule_editor = _build_schedule_editor()
@@ -1308,22 +1317,21 @@ func _refresh_colonist_panel() -> void:
 		_colonist_satiety_bar.self_modulate = Color.WHITE
 		_set_hud_bar_color(_colonist_satiety_bar, Color("#4d6377"))
 		_colonist_hunger_label.text = "Голод: —"
-		_colonist_hunger_label.add_theme_color_override("font_color", HudFx.C_DIM)
+		_colonist_hunger_label.add_theme_color_override("font_color", Color("#7fb5ff"))
 		if _colonist_hunger_bar != null:
 			_colonist_hunger_bar.value = 0.0
 		if _colonist_joy_label != null:
 			_colonist_joy_label.text = "Радость: —"
-			_colonist_joy_label.add_theme_color_override("font_color", HudFx.C_DIM)
+			_colonist_joy_label.add_theme_color_override("font_color", Color("#7fb5ff"))
 		if _colonist_joy_bar != null:
 			_colonist_joy_bar.value = 0.0
 		if _colonist_portrait != null:
 			_colonist_portrait.set_unit(null)
 		if _colonist_hp_bar != null:
 			_colonist_hp_bar.value = 0.0
-			_set_hud_bar_color(_colonist_hp_bar, Color("#4d6377"))
 		if _colonist_hp_label != null:
 			_colonist_hp_label.text = "Здоровье: —"
-			_colonist_hp_label.add_theme_color_override("font_color", HudFx.C_DIM)
+			_colonist_hp_label.add_theme_color_override("font_color", Color("#7fb5ff"))
 		_colonist_schedule.text = ""
 		_colonist_reason.text = ""
 		_refresh_colonist_editor(null)
@@ -1338,34 +1346,27 @@ func _refresh_colonist_panel() -> void:
 	_colonist_action.text = "Занят: " + action_text(u)
 	if _colonist_portrait != null:
 		_colonist_portrait.set_unit(u)
-	# Здоровье — полосой (и числом): зелёный > 55%, янтарный > 25%, красный ниже.
+	# Здоровье — зелёная градиентная полоса (и число); подпись холодного голубого.
 	var hp_frac: float = clampf(u.hp / maxf(u.max_hp, 1.0), 0.0, 1.0)
 	if _colonist_hp_bar != null:
 		_colonist_hp_bar.value = hp_frac
-		var hp_col: Color = Color("#7bd88f")
-		if hp_frac <= 0.25:
-			hp_col = Color("#e06c5c")
-		elif hp_frac <= 0.55:
-			hp_col = Color("#e8b04a")
-		_set_hud_bar_color(_colonist_hp_bar, hp_col)
 	if _colonist_hp_label != null:
 		_colonist_hp_label.text = "Здоровье: %d / %d  ·  %d%%" % [roundi(u.hp), roundi(u.max_hp), roundi(hp_frac * 100.0)]
-		_colonist_hp_label.add_theme_color_override("font_color", UiTheme.WARN if hp_frac <= 0.25 else HudFx.C_TEXT)
+		_colonist_hp_label.add_theme_color_override("font_color", Color("#7fb5ff"))
 	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
 	_colonist_satiety_bar.self_modulate = Color.WHITE
 	_set_hud_bar_color(_colonist_satiety_bar, Color("#d64545").lerp(Color("#67c23a"), clampf(u.satiety, 0.0, 1.0)))
 	# Голод 1..100%: 100% = максимально голодный (satiety 0), 1% = сыт.
 	var hunger_value: int = hunger_pct(u.satiety)
 	_colonist_hunger_label.text = "Голод: %d%%" % hunger_value
-	var thr: float = float(data.needs_cfg("satiety").get("hunger_threshold", 0.6))
-	_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.WARN if u.satiety < thr else HudFx.C_TEXT)
+	_colonist_hunger_label.add_theme_color_override("font_color", Color("#7fb5ff"))
 	if _colonist_hunger_bar != null:
 		_colonist_hunger_bar.value = clampf(float(hunger_value) / 100.0, 0.0, 1.0)
 	# Радость 1..100%: 100% = счастлив; значение Unit.joy обновляет NeedsSystem.
 	var joy_value: int = clampi(roundi(u.joy), 1, 100)
 	if _colonist_joy_label != null:
 		_colonist_joy_label.text = "Радость: %d%%" % joy_value
-		_colonist_joy_label.add_theme_color_override("font_color", UiTheme.WARN if joy_value < 30 else HudFx.C_TEXT)
+		_colonist_joy_label.add_theme_color_override("font_color", Color("#7fb5ff"))
 	if _colonist_joy_bar != null:
 		_colonist_joy_bar.value = clampf(float(joy_value) / 100.0, 0.0, 1.0)
 	_colonist_schedule.text = schedule_text(u)

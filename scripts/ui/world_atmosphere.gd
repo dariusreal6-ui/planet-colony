@@ -24,6 +24,26 @@ const NIGHT_RAMP: float = 0.06
 ## frac, если календарь ещё пуст (до постройки мира): нейтральный полдень.
 const DEFAULT_DAY_FRAC: float = 0.30
 const DEFAULT_LIGHT_SHARE: float = 0.60
+## Облака: число кластеров, запас до края суши и амплитуда покачивания у якоря.
+const CLOUD_CLUSTER_COUNT: int = 9
+const CLOUD_DRIFT: float = 0.24
+const CLOUD_EDGE_MARGIN: float = 0.20
+const CLOUD_MIN_SAFE_RADIUS: float = 4.9
+const CLOUD_MAX_SAFE_RADIUS: float = 9.0
+## Запас на высоту плиток: верхушки приподняты (до 2.2 ед.), и в ортокамере их
+## экранная проекция сдвинута относительно основания на высоту/tan(35°) ≈ 3.2 ед.
+## Держим облака на этом расстоянии от края суши, чтобы они не свисали с обрыва.
+const CLOUD_ELEVATION_MARGIN: float = 4.4
+## Гекс-плитка (pointy-top, радиус 1, крышка 1.035): точка «над сушей», если она
+## внутри хотя бы одного гекса радиуса 1.02 — край облака не свисает с плитки.
+## Опора — реальная форма гекса (а не круг), иначе между плитками были бы ложные
+## «дыры» на швах, и облака не помещались бы на суше.
+const CLOUD_HEX_MARGIN: float = 1.02
+## Якоря выбираем в видимой при отдалении зоне вокруг центра камеры (а не на
+## далёких соседних островах за кадром); если там мало места — расширяем зону.
+const CLOUD_ANCHOR_RADIUS: float = 15.5
+const CLOUD_ANCHOR_RADIUS_FAR: float = 22.0
+const CLOUD_BUCKET: float = 2.4
 
 var _env: Environment = null
 var _sun: DirectionalLight3D = null
@@ -48,6 +68,10 @@ var _radius: float = 10.0
 ## раскладываем по видимой части, иначе они уезжают за кадр и редеют).
 var _spread_radius: float = 16.0
 var _built_for_radius: float = -1.0
+## Центры клеток суши (текущий сектор + соседние острова) в координатах вида.
+## По ним ставятся облака; пусто — запасной компактный вариант.
+var _land_tiles: Array = []
+var _built_land_sig: int = -1
 var _world_ready: bool = false
 var _time: float = 0.0
 
@@ -83,18 +107,23 @@ func setup(env: Environment, sun: DirectionalLight3D, cam: Camera3D, fill: Direc
 
 
 ## Центр и радиус острова (в мировых координатах вида) — для облаков и осадков.
-func set_world(center: Vector3, radius: float) -> void:
+## land_tiles — центры клеток суши (текущий сектор + соседи): облака ставятся
+## только над ними и не выходят за контур плиток. Без списка — компактный запас.
+func set_world(center: Vector3, radius: float, land_tiles: Array = []) -> void:
 	_center = Vector3(center.x, 0.0, center.z)
 	_radius = maxf(radius, 4.0)
 	_spread_radius = clampf(_radius * 0.55, 10.0, 24.0)
+	_land_tiles = land_tiles.duplicate()
 	_ensure_fx()
 	_fx_root.position = _center
-	if not _world_ready or absf(_built_for_radius - _radius) > _radius * 0.25:
+	var land_sig: int = _land_signature(_land_tiles)
+	if not _world_ready or absf(_built_for_radius - _radius) > _radius * 0.25 or land_sig != _built_land_sig:
 		_clear_fx()
 		_build_clouds()
 		_build_mist()
 		_build_particles()
 		_built_for_radius = _radius
+		_built_land_sig = land_sig
 		_world_ready = true
 
 
@@ -372,16 +401,24 @@ func update(delta: float, cal: Dictionary, zoom: float, gs) -> void:
 		_cloud_mat.albedo_color = Color(cc.r, cc.g, cc.b, ca)
 		_cloud_root.visible = _cur_cloud_t > 0.01
 		if _cloud_root.visible:
-			_cloud_root.position = Vector3(sin(_time * 0.035) * 1.1, 0.0, cos(_time * 0.028) * 0.7)
+			# Облака привязаны к клеткам суши. Ортокамера проецирует высокий кластер
+			# со сдвигом по горизонтали — компенсируем параллакс, чтобы на экране
+			# облако оставалось над своей сушей (и при повороте камеры тоже).
+			# Дрейф заменён на ограниченное покачивание у якоря в пределах суши.
+			_cloud_root.position = Vector3.ZERO
+			var fwd: Vector3 = _camera_forward()
+			var denom: float = maxf(absf(fwd.y), 0.05)
 			for cl: Dictionary in _cloud_clusters:
 				var cn: Node3D = cl.get("node") as Node3D
 				if cn == null or not is_instance_valid(cn):
 					continue
+				var anchor: Vector3 = cl.get("anchor", Vector3.ZERO) as Vector3
+				var hy: float = float(cl.get("hy", 5.0))
 				var ph2: float = float(cl.get("phase", 0.0))
-				cn.position = Vector3(
-					float(cl.get("x", 0.0)) + sin(_time * 0.05 + ph2) * 0.6,
-					float(cl.get("y", 0.0)) + sin(_time * 0.22 + ph2) * 0.12,
-					float(cl.get("z", 0.0)))
+				var amp: float = float(cl.get("amp", 0.2))
+				var gx: float = anchor.x + sin(_time * 0.11 + ph2) * amp
+				var gz: float = anchor.z + cos(_time * 0.083 + ph2 * 1.7) * amp
+				cn.position = Vector3(gx - fwd.x * (hy / denom), 0.0, gz - fwd.z * (hy / denom))
 	_first_apply = false
 
 
@@ -425,17 +462,21 @@ func _build_clouds() -> void:
 	_cloud_root.visible = false
 	_fx_root.add_child(_cloud_root)
 	var rng: DetRng = DetRng.new(WorldState.fnv1a_32("atmosphere|clouds|%d" % CLOUD_SEED))
-	var n_clusters: int = 9
-	for i: int in range(n_clusters):
-		var ang: float = TAU * float(i) / float(n_clusters) + 0.35 + (rng.randf() - 0.5) * 0.24
-		var rad: float = _spread_radius * (0.72 + 0.5 * rng.randf())
-		var hy: float = 5.0 + rng.randf() * 2.6
+	# Якоря — только над клетками суши (текущий сектор + соседние острова), причём
+	# вокруг якоря гарантирован круг суши с запасом на покачивание и размер клубов.
+	var anchors: Array = _cloud_anchor_candidates(rng)
+	for ai: int in range(anchors.size()):
+		var ad: Dictionary = anchors[ai] as Dictionary
+		var anchor: Vector3 = ad["anchor"] as Vector3
+		var allowed: float = maxf(float(ad["safe"]) - CLOUD_DRIFT - CLOUD_EDGE_MARGIN - CLOUD_ELEVATION_MARGIN, 0.28)
+		var hy: float = 5.0 + rng.randf() * 2.0
 		var cluster: Node3D = Node3D.new()
-		cluster.position = Vector3(cos(ang) * rad, hy, sin(ang) * rad)
+		cluster.position = Vector3(anchor.x, 0.0, anchor.z)
+		cluster.rotation.y = rng.randf() * TAU
 		_cloud_root.add_child(cluster)
-		var puffs: int = 5 + int(rng.randf() * 2.99)
-		var span: float = 1.8 + rng.randf() * 1.2
+		var puffs: int = 6 + int(rng.randf() * 2.99)
 		for j: int in range(puffs):
+			var pr: float = minf(0.78 + rng.randf() * 0.62, maxf(allowed * 0.62, 0.28))
 			var pm: SphereMesh = SphereMesh.new()
 			pm.radius = 1.0
 			pm.height = 0.66
@@ -445,14 +486,234 @@ func _build_clouds() -> void:
 			puff.mesh = pm
 			puff.material_override = _cloud_mat
 			puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var pr: float = 1.0 + rng.randf() * 1.2
-			puff.position = Vector3((rng.randf() - 0.5) * 2.0 * span, (rng.randf() - 0.5) * 0.5, (rng.randf() - 0.5) * 1.5 * span)
-			puff.scale = Vector3(pr, pr * (0.6 + rng.randf() * 0.25), pr)
+			# Клуб целиком внутри безопасного круга суши (с учётом радиуса pr).
+			# Смещения ограничены и сверху (1.5–2.2), чтобы облако читалось плотной
+			# «кучкой», а не россыпью отдельных дисков по всей безопасной зоне.
+			var max_off: float = maxf(minf(allowed - pr, 1.5 + rng.randf() * 0.7), 0.0)
+			var oa: float = rng.randf() * TAU
+			var od: float = sqrt(rng.randf()) * max_off
+			# Разброс по высоте небольшой: он даёт остаточный параллакс ~±0.12,
+			# который уже учтён в CLOUD_EDGE_MARGIN.
+			var oy: float = (rng.randf() - 0.5) * 0.24
+			# Вытянутая «тучка»: кластер повёрнут случайно, поэтому ориентация разная.
+			puff.position = Vector3(cos(oa) * od, hy + oy, sin(oa) * od * 0.70)
+			puff.scale = Vector3(pr, pr * (0.62 + rng.randf() * 0.22), pr)
 			cluster.add_child(puff)
 		_cloud_clusters.append({
-			"node": cluster, "x": cluster.position.x, "y": cluster.position.y,
-			"z": cluster.position.z, "phase": rng.randf() * TAU,
+			"node": cluster, "anchor": anchor, "hy": hy,
+			"phase": rng.randf() * TAU, "amp": 0.14 + rng.randf() * 0.08,
 		})
+
+
+## Подпись набора клеток суши (для пересборки облаков при смене сектора/островов).
+static func _land_signature(tiles: Array) -> int:
+	var h: int = 17
+	for t: Variant in tiles:
+		var p: Vector3 = t as Vector3
+		h = (h * 31 + int(round(p.x * 32.0)) * 73856093) & 0x7FFFFFFF
+		h = (h * 31 + int(round(p.z * 32.0)) * 19349663) & 0x7FFFFFFF
+	return h
+
+
+## Ведра-корзины (2.4×2.4) по клеткам суши — быстрый поиск «точка над сушей?».
+static func _cloud_land_buckets(tiles: Array) -> Dictionary:
+	var buckets: Dictionary = {}
+	for t: Variant in tiles:
+		var p: Vector3 = t as Vector3
+		var key: Vector2i = Vector2i(int(floor(p.x / CLOUD_BUCKET)), int(floor(p.z / CLOUD_BUCKET)))
+		if not buckets.has(key):
+			buckets[key] = []
+		(buckets[key] as Array).append(p)
+	return buckets
+
+
+## Точка внутри pointy-top гекса радиуса 1 (вершины на ±Z) с запасом margin.
+static func _in_hex(dx: float, dz: float) -> bool:
+	var ax: float = absf(dx)
+	var az: float = absf(dz)
+	var lim: float = CLOUD_HEX_MARGIN
+	if ax > 0.8660254 * lim or az > lim:
+		return false
+	return 0.5 * ax + 0.8660254 * az <= 0.8660254 * lim
+
+
+## Точка (x,z) лежит над клеткой суши? Проверяем гексы в 3×3 соседних ведрах.
+static func _point_on_land(x: float, z: float, buckets: Dictionary) -> bool:
+	var cx: int = int(floor(x / CLOUD_BUCKET))
+	var cz: int = int(floor(z / CLOUD_BUCKET))
+	for ox: int in range(-1, 2):
+		for oz: int in range(-1, 2):
+			var arr: Variant = buckets.get(Vector2i(cx + ox, cz + oz))
+			if arr == null:
+				continue
+			for t: Variant in (arr as Array):
+				var p: Vector3 = t as Vector3
+				if _in_hex(x - p.x, z - p.z):
+					return true
+	return false
+
+
+## Весь диск радиуса r вокруг центра клетки лежит на суше (кольца сэмплов).
+static func _disk_on_land(x: float, z: float, r: float, buckets: Dictionary) -> bool:
+	if not _point_on_land(x, z, buckets):
+		return false
+	for ring: float in [1.0, 0.66, 0.33]:
+		var rr: float = r * ring
+		var dirs: int = 12 if ring >= 0.9 else 8
+		for k: int in range(dirs):
+			var a: float = TAU * float(k) / float(dirs)
+			if not _point_on_land(x + cos(a) * rr, z + sin(a) * rr, buckets):
+				return false
+	return true
+
+
+## Максимальный гарантированный радиус суши вокруг клетки (с шагом 0.25).
+static func _cloud_safe_radius(anchor: Vector3, buckets: Dictionary, max_r: float) -> float:
+	var r: float = max_r
+	while r >= 0.5:
+		if _disk_on_land(anchor.x, anchor.z, r, buckets):
+			return r
+		r -= 0.25
+	return 0.0
+
+
+## Якоря облаков: только клетки суши с безопасным радиусом, равномерно по углам.
+## Если суша крошечная — берём лучшие клетки и облака пропорционально меньше.
+func _cloud_anchor_candidates(rng: DetRng) -> Array:
+	var out: Array = []
+	var tiles: Array = _land_tiles
+	if tiles.is_empty():
+		# Запасной путь (set_world без клеток): компактное кольцо внутри радиуса.
+		var rad: float = clampf(_radius * 0.34, 2.0, 7.0)
+		for i: int in range(6):
+			var ang: float = TAU * float(i) / 6.0 + 0.3
+			out.append({"anchor": Vector3(cos(ang) * rad, 0.0, sin(ang) * rad), "safe": clampf(rad * 0.5, 1.4, 3.4)})
+		return out
+	var buckets: Dictionary = _cloud_land_buckets(tiles)
+	var scored: Array = []
+	for t: Variant in tiles:
+		var p: Vector3 = t as Vector3
+		var safe: float = _cloud_safe_radius(p, buckets, CLOUD_MAX_SAFE_RADIUS)
+		if safe >= CLOUD_MIN_SAFE_RADIUS:
+			scored.append({"p": p, "safe": safe})
+	if scored.size() < 3:
+		# Маленький/узкий остров: берём лучшие клетки (даже с меньшим запасом), но
+		# только сушу. Облака при этом строятся пропорционально меньше.
+		scored.clear()
+		for t2: Variant in tiles:
+			var p2: Vector3 = t2 as Vector3
+			var safe2: float = _cloud_safe_radius(p2, buckets, CLOUD_MAX_SAFE_RADIUS)
+			scored.append({"p": p2, "safe": safe2})
+		scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["safe"]) > float(b["safe"]))
+		scored = scored.slice(0, mini(CLOUD_CLUSTER_COUNT, scored.size()))
+	# Предпочитаем якоря в видимой при отдалении зоне вокруг центра камеры (0,0):
+	# иначе облака уедут на дальние соседние острова за кадром. Если в зоне мало
+	# суши — расширяем её, затем берём всё.
+	var near: Array = []
+	var far: Array = []
+	for si: int in range(scored.size()):
+		var sd: Dictionary = scored[si] as Dictionary
+		var sp: Vector3 = sd["p"] as Vector3
+		var d0: float = Vector2(sp.x, sp.z).length()
+		if d0 <= CLOUD_ANCHOR_RADIUS:
+			near.append(sd)
+		elif d0 <= CLOUD_ANCHOR_RADIUS_FAR:
+			far.append(sd)
+	var pool: Array = near
+	if pool.size() < 4:
+		pool = near + far
+	if pool.size() < 3:
+		pool = scored
+	# Равномерно по углу вокруг центра камеры, чтобы облака покрывали весь остров.
+	var ordered: Array = []
+	for pi: int in range(pool.size()):
+		var pd: Dictionary = pool[pi] as Dictionary
+		var pp: Vector3 = pd["p"] as Vector3
+		ordered.append({"p": pp, "safe": float(pd["safe"]), "angle": atan2(pp.z, pp.x)})
+	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["angle"]) < float(b["angle"]))
+	var n: int = mini(CLOUD_CLUSTER_COUNT, ordered.size())
+	for i2: int in range(n):
+		var frac: float = (float(i2) + 0.5 + (rng.randf() - 0.5) * 0.4) / float(n)
+		var idx: int = clampi(int(floor(frac * float(ordered.size()))), 0, ordered.size() - 1)
+		var cand: Dictionary = ordered[idx] as Dictionary
+		var cp: Vector3 = cand["p"] as Vector3
+		var rel: Vector3 = cp - _center
+		rel.y = 0.0
+		out.append({"anchor": rel, "safe": float(cand["safe"])})
+	return out
+
+
+## Направление взгляда камеры (для компенсации ортографического параллакса).
+func _camera_forward() -> Vector3:
+	if _cam != null and is_instance_valid(_cam):
+		var z: Vector3 = _cam.global_transform.basis.z
+		if z.length_squared() > 0.0001:
+			var f: Vector3 = -z.normalized()
+			if absf(f.y) > 0.05:
+				return f
+	# Запасной вариант — ортокамера вида поселения по умолчанию (az 45°, elev 35°).
+	var elev: float = 0.61548
+	var az: float = 0.7853982
+	return Vector3(-sin(az) * cos(elev), -sin(elev), -cos(az) * cos(elev)).normalized()
+
+
+## Отладочная проверка границ облаков: все ли клубы (центр + край) визуально над
+## сушей при текущей камере. Используется в рендер-проверке, на геймплей не влияет.
+func cloud_bounds_report() -> Dictionary:
+	var fwd: Vector3 = _camera_forward()
+	var denom: float = maxf(absf(fwd.y), 0.05)
+	# 1) Над сушей вообще (не над водой/пустотой) — по клеткам суши в плане.
+	var land_buckets: Dictionary = _cloud_land_buckets(_land_tiles)
+	# 2) Над видимой поверхностью плиток: верхушка на высоте h проецируется как
+	# точка земли p + fwd.xz * (h / |fwd.y|). Из-за перепадов высот на стыках
+	# часть точек может попасть на грани уступов (это всё ещё суша, не вода).
+	# Экранная проекция верхушек плиток: верхушка на высоте h проецируется как
+	# точка земли p + fwd.xz * (h / |fwd.y|). Облако должно лежать над этой
+	# проекцией (видимой поверхностью плиток), а не над основанием у воды.
+	var tops: Array = []
+	for t: Variant in _land_tiles:
+		var tp: Vector3 = t as Vector3
+		tops.append(Vector3(tp.x + fwd.x * (tp.y / denom), 0.0, tp.z + fwd.z * (tp.y / denom)))
+	var top_buckets: Dictionary = _cloud_land_buckets(tops)
+	var total: int = 0
+	var outside: int = 0
+	var top_outside: int = 0
+	var clusters: int = 0
+	for cl: Dictionary in _cloud_clusters:
+		var cn: Node3D = cl.get("node") as Node3D
+		if cn == null or not is_instance_valid(cn):
+			continue
+		clusters += 1
+		for ch: Node in cn.get_children():
+			var puff: MeshInstance3D = ch as MeshInstance3D
+			if puff == null:
+				continue
+			var pr: float = puff.scale.x
+			# Кластер может быть повёрнут вокруг Y — берём смещение клуба в осях вида.
+			var local: Vector3 = cn.basis * puff.position
+			var py: float = local.y
+			# Экранная проекция клуба на землю: G = P + fwd * (P.y / |fwd.y|).
+			# Координаты вида: кластеры локальны для _fx_root, сдвинутого в _center,
+			# а клетки суши (_land_tiles) — в мировых координатах вида.
+			var gx: float = _center.x + cn.position.x + local.x + fwd.x * (py / denom)
+			var gz: float = _center.z + cn.position.z + local.z + fwd.z * (py / denom)
+			total += 1
+			if not _point_on_land(gx, gz, land_buckets):
+				outside += 1
+			if not _point_on_land(gx, gz, top_buckets):
+				top_outside += 1
+			for k: int in range(8):
+				var a: float = TAU * float(k) / 8.0
+				total += 1
+				if not _point_on_land(gx + cos(a) * pr * 0.98, gz + sin(a) * pr * 0.98, land_buckets):
+					outside += 1
+				if not _point_on_land(gx + cos(a) * pr * 0.98, gz + sin(a) * pr * 0.98, top_buckets):
+					top_outside += 1
+	return {
+		"land_tiles": _land_tiles.size(), "clusters": clusters,
+		"checks": total, "outside": outside, "top_outside": top_outside,
+		"ok": outside == 0 and total > 0,
+	}
 
 
 func _build_mist() -> void:
@@ -577,4 +838,5 @@ func debug_state() -> Dictionary:
 		"snow_visible": _snow != null and _snow.visible,
 		"clouds_visible": _cloud_root != null and _cloud_root.visible,
 		"cloud_clusters": _cloud_clusters.size(),
+		"land_tiles": _land_tiles.size(),
 	}

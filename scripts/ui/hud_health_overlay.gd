@@ -13,6 +13,22 @@ func _ready() -> void:
 	set_process(false)
 
 
+## Масштаб полосок относительно 3D-камеры: _zoom — ортографический размер кадра
+## (13.5 по умолчанию; больше = камера дальше, юниты меньше). При отдалении полоска
+## уменьшается вместе с колонистом, при приближении — растёт, но ограниченно.
+func bar_scale() -> float:
+	if screen == null or screen._view3d == null:
+		return 1.0
+	var z: float = float(screen._view3d._zoom) if screen._view3d.get("_zoom") != null else 13.5
+	return clampf(13.5 / maxf(z, 0.1), 0.58, 1.45)
+
+
+## Эффективный экранный размер полоски (для замеров/проверок).
+func bar_size(selected: bool = false) -> Vector2:
+	var s: float = bar_scale()
+	return Vector2((46.0 if selected else 34.0) * s, (6.0 if selected else 4.5) * s)
+
+
 func _draw() -> void:
 	if screen == null or screen.session == null or screen._view3d == null:
 		return
@@ -25,6 +41,7 @@ func _draw() -> void:
 	if font == null:
 		font = ThemeDB.fallback_font
 	var view: Vector2 = size
+	var zscale: float = bar_scale()
 	for key: Variant in world.units.keys():
 		var u: Unit = world.units[key] as Unit
 		if u == null or u.owner != 1 or u.sector_id != screen.sector_id:
@@ -43,26 +60,28 @@ func _draw() -> void:
 			col = Color("#e06c5c")
 		elif frac <= 0.55:
 			col = Color("#e8b04a")
-		var bw: float = 46.0 if selected else 34.0
-		var bh: float = 6.0 if selected else 4.5
+		var bw: float = (46.0 if selected else 34.0) * zscale
+		var bh: float = (6.0 if selected else 4.5) * zscale
 		# Полоска ПОД ногами колониста (unit_screen_pos даёт середину фигурки).
 		# 2D-оверлей лежит под HUD-панелями, поэтому у нижнего края экрана
 		# полоска естественно скрывается за панелью приказов, а не поверх неё.
-		var pos: Vector2 = p + Vector2(-bw * 0.5, 21.0)
+		var pos: Vector2 = p + Vector2(-bw * 0.5, 21.0 * zscale)
 		if pos.y > view.y - 4.0:
 			continue
 		# Тень + подложка + заполнение.
-		draw_rect(Rect2(pos + Vector2(-2.0, -2.0), Vector2(bw + 4.0, bh + 4.0)), Color(0.01, 0.03, 0.05, 0.82))
+		var pad: float = maxf(1.2, 2.0 * zscale)
+		draw_rect(Rect2(pos + Vector2(-pad, -pad), Vector2(bw + pad * 2.0, bh + pad * 2.0)), Color(0.01, 0.03, 0.05, 0.82))
 		draw_rect(Rect2(pos, Vector2(bw, bh)), Color("#1c2c3a"))
 		if frac > 0.0:
-			draw_rect(Rect2(pos, Vector2(maxf(1.5, bw * frac), bh)), col)
+			draw_rect(Rect2(pos, Vector2(maxf(1.2, bw * frac), bh)), col)
 			# Блик сверху.
-			if bw * frac > 8.0:
+			if bw * frac > 8.0 and bh > 2.4:
 				draw_line(pos + Vector2(2.0, 1.0), pos + Vector2(bw * frac - 2.0, 1.0), Color(1.0, 1.0, 1.0, 0.28), 1.0)
 		if selected:
-			draw_rect(Rect2(pos + Vector2(-2.0, -2.0), Vector2(bw + 4.0, bh + 4.0)), HudFx.C_MINT, false, 1.5)
+			draw_rect(Rect2(pos + Vector2(-pad, -pad), Vector2(bw + pad * 2.0, bh + pad * 2.0)), HudFx.C_MINT, false, maxf(1.0, 1.5 * minf(zscale, 1.2)))
 			var hp_text: String = "%d" % int(ceilf(u.hp))
-			var tw: float = font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			var tp: Vector2 = Vector2(pos.x + bw + 5.0, pos.y + bh - 0.5)
-			draw_string_outline(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.01, 0.03, 0.05, 0.92))
-			draw_string(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, HudFx.C_TEXT)
+			var fsize: int = maxi(8, roundi(10.0 * clampf(zscale, 0.82, 1.22)))
+			var tw: float = font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
+			var tp: Vector2 = Vector2(pos.x + bw + 4.0 * zscale, pos.y + bh - 0.5)
+			draw_string_outline(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 3, Color(0.01, 0.03, 0.05, 0.92))
+			draw_string(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, HudFx.C_TEXT)

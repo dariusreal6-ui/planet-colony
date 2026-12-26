@@ -75,6 +75,9 @@ var _struct_smoke: Array[Dictionary] = []
 var _combat_flash: Dictionary = {}
 ## Накопленные детали поверхности (травинки/цветы/камешки) для MultiMesh.
 var _detail_items: Dictionary = {}
+## Центры клеток суши (текущий сектор + соседние острова) в координатах вида:
+## по ним атмосфера ставит облака и не даёт им свисать над водой/краем.
+var _land_tiles: Array[Vector3] = []
 ## Кэш материалов и мешей ресурсов (деревья/камни/золото) — не плодим по экземпляру.
 var _res_mats: Dictionary = {}
 var _res_meshes: Dictionary = {}
@@ -246,6 +249,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	for c: Node in _terrain_root.get_children():
 		c.queue_free()
 	_detail_items = {"blade": [], "flower": [], "pebble": []}
+	_land_tiles.clear()
 	var n_island: int = 0
 	var acc: Vector3 = Vector3.ZERO
 	for y: int in range(sector.height):
@@ -287,7 +291,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_build_ground_details()
 	_place_camera()
 	if _atmosphere != null:
-		_atmosphere.set_world(_mid, _island_radius)
+		_atmosphere.set_world(_mid, _island_radius, _land_tiles)
 	_struct_sig = Vector3i(-1, -1, -1)
 	_sync_structures(session.world, sid)
 
@@ -311,6 +315,9 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 	mi.position = Vector3(w.x, BOTTOM + hgt * 0.5, w.z)
 	_terrain_root.add_child(mi)
 	if not water:
+		# y — высота верхушки плитки: нужна атмосфере, чтобы облако на экране
+		# оставалось над самой плиткой (а не над её основанием у воды).
+		_land_tiles.append(Vector3(w.x, top_y, w.z))
 		var cap := MeshInstance3D.new()
 		cap.mesh = _cap_mesh()
 		# Верх: процедурная текстура травы/леса/земли/камня + мягкий бевел-шов.
