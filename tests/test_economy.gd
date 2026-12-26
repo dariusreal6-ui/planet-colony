@@ -314,6 +314,26 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.equal(units[2].priority_of("crafting"), 3, "UI: учёный получил ремесло 3")
 	t.equal(units[1].priority_of("research"), 0, "UI: роли различаются, а не дублируют друг друга")
 
+	# --- Этап D: групповое выделение — кольцо под каждым выбранным, а не только под первым ---
+	var group_ids: Array[int] = [units[0].id, units[1].id]
+	screen.selection.select_units(group_ids)
+	screen._view3d.sync_units(screen, w, screen.sector_id, group_ids, 0.016)
+	var visible_rings: int = 0
+	var ring_positions: Array[Vector3] = []
+	for ring: MeshInstance3D in screen._view3d._sel_rings:
+		if ring.visible:
+			visible_rings += 1
+			ring_positions.append(ring.position)
+	t.equal(visible_rings, 2, "выбраны двое — в 3D видны два кольца выделения")
+	t.check(ring_positions.size() == 2 and ring_positions[0].distance_to(ring_positions[1]) > 0.05, "кольца стоят под разными колонистами")
+	screen._view3d.sync_units(screen, w, screen.sector_id, [units[0].id], 0.016)
+	var single_visible: int = 0
+	for ring2: MeshInstance3D in screen._view3d._sel_rings:
+		if ring2.visible:
+			single_visible += 1
+	t.equal(single_visible, 1, "при одиночном выделении лишние кольца скрываются")
+	t.check(screen._view3d._sel_ring.visible, "первое кольцо остаётся совместимым индикатором")
+
 	# --- Панель создана свёрнутой; открытие и обновление — только чтение ---
 	var panel: ColonyManagementPanel = screen._colony_panel
 	t.check(panel != null, "панель управления колонией создана в GameScreen")

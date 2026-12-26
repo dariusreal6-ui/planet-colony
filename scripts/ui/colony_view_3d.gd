@@ -16,6 +16,8 @@ var _unit_root: Node3D = null
 var _unit_nodes: Dictionary = {}
 var _disp_pos: Dictionary = {}
 var _sel_ring: MeshInstance3D = null
+## Этап D: по кольцу на каждого выбранного колониста (групповое выделение).
+var _sel_rings: Array[MeshInstance3D] = []
 ## Этап D: полупрозрачный призрак здания под курсором в режиме стройки.
 var _build_ghost: Node3D = null
 var _ghost_key: String = ""
@@ -92,6 +94,7 @@ func _ready() -> void:
 	_sel_ring.material_override = ring_mat
 	_sel_ring.visible = false
 	add_child(_sel_ring)
+	_sel_rings.append(_sel_ring)
 	_build_ghost = Node3D.new()
 	_build_ghost.visible = false
 	add_child(_build_ghost)
@@ -527,16 +530,32 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 		_unit_nodes.erase(uid3)
 		_disp_pos.erase(uid3)
 	_sync_structures(world, sid)
-	_sel_ring.visible = false
+	for ring: MeshInstance3D in _sel_rings:
+		ring.visible = false
+	var ring_idx: int = 0
 	for sel_id in selected:
 		var su: Unit = world.units.get(sel_id) as Unit
 		if su == null or su.sector_id != sid:
 			continue
 		var n3: Node3D = _unit_nodes.get(sel_id) as Node3D
 		if n3 != null:
-			_sel_ring.position = n3.position + Vector3(0.0, 0.06, 0.0)
-			_sel_ring.visible = true
-		break
+			var ring: MeshInstance3D = _selection_ring_at(ring_idx)
+			ring.position = n3.position + Vector3(0.0, 0.06, 0.0)
+			ring.visible = true
+			ring_idx += 1
+	_sel_ring.visible = ring_idx > 0
+
+
+## Кольцо номер index: первое уже создано в _ready, остальные — его копии для группы.
+func _selection_ring_at(index: int) -> MeshInstance3D:
+	while _sel_rings.size() <= index:
+		var ring: MeshInstance3D = MeshInstance3D.new()
+		ring.mesh = _sel_ring.mesh
+		ring.material_override = _sel_ring.material_override
+		ring.visible = false
+		add_child(ring)
+		_sel_rings.append(ring)
+	return _sel_rings[index]
 
 func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) -> void:
 	var rp: Vector2 = Vector2(float(u.cell.x), float(u.cell.y))
