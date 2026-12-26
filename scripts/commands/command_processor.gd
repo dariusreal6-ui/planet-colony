@@ -453,7 +453,7 @@ func _do_build(command: Command) -> Dictionary:
 	if c == null or not c.passable:
 		return {"ok": false, "reason": "bad cell"}
 	if type_id == "mine":
-		if c.resource != "iron" and c.resource != "metal":
+		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal":
 			return {"ok": false, "reason": "mine requires ore hex"}
 		if c.amount <= 0.0:
 			return {"ok": false, "reason": "ore depleted"}

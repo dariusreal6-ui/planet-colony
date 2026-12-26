@@ -150,5 +150,21 @@
     "requires_tech": "",
     "spoil_rate": 0,
     "color": "#f0d070"
+  },
+  "coal": {
+    "title": "Уголь",
+    "kind": "finite",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 36.0,
+    "terrain": ["hills", "mountain"],
+    "density": 0.03,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "requires": {"skill": "mining", "min_level": 1},
+    "gather_target": 36.0,
+    "gather_stickiness": 8.0,
+    "spoil_rate": 0,
+    "color": "#34323c"
   }
 }

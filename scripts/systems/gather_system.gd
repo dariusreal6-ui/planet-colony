@@ -91,7 +91,7 @@ func _mine_one(world: WorldState, u: Unit, dt: float) -> void:
 		u.clear_work_order()
 		return
 	var cell: SectorCell = sector.cell_at_vec(b.cell)
-	if cell == null or cell.amount <= 0.0 or (cell.resource != "iron" and cell.resource != "metal"):
+	if cell == null or cell.amount <= 0.0 or (cell.resource != "iron" and cell.resource != "metal" and cell.resource != "coal"):
 		_exhaust_mine(cell, b, u)
 		return
 	if u.cell != b.cell:

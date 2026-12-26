@@ -868,7 +868,7 @@ func _set_target_mode(mode: String) -> void:
 		"build_farm": "Ферма: укажите клетку стройки (ЛКМ)",
 		"build_workshop": "Мастерская: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"build_research_center": "Исследовательский центр: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
-		"build_mine": "Рудник: укажите гекс с рудой (железо или металлы), [Esc] — отмена",
+		"build_mine": "Рудник: укажите гекс с рудой (железо, металлы или уголь), [Esc] — отмена",
 		"found_colony": "Колония: укажите клетку (ЛКМ)",
 	}
 	_target_label.text = String(titles.get(mode, ""))
@@ -2193,7 +2193,7 @@ func _build_preview_valid(type_id: String, cell: Vector2i) -> bool:
 	if not colony.can_afford(entry.get("cost", {}) as Dictionary):
 		return false
 	if type_id == "mine":
-		if c.resource != "iron" and c.resource != "metal":
+		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal":
 			return false
 		if c.amount <= 0.0:
 			return false

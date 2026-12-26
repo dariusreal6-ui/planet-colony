@@ -185,7 +185,7 @@ func _mine_valid(world: WorldState, u: Unit) -> bool:
 	if sector == null:
 		return false
 	var c: SectorCell = sector.cell_at_vec(b.cell)
-	return c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal")
+	return c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal" or c.resource == "coal")
 
 
 # ---------------------------------------------------------------- Сон и отдых
@@ -311,7 +311,7 @@ func _operational_mine(world: WorldState, u: Unit) -> Building:
 		if u.colony_id != 0 and u.colony_id != colony.id:
 			continue
 		var c: SectorCell = world.get_sector(b.sector_id).cell_at_vec(b.cell)
-		if c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal"):
+		if c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal" or c.resource == "coal"):
 			return b
 	return null
 
