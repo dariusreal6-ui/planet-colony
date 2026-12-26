@@ -5,6 +5,7 @@ extends Control
 ## colony_view_3d.gd. Включается/выключается чекбоксом в карточке колониста.
 
 var screen = null
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 
 func _ready() -> void:
@@ -54,9 +55,9 @@ func _draw() -> void:
 			if bw * frac > 8.0:
 				draw_line(pos + Vector2(2.0, 1.0), pos + Vector2(bw * frac - 2.0, 1.0), Color(1.0, 1.0, 1.0, 0.28), 1.0)
 		if selected:
-			draw_rect(Rect2(pos + Vector2(-2.0, -2.0), Vector2(bw + 4.0, bh + 4.0)), UiTheme.ACCENT, false, 1.5)
+			draw_rect(Rect2(pos + Vector2(-2.0, -2.0), Vector2(bw + 4.0, bh + 4.0)), HudFx.C_MINT, false, 1.5)
 			var hp_text: String = "%d" % int(ceilf(u.hp))
 			var tw: float = font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 			var tp: Vector2 = Vector2(p.x - tw * 0.5, pos.y - 6.0)
 			draw_string_outline(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.01, 0.03, 0.05, 0.92))
-			draw_string(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UiTheme.TEXT)
+			draw_string(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, HudFx.C_TEXT)

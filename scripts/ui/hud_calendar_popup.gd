@@ -45,7 +45,7 @@ func _build() -> void:
 	_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_panel.custom_minimum_size = Vector2(344, 0)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.065, 0.09, 0.985), Color(0.914, 0.875, 0.776, 0.3), 14, 16, 14, 16))
+	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.985), HudFx.C_BORDER, 14, 16, 14, 16))
 	add_child(_panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -55,7 +55,7 @@ func _build() -> void:
 	var head: HBoxContainer = HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	col.add_child(head)
-	var title: Label = UiTheme.label("КАЛЕНДАРЬ", 14, UiTheme.ACCENT)
+	var title: Label = UiTheme.label("КАЛЕНДАРЬ", 15, HudFx.C_MINT)
 	var display_font: Font = UiTheme.display_font()
 	if display_font != null:
 		title.add_theme_font_override("font", display_font)
@@ -76,10 +76,10 @@ func _build() -> void:
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 10)
 	col.add_child(top_row)
-	_clock_label = UiTheme.label("", 26, UiTheme.ACCENT)
+	_clock_label = UiTheme.label("", 26, HudFx.C_MINT)
 	if display_font != null:
 		_clock_label.add_theme_font_override("font", display_font)
-	_clock_label.add_theme_font_size_override("font_size", 20)
+	_clock_label.add_theme_font_size_override("font_size", 22)
 	top_row.add_child(_clock_label)
 	var top_col: VBoxContainer = VBoxContainer.new()
 	top_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -185,7 +185,7 @@ func _refresh(force: bool) -> void:
 	_weather_label.text = String(cal.get("weather", "—"))
 	var phase_text: String = GameCalendar.phase_label(cal)
 	_phase_label.text = phase_text
-	_phase_label.add_theme_color_override("font_color", UiTheme.ACCENT if phase_text != "Ночь" else Color("#9db7e0"))
+	_phase_label.add_theme_color_override("font_color", HudFx.C_MINT if phase_text != "Ночь" else Color("#9db7e0"))
 	var share: float = clampf(float(cal.get("light_share", 0.6)), 0.05, 0.95)
 	_light_label.text = "%d%% суток · сейчас %s" % [roundi(share * 100.0), phase_text.to_lower()]
 	var cfg: Dictionary = data.calendar_cfg()
@@ -203,8 +203,8 @@ func _refresh(force: bool) -> void:
 		lbl.text = name_text
 		var is_current: bool = name_text == current
 		var sb: StyleBoxFlat = StyleBoxFlat.new()
-		sb.bg_color = UiTheme.ACCENT if is_current else Color(0.0, 0.0, 0.0, 0.22)
-		sb.border_color = UiTheme.ACCENT if is_current else Color(0.914, 0.875, 0.776, 0.12)
+		sb.bg_color = HudFx.C_MINT if is_current else Color(0.0, 0.0, 0.0, 0.22)
+		sb.border_color = HudFx.C_MINT if is_current else Color(0.914, 0.875, 0.776, 0.12)
 		sb.set_border_width_all(1)
 		sb.set_corner_radius_all(7)
 		sb.content_margin_left = 4

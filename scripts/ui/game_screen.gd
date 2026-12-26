@@ -118,7 +118,9 @@ var _hint: Label = null
 ## Панель времени (как в HOI), общая с картой планеты:
 ## ◀ медленнее / пауза-плей / ▶ быстрее и кнопки x1 / x2 / x4. Одна точка управления
 ## темпом: кнопки и клавиши Space / = / − отправляют TIME_CONTROL (см. TimePanel).
-var _time_panel: TimePanel = null
+## В поселении — компактные квадраты времени/дат (HudTimeSquares); в тестах сюда
+## может быть назначен TimePanel — оба реализуют refresh/press_*.
+var _time_panel = null
 ## Есть ли фокус у окна: при потере фокуса мир стоит, темп не меняется.
 var _window_focused: bool = true
 var _selected: Vector2i = Vector2i(-1, -1)
@@ -178,6 +180,10 @@ var _schedule_week_day: int = -1  # -1 — шаблон будней/выход�
 var _schedule_brush_buttons: Dictionary = {}  # block -> Button
 var _schedule_hour_buttons: Array[Button] = []
 var _schedule_hint: Label = null
+## Timetable-сетка: заголовок часов 0..24, подпись активной строки и превью шаблонов.
+var _schedule_hours_header: Control = null
+var _schedule_active_label: Label = null
+var _schedule_preview_rows: Array = []
 var _priority_buttons: Dictionary = {}  # work_type -> Array[Button] (0..max)
 var _priority_labels: Dictionary = {}  # work_type -> Label
 var _priority_preset_btn: Button = null
@@ -277,19 +283,19 @@ func _ready() -> void:
 	sel_chip.offset_right = 8.0
 	sel_chip.offset_bottom = -8.0
 	sel_chip.mouse_filter = Control.MOUSE_FILTER_STOP
-	sel_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.031, 0.067, 0.102, 0.93), Color(0.914, 0.875, 0.776, 0.2), 12, 11, 8, 8))
+	sel_chip.add_theme_stylebox_override("panel", HudFx.panel_style(HudFx.C_PANEL, HudFx.C_BORDER, 12, 11, 8, 8))
 	add_child(sel_chip)
 
 	var sel_col: VBoxContainer = VBoxContainer.new()
 	sel_col.add_theme_constant_override("separation", 2)
 	sel_chip.add_child(sel_col)
 
-	_info_label = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_info_label = UiTheme.label("", 13, HudFx.C_TEXT)
 	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info_label.custom_minimum_size = Vector2(236, 0)
 	sel_col.add_child(_info_label)
 
-	_target_label = UiTheme.label("", 11, UiTheme.WARN)
+	_target_label = UiTheme.label("", 12, Color("#f0c27a"))
 	_target_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_target_label.custom_minimum_size = Vector2(236, 0)
 	_target_label.tooltip_text = "Текущий режим указания цели. Esc — отмена."
@@ -315,14 +321,14 @@ func _ready() -> void:
 	_charts_btn.visible = false
 	sel_col.add_child(_charts_btn)
 
-	_hint = UiTheme.label("", 11, Color(UiTheme.TEXT_DIM, 0.82))
+	_hint = UiTheme.label("", 12, Color("#e2ebe7"))
 	_hint.anchor_left = 0.285
 	_hint.anchor_right = 0.715
 	_hint.anchor_top = 1.0
 	_hint.anchor_bottom = 1.0
 	_hint.offset_left = 0.0
 	_hint.offset_right = 0.0
-	_hint.offset_top = -92.0
+	_hint.offset_top = -94.0
 	_hint.offset_bottom = -76.0
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -330,7 +336,7 @@ func _ready() -> void:
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_hint.add_theme_constant_override("outline_size", 5)
 	_hint.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.92))
-	_hint.add_theme_color_override("font_color", Color("#e2d8c0"))
+	_hint.add_theme_color_override("font_color", Color("#e8f0ec"))
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hint)
 
@@ -442,12 +448,12 @@ func _build_colonist_panel() -> Control:
 	_colonist_title = _colonist_panel.header_title
 	var col: VBoxContainer = _colonist_panel.content
 
-	_colonist_name = UiTheme.label("", 17, UiTheme.TEXT)
+	_colonist_name = UiTheme.label("", 18, HudFx.C_TEXT)
 	_colonist_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_name.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	col.add_child(_colonist_name)
 
-	_colonist_action = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_colonist_action = UiTheme.label("", 13, HudFx.C_DIM)
 	_colonist_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_action.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	col.add_child(_colonist_action)
@@ -465,9 +471,10 @@ func _build_colonist_panel() -> Control:
 		COLONIST_MODE_SKILLS: "Навыки",
 	}
 	for mode: String in tab_order:
-		var tab: Button = _compact_button(String(titles[mode]), 60.0, 27.0, 11)
+		var tab: Button = _compact_button(String(titles[mode]), 60.0, 28.0, 12)
 		tab.toggle_mode = true
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		HudFx.tab_button(tab, 12)
 		tab.tooltip_text = "Расписание дня колониста" if mode == COLONIST_MODE_SCHEDULE else (
 			"Приоритеты работ колониста" if mode == COLONIST_MODE_WORK else (
 			"Навыки и опыт колониста" if mode == COLONIST_MODE_SKILLS else "Сводка о колонисте"))
@@ -495,7 +502,7 @@ func _build_colonist_panel() -> Control:
 	_colonist_overview.add_theme_constant_override("separation", 4)
 	body.add_child(_colonist_overview)
 
-	_colonist_hp_label = UiTheme.label("Здоровье: —", 13, UiTheme.TEXT)
+	_colonist_hp_label = UiTheme.label("Здоровье: —", 13, HudFx.C_TEXT)
 	_colonist_hp_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_hp_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_hp_label)
@@ -515,7 +522,7 @@ func _build_colonist_panel() -> Control:
 	_health_bars_check.text = "Полоска здоровья над колонистом"
 	_health_bars_check.focus_mode = Control.FOCUS_NONE
 	_health_bars_check.button_pressed = _show_health_bars
-	_health_bars_check.add_theme_font_size_override("font_size", 12)
+	_health_bars_check.add_theme_font_size_override("font_size", 13)
 	# Тема UiTheme задаёт Button.pressed золотым — для CheckBox это давало огромную
 	# золотую плашку во всю ширину. Убираем фоны, оставляя только флажок и подпись.
 	for sb_name: String in ["normal", "hover", "pressed", "focus", "disabled"]:
@@ -525,17 +532,17 @@ func _build_colonist_panel() -> Control:
 		flat.content_margin_top = 0
 		flat.content_margin_bottom = 0
 		_health_bars_check.add_theme_stylebox_override(sb_name, flat)
-	_health_bars_check.add_theme_color_override("font_color", UiTheme.TEXT)
-	_health_bars_check.add_theme_color_override("font_hover_color", UiTheme.ACCENT)
-	_health_bars_check.add_theme_color_override("font_pressed_color", UiTheme.TEXT)
-	_health_bars_check.add_theme_color_override("font_hover_pressed_color", UiTheme.ACCENT)
-	_health_bars_check.add_theme_color_override("font_focus_color", UiTheme.TEXT)
+	_health_bars_check.add_theme_color_override("font_color", HudFx.C_TEXT)
+	_health_bars_check.add_theme_color_override("font_hover_color", HudFx.C_MINT)
+	_health_bars_check.add_theme_color_override("font_pressed_color", HudFx.C_TEXT)
+	_health_bars_check.add_theme_color_override("font_hover_pressed_color", HudFx.C_MINT)
+	_health_bars_check.add_theme_color_override("font_focus_color", HudFx.C_TEXT)
 	_health_bars_check.tooltip_text = "Показывать полоски здоровья над выбранным и всеми видимыми колонистами в 3D"
 	_health_bars_check.toggled.connect(_on_health_bars_toggled)
 	HudFx.wire_button(_health_bars_check)
 	_colonist_overview.add_child(_health_bars_check)
 
-	_colonist_hunger_label = UiTheme.label("Голод: 0%", 13, UiTheme.TEXT)
+	_colonist_hunger_label = UiTheme.label("Голод: 0%", 13, HudFx.C_TEXT)
 	_colonist_hunger_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_hunger_label)
 
@@ -550,12 +557,12 @@ func _build_colonist_panel() -> Control:
 	_style_hud_bar(_colonist_satiety_bar, Color("#67c23a"))
 	_colonist_overview.add_child(_colonist_satiety_bar)
 
-	_colonist_schedule = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_colonist_schedule = UiTheme.label("", 13, HudFx.C_DIM)
 	_colonist_schedule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_schedule.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_schedule)
 
-	_colonist_reason = UiTheme.label("", 12, UiTheme.WARN)
+	_colonist_reason = UiTheme.label("", 13, Color("#f0c27a"))
 	_colonist_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_reason.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_reason)
@@ -567,7 +574,7 @@ func _build_colonist_panel() -> Control:
 	_colonist_skills_editor = _build_skills_editor()
 	body.add_child(_colonist_skills_editor)
 
-	_colonist_edit_message = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_colonist_edit_message = UiTheme.label("", 13, HudFx.C_DIM)
 	_colonist_edit_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_edit_message.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_edit_message.visible = false
@@ -627,6 +634,16 @@ func _cell_box(bg: Color, border: Color, radius: int = 7) -> StyleBoxFlat:
 
 
 func _schedule_color(block: String) -> Color:
+	# Спокойная различимая палитра блоков для timetable-сетки (не «радуга»).
+	match block:
+		Unit.BLOCK_SLEEP:
+			return Color("#3b4b78")
+		Unit.BLOCK_WORK:
+			return Color("#3f9077")
+		Unit.BLOCK_REST:
+			return Color("#a58b58")
+		Unit.BLOCK_FREE:
+			return Color("#5f7fa6")
 	var entry: Dictionary = data.schedule_block(block) if data != null else {}
 	var arr: Array = entry.get("color", [60, 70, 86]) as Array
 	if arr.size() >= 3:
@@ -642,24 +659,26 @@ func _style_block_button(button: Button, block: String, selected: bool) -> void:
 	var bg: Color = base.lightened(0.08) if selected else base.darkened(0.12)
 	if block == "":
 		bg = Color("#253142")
-	var border: Color = Color("#fff3cf") if selected else base.lightened(0.28)
+	var border: Color = Color("#e6fff9") if selected else base.lightened(0.22)
 	if block == "":
-		border = UiTheme.PANEL_BORDER
-	var fg: Color = UiTheme.INK if (0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b) > 0.46 else UiTheme.TEXT
+		border = Color(1.0, 1.0, 1.0, 0.1)
+	var fg: Color = Color("#10201c") if (0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b) > 0.46 else Color("#f2faf7")
 	if block == "":
-		fg = UiTheme.TEXT_DIM
+		fg = HudFx.C_DIM
 	button.add_theme_stylebox_override("normal", _cell_box(bg, border, 7))
-	button.add_theme_stylebox_override("hover", _cell_box(base.lightened(0.16), Color("#fff3cf"), 7))
-	button.add_theme_stylebox_override("pressed", _cell_box(base.lightened(0.12), Color("#fff3cf"), 7))
-	button.add_theme_stylebox_override("focus", _cell_box(bg, Color("#fff3cf"), 7))
+	button.add_theme_stylebox_override("hover", _cell_box(base.lightened(0.16), Color("#e6fff9"), 7))
+	button.add_theme_stylebox_override("pressed", _cell_box(base.lightened(0.12), Color("#e6fff9"), 7))
+	button.add_theme_stylebox_override("focus", _cell_box(bg, Color("#e6fff9"), 7))
 	for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		button.add_theme_color_override(key, fg)
 
 
-## Вкладка «График»: выбор дня (будни/выходной), блока-кисти и 24 часа.
+## Вкладка «График»: timetable-сетка часов 0–24 для выбранного колониста.
+## Строки: редактируемый день (шаблон будней/выходных или свой день недели) + превью
+## шаблонов; столбцы — 24 часа; клик по ячейке ставит выбранный блок-кисть.
 func _build_schedule_editor() -> VBoxContainer:
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 5)
 	box.visible = false
 
 	var day_row: HBoxContainer = HBoxContainer.new()
@@ -669,8 +688,10 @@ func _build_schedule_editor() -> VBoxContainer:
 		var label_text: String = "Будни" if kind == Unit.DAY_KIND_WEEKDAY else "Выходные"
 		if kind != Unit.DAY_KIND_WEEKDAY and kind != Unit.DAY_KIND_WEEKEND:
 			label_text = String(entry.get("title", kind))
-		var db: Button = _compact_button(label_text, 136.0, 27.0, 12)
+		var db: Button = _compact_button(label_text, 126.0, 27.0, 12)
 		db.toggle_mode = true
+		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		HudFx.tab_button(db, 12)
 		db.tooltip_text = String(entry.get("title", kind))
 		db.pressed.connect(_on_schedule_day_selected.bind(kind))
 		day_row.add_child(db)
@@ -681,16 +702,16 @@ func _build_schedule_editor() -> VBoxContainer:
 	week_row.add_theme_constant_override("separation", 3)
 	var week_names: Array[String] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 	for wd: int in range(7):
-		var wb: Button = _compact_button(week_names[wd], 36.0, 25.0, 10)
+		var wb: Button = _compact_button(week_names[wd], 34.0, 25.0, 11)
 		wb.toggle_mode = true
+		wb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		HudFx.tab_button(wb, 11)
 		wb.tooltip_text = "Настроить отдельный день недели (%s). Он будет повторяться каждую неделю." % week_names[wd]
 		wb.pressed.connect(_on_weekly_day_selected.bind(wd))
 		week_row.add_child(wb)
 		_weekly_day_buttons.append(wb)
 	box.add_child(week_row)
 
-	var pal_title: Label = UiTheme.label("Блок для установки:", 12, UiTheme.TEXT_DIM)
-	box.add_child(pal_title)
 	var palette: HBoxContainer = HBoxContainer.new()
 	palette.add_theme_constant_override("separation", 4)
 	var short_titles: Dictionary = {
@@ -698,27 +719,70 @@ func _build_schedule_editor() -> VBoxContainer:
 		Unit.BLOCK_REST: "Отдых", Unit.BLOCK_FREE: "Свободно",
 	}
 	for block_id: String in data.schedule_block_ids():
-		var pb: Button = _compact_button(String(short_titles.get(block_id, block_id)), 66.0, 28.0, 11)
+		var pb: Button = _compact_button(String(short_titles.get(block_id, block_id)), 64.0, 27.0, 11)
 		pb.toggle_mode = true
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pb.tooltip_text = "%s — выберите и кликните по нужным часам" % data.schedule_block_title(block_id)
 		pb.pressed.connect(_on_schedule_brush_selected.bind(block_id))
 		palette.add_child(pb)
 		_schedule_brush_buttons[block_id] = pb
 	box.add_child(palette)
 
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 4)
-	grid.add_theme_constant_override("v_separation", 4)
+	# Заголовок часов 0..24 (рисуется кодом, выровнен по ячейкам).
+	_schedule_hours_header = Control.new()
+	_schedule_hours_header.custom_minimum_size = Vector2(0, 14)
+	_schedule_hours_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_schedule_hours_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_schedule_hours_header.draw.connect(_draw_schedule_hours.bind(_schedule_hours_header))
+	_schedule_hours_header.resized.connect(_schedule_hours_header.queue_redraw)
+	var header_row: HBoxContainer = HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 1)
+	var corner: Control = Control.new()
+	corner.custom_minimum_size = Vector2(46, 14)
+	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_row.add_child(corner)
+	header_row.add_child(_schedule_hours_header)
+	box.add_child(header_row)
+
+	var cells_row: HBoxContainer = HBoxContainer.new()
+	cells_row.add_theme_constant_override("separation", 1)
+	_schedule_active_label = UiTheme.label("Будни", 10, HudFx.C_MINT)
+	_schedule_active_label.custom_minimum_size = Vector2(46, 0)
+	_schedule_active_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_schedule_active_label.clip_text = true
+	cells_row.add_child(_schedule_active_label)
 	for hour: int in range(24):
-		var hb: Button = _compact_button("%02d" % hour, 41.0, 28.0, 11)
+		var hb: Button = _compact_button("", 0.0, 26.0, 9)
+		hb.custom_minimum_size = Vector2(0, 26)
+		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		hb.tooltip_text = "%02d:00" % hour
 		hb.pressed.connect(_on_schedule_hour_pressed.bind(hour))
-		grid.add_child(hb)
+		cells_row.add_child(hb)
 		_schedule_hour_buttons.append(hb)
-	box.add_child(grid)
+	box.add_child(cells_row)
 
-	_schedule_hint = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	# Превью шаблонов (Будни / Выходные) — строки мини-сетки для сравнения.
+	for kind2: String in data.day_kind_ids():
+		var prow: HBoxContainer = HBoxContainer.new()
+		prow.add_theme_constant_override("separation", 1)
+		var plabel: Label = UiTheme.label("Будни" if kind2 == Unit.DAY_KIND_WEEKDAY else "Выходные", 10, Color(HudFx.C_DIM, 0.8))
+		plabel.custom_minimum_size = Vector2(46, 0)
+		plabel.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		plabel.clip_text = true
+		prow.add_child(plabel)
+		var pcells: Array = []
+		for hour2: int in range(24):
+			var cell: Panel = Panel.new()
+			cell.custom_minimum_size = Vector2(0, 11)
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			prow.add_child(cell)
+			pcells.append(cell)
+		box.add_child(prow)
+		_schedule_preview_rows.append({"kind": kind2, "row": prow, "cells": pcells})
+
+	_schedule_hint = UiTheme.label("", 12, HudFx.C_DIM)
 	_schedule_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_schedule_hint.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	box.add_child(_schedule_hint)
@@ -731,7 +795,7 @@ func _build_work_editor() -> VBoxContainer:
 	box.add_theme_constant_override("separation", 3)
 	box.visible = false
 
-	var header: Label = UiTheme.label("Приоритет работ: 0 — выключено, 4 — важнее всего", 12, UiTheme.TEXT_DIM)
+	var header: Label = UiTheme.label("Приоритет работ: 0 — выключено, 4 — важнее всего", 12, HudFx.C_DIM)
 	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	box.add_child(header)
@@ -741,7 +805,7 @@ func _build_work_editor() -> VBoxContainer:
 		var entry: Dictionary = data.work_type_entry(work_type)
 		var row: HBoxContainer = HBoxContainer.new()
 		row.add_theme_constant_override("separation", 3)
-		var title: Label = UiTheme.label(String(entry.get("title", work_type)), 12, UiTheme.TEXT)
+		var title: Label = UiTheme.label(String(entry.get("title", work_type)), 13, HudFx.C_TEXT)
 		title.custom_minimum_size = Vector2(112.0, 0)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title.clip_text = true
@@ -749,8 +813,9 @@ func _build_work_editor() -> VBoxContainer:
 		_priority_labels[work_type] = title
 		var arr: Array[Button] = []
 		for value: int in range(0, max_value + 1):
-			var vb: Button = _compact_button(str(value), 27.0, 24.0, 11)
+			var vb: Button = _compact_button(str(value), 27.0, 25.0, 11)
 			vb.toggle_mode = true
+			HudFx.tab_button(vb, 11)
 			vb.tooltip_text = "Приоритет %d" % value
 			vb.pressed.connect(_on_priority_pressed.bind(work_type, value))
 			row.add_child(vb)
@@ -760,13 +825,17 @@ func _build_work_editor() -> VBoxContainer:
 
 	var footer: HBoxContainer = HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 4)
-	_priority_preset_btn = _compact_button("Быстрый старт", 186.0, 28.0, 11)
+	_priority_preset_btn = _compact_button("Быстрый старт", 186.0, 29.0, 12)
 	_priority_preset_btn.tooltip_text = "Задать доступным работам с приоритетом 0 ролевой шаблон: строитель, снабженец или учёный (по порядку колонистов); уже настроенные приоритеты сохраняются"
 	_priority_preset_btn.pressed.connect(_on_enable_available_priorities)
+	HudFx.outline_button(_priority_preset_btn, 12)
+	HudFx.wire_button(_priority_preset_btn)
 	footer.add_child(_priority_preset_btn)
-	_priority_reset_btn = _compact_button("Сброс", 86.0, 28.0, 11)
+	_priority_reset_btn = _compact_button("Сброс", 86.0, 29.0, 12)
 	_priority_reset_btn.tooltip_text = "Выключить все работы (приоритет 0)"
 	_priority_reset_btn.pressed.connect(_on_reset_priorities)
+	HudFx.outline_button(_priority_reset_btn, 12)
+	HudFx.wire_button(_priority_reset_btn)
 	footer.add_child(_priority_reset_btn)
 	box.add_child(footer)
 	return box
@@ -777,7 +846,7 @@ func _build_skills_editor() -> VBoxContainer:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
 	box.visible = false
-	var header: Label = UiTheme.label("Навыки: уровень 0–%d, опыт до следующего уровня" % data.skill_max_level("mining"), 12, UiTheme.TEXT_DIM)
+	var header: Label = UiTheme.label("Навыки: уровень 0–%d, опыт до следующего уровня" % data.skill_max_level("mining"), 12, HudFx.C_DIM)
 	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	box.add_child(header)
@@ -787,8 +856,8 @@ func _build_skills_editor() -> VBoxContainer:
 			continue
 		var row: HBoxContainer = HBoxContainer.new()
 		row.add_theme_constant_override("separation", 5)
-		var title: Label = UiTheme.label(String(entry.get("title", skill_id)), 12, UiTheme.TEXT)
-		title.custom_minimum_size = Vector2(132.0, 22)
+		var title: Label = UiTheme.label(String(entry.get("title", skill_id)), 13, HudFx.C_TEXT)
+		title.custom_minimum_size = Vector2(128.0, 24)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title.tooltip_text = String(entry.get("description", ""))
 		row.add_child(title)
@@ -800,10 +869,10 @@ func _build_skills_editor() -> VBoxContainer:
 		bar.custom_minimum_size = Vector2(70.0, 10.0)
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_style_hud_bar(bar, UiTheme.ACCENT_DIM)
+		_style_hud_bar(bar, HudFx.C_MINT_DIM)
 		row.add_child(bar)
-		var lvl: Label = UiTheme.label("0", 12, UiTheme.ACCENT)
-		lvl.custom_minimum_size = Vector2(48.0, 22)
+		var lvl: Label = UiTheme.label("0", 12, HudFx.C_MINT)
+		lvl.custom_minimum_size = Vector2(52.0, 24)
 		lvl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(lvl)
 		box.add_child(row)
@@ -831,13 +900,13 @@ func _refresh_skills_editor(u: Unit) -> void:
 			bar.modulate = Color(1, 1, 1, 0.35)
 		elif level >= max_level:
 			lvl.text = "ур. %d MAX" % level
-			lvl.add_theme_color_override("font_color", UiTheme.ACCENT)
+			lvl.add_theme_color_override("font_color", HudFx.C_MINT)
 			bar.modulate = Color(1, 1, 1, 1)
 		else:
 			lvl.text = "ур. %d  %.0f%%" % [level, frac * 100.0]
-			lvl.add_theme_color_override("font_color", UiTheme.ACCENT if level > 0 else UiTheme.TEXT_DIM)
+			lvl.add_theme_color_override("font_color", HudFx.C_MINT if level > 0 else HudFx.C_DIM)
 			bar.modulate = Color(1, 1, 1, 1)
-		title.add_theme_color_override("font_color", UiTheme.TEXT if level > 0 else UiTheme.TEXT_DIM)
+		title.add_theme_color_override("font_color", HudFx.C_TEXT if level > 0 else HudFx.C_DIM)
 
 
 # ---------------------------------------------------------------- Этап B: действия вкладок
@@ -1199,13 +1268,13 @@ func _refresh_colonist_panel() -> void:
 		_colonist_satiety_bar.self_modulate = Color.WHITE
 		_set_hud_bar_color(_colonist_satiety_bar, Color("#4d6377"))
 		_colonist_hunger_label.text = "Голод: —"
-		_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		_colonist_hunger_label.add_theme_color_override("font_color", HudFx.C_DIM)
 		if _colonist_hp_bar != null:
 			_colonist_hp_bar.value = 0.0
 			_set_hud_bar_color(_colonist_hp_bar, Color("#4d6377"))
 		if _colonist_hp_label != null:
 			_colonist_hp_label.text = "Здоровье: —"
-			_colonist_hp_label.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+			_colonist_hp_label.add_theme_color_override("font_color", HudFx.C_DIM)
 		_colonist_schedule.text = ""
 		_colonist_reason.text = ""
 		_refresh_colonist_editor(null)
@@ -1230,13 +1299,13 @@ func _refresh_colonist_panel() -> void:
 		_set_hud_bar_color(_colonist_hp_bar, hp_col)
 	if _colonist_hp_label != null:
 		_colonist_hp_label.text = "Здоровье: %d / %d  ·  %d%%" % [roundi(u.hp), roundi(u.max_hp), roundi(hp_frac * 100.0)]
-		_colonist_hp_label.add_theme_color_override("font_color", UiTheme.WARN if hp_frac <= 0.25 else UiTheme.TEXT)
+		_colonist_hp_label.add_theme_color_override("font_color", UiTheme.WARN if hp_frac <= 0.25 else HudFx.C_TEXT)
 	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
 	_colonist_satiety_bar.self_modulate = Color.WHITE
 	_set_hud_bar_color(_colonist_satiety_bar, Color("#d64545").lerp(Color("#67c23a"), clampf(u.satiety, 0.0, 1.0)))
 	_colonist_hunger_label.text = "Голод: %d%%" % hunger_pct(u.satiety)
 	var thr: float = float(data.needs_cfg("satiety").get("hunger_threshold", 0.6))
-	_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.WARN if u.satiety < thr else UiTheme.TEXT)
+	_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.WARN if u.satiety < thr else HudFx.C_TEXT)
 	_colonist_schedule.text = schedule_text(u)
 	var reason: String = _colonist_reason_text(u)
 	_colonist_reason.text = reason
@@ -1257,6 +1326,7 @@ func _refresh_colonist_editor(u: Unit) -> void:
 
 
 func _refresh_schedule_editor(u: Unit) -> void:
+	var week_names: Array[String] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 	for kind: Variant in _schedule_day_buttons.keys():
 		var db: Button = _schedule_day_buttons[kind] as Button
 		db.button_pressed = _schedule_week_day < 0 and String(kind) == _schedule_day_kind
@@ -1268,29 +1338,104 @@ func _refresh_schedule_editor(u: Unit) -> void:
 		pb.button_pressed = is_brush
 		_style_block_button(pb, String(block_id), is_brush)
 	var editable: bool = u != null and u.owner == LOCAL_PLAYER
+	if _schedule_active_label != null:
+		if _schedule_week_day >= 0:
+			_schedule_active_label.text = week_names[clampi(_schedule_week_day, 0, 6)]
+		else:
+			_schedule_active_label.text = "Будни" if _schedule_day_kind == Unit.DAY_KIND_WEEKDAY else "Выходные"
 	for hour: int in range(_schedule_hour_buttons.size()):
 		var hb: Button = _schedule_hour_buttons[hour]
 		var block: String = ""
 		if u != null:
 			block = u.weekly_block_at(_schedule_week_day, hour, data) if _schedule_week_day >= 0 else u.schedule_block_at(_schedule_day_kind, hour)
-		hb.text = "%02d" % hour
+		hb.text = ""
 		hb.disabled = not editable or block == ""
 		hb.button_pressed = false
-		_style_block_button(hb, block, false)
+		_style_schedule_cell(hb, block, editable)
 		if u != null and block != "":
+			var day_word: String = _day_kind_title(_schedule_day_kind)
+			if _schedule_week_day >= 0:
+				day_word = "%s (свой день)" % week_names[clampi(_schedule_week_day, 0, 6)]
 			hb.tooltip_text = "%s, %02d:00 — %s. Клик поставит: %s." % [
-				_day_kind_title(_schedule_day_kind), hour, data.schedule_block_title(block),
+				day_word, hour, data.schedule_block_title(block),
 				data.schedule_block_title(_schedule_brush)]
 		else:
 			hb.tooltip_text = "%02d:00" % hour
+	# Превью шаблонов: при редактировании шаблона показываем второй шаблон,
+	# при редактировании своего дня недели — оба шаблона для сравнения.
+	for pr: Variant in _schedule_preview_rows:
+		var prd: Dictionary = pr as Dictionary
+		var kk: String = String(prd.get("kind", ""))
+		var prow: Control = prd.get("row") as Control
+		if prow != null:
+			prow.visible = _schedule_week_day >= 0 or kk != _schedule_day_kind
+		var tmpl: Array = data.day_kind_entry(kk).get("template", []) as Array
+		var pcells: Array = prd.get("cells", []) as Array
+		for hour2: int in range(pcells.size()):
+			var cell: Panel = pcells[hour2] as Panel
+			var b: String = String(tmpl[hour2]) if hour2 < tmpl.size() else ""
+			cell.add_theme_stylebox_override("panel", _schedule_cell_box(_schedule_color(b) if b != "" else Color("#22323d"), 2, false))
+	if _schedule_hours_header != null:
+		_schedule_hours_header.queue_redraw()
 	if _schedule_hint != null:
 		if u == null:
 			_schedule_hint.text = "Выберите колониста, чтобы редактировать его расписание."
 		elif not editable:
 			_schedule_hint.text = "Расписание чужого колониста доступно только для просмотра."
 		else:
-			_schedule_hint.text = "Клик по часу ставит блок «%s». Сон — не меньше %d ч в сутки." % [
+			_schedule_hint.text = "Клик по ячейке ставит блок «%s». Сон — не меньше %d ч в сутки. Будни/Выходные — шаблоны; выберите день недели, чтобы задать свой." % [
 				data.schedule_block_title(_schedule_brush), data.min_sleep_hours_per_day()]
+
+
+## Маленькая ячейка timetable-сетки: без отступов, с рамкой и скруглением.
+func _schedule_cell_box(bg: Color, radius: int = 3, bordered: bool = false, border: Color = Color(1, 1, 1, 0.0)) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = bg
+	if bordered:
+		sb.border_color = border
+		sb.set_border_width_all(1)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = 0
+	sb.content_margin_right = 0
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	return sb
+
+
+## Ячейка часа: цвет блока, при наведении — мятная рамка; disabled — приглушённая.
+func _style_schedule_cell(button: Button, block: String, editable: bool) -> void:
+	if button == null:
+		return
+	var base: Color = _schedule_color(block) if block != "" else Color("#22323d")
+	if not editable:
+		base = base.darkened(0.5)
+	var border: Color = base.lightened(0.18)
+	button.add_theme_stylebox_override("normal", _schedule_cell_box(base, 3, true, border))
+	button.add_theme_stylebox_override("hover", _schedule_cell_box(base.lightened(0.18), 3, true, HudFx.C_MINT))
+	button.add_theme_stylebox_override("pressed", _schedule_cell_box(base.lightened(0.08), 3, true, HudFx.C_MINT))
+	button.add_theme_stylebox_override("focus", _schedule_cell_box(base, 3, true, border))
+	button.add_theme_stylebox_override("disabled", _schedule_cell_box(base, 3, true, border))
+
+
+## Подписи часов 0..24 над timetable-сеткой (выровнены по 24 ячейкам).
+func _draw_schedule_hours(header: Control) -> void:
+	if header == null:
+		return
+	var w: float = header.size.x
+	if w <= 20.0:
+		return
+	var f: Font = header.get_theme_font("font", "Label")
+	if f == null:
+		return
+	var cell_w: float = (w - 23.0) / 24.0
+	for h: int in [0, 3, 6, 9, 12, 15, 18, 21]:
+		var txt: String = str(h)
+		var tw: float = f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		var cx: float = float(h) * (cell_w + 1.0) + cell_w * 0.5
+		header.draw_string(f, Vector2(cx - tw * 0.5, 11.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(HudFx.C_DIM, 0.9))
+	var t24: String = "24"
+	var tw24: float = f.get_string_size(t24, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+	header.draw_string(f, Vector2(w - tw24, 11.0), t24, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(HudFx.C_DIM, 0.9))
 
 
 func _day_kind_title(day_kind: String) -> String:
@@ -1918,8 +2063,8 @@ func _draw_grid() -> void:
 	if _dragging:
 		var a: Vector2 = Vector2(minf(_drag_start.x, _drag_now.x), minf(_drag_start.y, _drag_now.y))
 		var b: Vector2 = Vector2(maxf(_drag_start.x, _drag_now.x), maxf(_drag_start.y, _drag_now.y))
-		gs.draw_rect(Rect2(a, b - a), Color(UiTheme.ACCENT, 0.25), true)
-		gs.draw_rect(Rect2(a, b - a), UiTheme.ACCENT, false, 1.5)
+		gs.draw_rect(Rect2(a, b - a), Color(HudFx.C_MINT, 0.22), true)
+		gs.draw_rect(Rect2(a, b - a), HudFx.C_MINT, false, 1.5)
 	_draw_tooltip(gs, sector, view)
 
 

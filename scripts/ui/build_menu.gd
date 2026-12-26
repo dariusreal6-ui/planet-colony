@@ -9,6 +9,7 @@ signal building_chosen(type_id: String)
 signal closed
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
+const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
 const ORDER: Array[String] = ["house", "farm", "workshop", "research_center", "mine"]
 const ICONS: Dictionary = {
 	"house": "icon_skill_construction",
@@ -72,7 +73,7 @@ func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.custom_minimum_size = Vector2(1000, 0)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.065, 0.09, 0.985), Color(0.914, 0.875, 0.776, 0.3), 18, 22, 16, 20))
+	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.985), HudFx.C_BORDER, 18, 22, 16, 20))
 	center.add_child(_panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -87,12 +88,12 @@ func _build() -> void:
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.add_theme_constant_override("separation", 2)
 	head.add_child(title_col)
-	var title: Label = UiTheme.label("СТРОИТЕЛЬСТВО", 22, UiTheme.ACCENT)
+	var title: Label = UiTheme.label("СТРОИТЕЛЬСТВО", 22, HudFx.C_TEXT)
 	var display_font: Font = UiTheme.display_font()
 	if display_font != null:
 		title.add_theme_font_override("font", display_font)
 	title_col.add_child(title)
-	var subtitle: Label = UiTheme.label("Выберите здание, затем укажите свободную клетку рядом с колонией. Стоимость спишется сразу.", 12, UiTheme.TEXT_DIM)
+	var subtitle: Label = UiTheme.label("Выберите здание, затем укажите свободную клетку рядом с колонией. Стоимость спишется сразу.", 13, HudFx.C_DIM)
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	subtitle.custom_minimum_size = Vector2(430, 0)
 	title_col.add_child(subtitle)
@@ -100,9 +101,9 @@ func _build() -> void:
 	var stock_chip: PanelContainer = PanelContainer.new()
 	stock_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stock_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0c1c2a"), Color(0.914, 0.875, 0.776, 0.22), 9, 12, 7, 0))
+	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0d1e28"), HudFx.C_BORDER, 9, 12, 7, 0))
 	head.add_child(stock_chip)
-	_stock_label = UiTheme.label("Склад: —", 12, UiTheme.ACCENT)
+	_stock_label = UiTheme.label("Склад: —", 13, HudFx.C_MINT)
 	stock_chip.add_child(_stock_label)
 
 	_close_btn = Button.new()
@@ -133,7 +134,7 @@ func _build() -> void:
 	_make_tip_card()
 
 	# ---------------- Нижняя строка
-	_notice_label = UiTheme.label("Работники с приоритетом «Строительство» подключатся к стройке сами. ПКМ по зданию — назначить колонистов.", 11, UiTheme.TEXT_DIM)
+	_notice_label = UiTheme.label("Работники с приоритетом «Строительство» подключатся к стройке сами. ПКМ по зданию — назначить колонистов.", 12, HudFx.C_DIM)
 	_notice_label.clip_text = true
 	_notice_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_notice_label.custom_minimum_size = Vector2(600, 18)
@@ -158,11 +159,9 @@ func _make_card(type_id: String) -> void:
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(hb)
 
-	var icon: TextureRect = TextureRect.new()
-	icon.texture = HudFx.icon_scaled(faction_id, String(ICONS.get(type_id, "icon_skill_construction")), 58)
-	icon.custom_minimum_size = Vector2(58, 58)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var icon: Control = BuildingGlyph.new()
+	icon.kind = type_id
+	icon.custom_minimum_size = Vector2(54, 54)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(icon)
@@ -177,7 +176,7 @@ func _make_card(type_id: String) -> void:
 	top.add_theme_constant_override("separation", 6)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(top)
-	var title: Label = UiTheme.label(String(entry.get("title", type_id)), 16, UiTheme.TEXT)
+	var title: Label = UiTheme.label(String(entry.get("title", type_id)), 17, HudFx.C_TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.clip_text = true
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -186,14 +185,14 @@ func _make_card(type_id: String) -> void:
 	badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge_box.add_theme_stylebox_override("panel", _badge_style(true))
 	top.add_child(badge_box)
-	var badge: Label = UiTheme.label("ДОСТУПНО", 9, Color("#c9f7dd"))
+	var badge: Label = UiTheme.label("ДОСТУПНО", 10, Color("#c9f3e7"))
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge_box.add_child(badge)
 
-	var desc: Label = UiTheme.label(String(TIPS.get(type_id, entry.get("description", ""))), 11, UiTheme.TEXT_DIM)
+	var desc: Label = UiTheme.label(String(TIPS.get(type_id, entry.get("description", ""))), 12, HudFx.C_DIM)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.max_lines_visible = 2
-	desc.custom_minimum_size = Vector2(330, 30)
+	desc.custom_minimum_size = Vector2(330, 34)
 	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(desc)
 
@@ -201,16 +200,16 @@ func _make_card(type_id: String) -> void:
 	cost_row.add_theme_constant_override("separation", 8)
 	cost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(cost_row)
-	var cost: Label = UiTheme.label("Стоимость: " + _format_cost(entry.get("cost", {}) as Dictionary), 11, UiTheme.TEXT)
+	var cost: Label = UiTheme.label("Стоимость: " + _format_cost(entry.get("cost", {}) as Dictionary), 12, HudFx.C_TEXT)
 	cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cost.clip_text = true
 	cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_row.add_child(cost)
-	var time_lbl: Label = UiTheme.label("Стройка: %.0f с" % float(entry.get("work", 0.0)), 11, UiTheme.ACCENT_DIM)
+	var time_lbl: Label = UiTheme.label("Стройка: %.0f с" % float(entry.get("work", 0.0)), 12, HudFx.C_DIM)
 	time_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_row.add_child(time_lbl)
 
-	var req: Label = UiTheme.label(_requirements_text(type_id, entry), 10, UiTheme.TEXT_DIM)
+	var req: Label = UiTheme.label(_requirements_text(type_id, entry), 11, HudFx.C_DIM)
 	req.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	req.custom_minimum_size = Vector2(330, 0)
 	req.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -220,7 +219,7 @@ func _make_card(type_id: String) -> void:
 	foot.add_theme_constant_override("separation", 6)
 	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(foot)
-	var reason: Label = UiTheme.label("", 10, UiTheme.WARN)
+	var reason: Label = UiTheme.label("", 11, UiTheme.WARN)
 	reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reason.clip_text = true
 	reason.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -228,9 +227,9 @@ func _make_card(type_id: String) -> void:
 	foot.add_child(reason)
 	var btn: Button = Button.new()
 	btn.text = "Выбрать"
-	btn.custom_minimum_size = Vector2(98, 28)
+	btn.custom_minimum_size = Vector2(104, 29)
 	btn.tooltip_text = "Выбрать здание и указать клетку"
-	HudFx.accent_button(btn, 12)
+	HudFx.accent_button(btn, 13)
 	HudFx.wire_button(btn)
 	btn.pressed.connect(_choose.bind(type_id))
 	foot.add_child(btn)
@@ -247,17 +246,17 @@ func _make_tip_card() -> void:
 	card.custom_minimum_size = Vector2(0, 150)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0a1622"), Color(0.914, 0.875, 0.776, 0.12), 12, 14, 10, 0))
+	card.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0b1820"), HudFx.C_BORDER, 12, 14, 10, 0))
 	_grid.add_child(card)
 	var v: VBoxContainer = VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(v)
-	var title: Label = UiTheme.label("Как строить", 13, UiTheme.ACCENT)
+	var title: Label = UiTheme.label("Как строить", 14, HudFx.C_MINT)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(title)
 	var text: String = "1.  Нажмите «Выбрать» — включится режим размещения.\n2.  Укажите свободную клетку рядом с колонией (ЛКМ).\n3.  Стоимость спишется сразу, строители подключатся сами.\n\nПКМ по недостроенному зданию — назначить выбранных колонистов. ПКМ по готовому — назначить работников на рецепт.\n\nРудник ставится только на гекс с рудой (железо, металлы, уголь)."
-	var body: Label = UiTheme.label(text, 10, UiTheme.TEXT_DIM)
+	var body: Label = UiTheme.label(text, 11, HudFx.C_DIM)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.custom_minimum_size = Vector2(400, 0)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -267,8 +266,8 @@ func _make_tip_card() -> void:
 
 func _badge_style(ok: bool) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
-	sb.bg_color = Color("#1d5540") if ok else Color("#4a2a1f")
-	sb.border_color = Color("#5bb98a") if ok else Color("#b5674f")
+	sb.bg_color = Color("#173b33") if ok else Color("#3c2224")
+	sb.border_color = Color("#4d9d82") if ok else Color("#8f4b48")
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(6)
 	sb.content_margin_left = 7
@@ -279,15 +278,15 @@ func _badge_style(ok: bool) -> StyleBoxFlat:
 
 
 func _card_style(available: bool, hovered: bool) -> StyleBoxFlat:
-	var bg: Color = Color("#0f2331") if available else Color("#0b1621")
-	var border: Color = Color(0.914, 0.875, 0.776, 0.22) if available else Color(0.914, 0.875, 0.776, 0.09)
+	var bg: Color = Color("#0f222c") if available else Color("#0b161e")
+	var border: Color = HudFx.C_BORDER if available else Color(1.0, 1.0, 1.0, 0.05)
 	if hovered:
 		if available:
-			bg = Color("#173245")
-			border = UiTheme.ACCENT
+			bg = Color("#15313b")
+			border = HudFx.C_BORDER_HOT
 		else:
-			bg = Color("#0f1c28")
-			border = Color(0.914, 0.875, 0.776, 0.2)
+			bg = Color("#0f1c25")
+			border = Color(1.0, 1.0, 1.0, 0.12)
 	return HudFx.panel_style(bg, border, 12, 14, 10, 6)
 
 
@@ -355,7 +354,7 @@ func _set_notice(text: String, warn: bool) -> void:
 		return
 	_notice_label.text = text
 	_notice_label.tooltip_text = text
-	_notice_label.add_theme_color_override("font_color", UiTheme.WARN if warn else UiTheme.TEXT_DIM)
+	_notice_label.add_theme_color_override("font_color", UiTheme.WARN if warn else HudFx.C_DIM)
 
 
 func _colony_in_sector(world: WorldState) -> Colony:
@@ -397,25 +396,25 @@ func refresh(world: WorldState, sector_id: int, player_id: int = 1) -> void:
 		var root: PanelContainer = card.get("root") as PanelContainer
 		var badge: Label = card.get("badge") as Label
 		var badge_box: PanelContainer = card.get("badge_box") as PanelContainer
-		var icon: TextureRect = card.get("icon") as TextureRect
+		var icon: Control = card.get("icon") as Control
 		var title: Label = card.get("title") as Label
 		var cost: Label = card.get("cost") as Label
 		var reason: Label = card.get("reason") as Label
 		var btn: Button = card.get("btn") as Button
 		badge.text = "ДОСТУПНО" if ok else "НЕДОСТУПНО"
-		badge.add_theme_color_override("font_color", Color("#c9f7dd") if ok else Color("#ffc7b5"))
+		badge.add_theme_color_override("font_color", Color("#c9f3e7") if ok else Color("#ffd1cc"))
 		badge_box.add_theme_stylebox_override("panel", _badge_style(ok))
 		icon.modulate = Color(1, 1, 1, 1) if ok else Color(1, 1, 1, 0.45)
-		title.add_theme_color_override("font_color", UiTheme.TEXT if ok else Color("#b9c2cc"))
-		cost.add_theme_color_override("font_color", UiTheme.TEXT if ok else UiTheme.WARN)
+		title.add_theme_color_override("font_color", HudFx.C_TEXT if ok else HudFx.C_DIM)
+		cost.add_theme_color_override("font_color", HudFx.C_TEXT if ok else UiTheme.WARN)
 		reason.text = "" if ok else reason_text
 		btn.disabled = not ok
 		btn.text = "Выбрать" if ok else "Недоступно"
 		if ok:
-			HudFx.accent_button(btn, 12)
+			HudFx.accent_button(btn, 13)
 			btn.tooltip_text = "Выбрать «%s» и указать клетку на карте" % String(entry.get("title", type_id))
 		else:
-			HudFx.outline_button(btn, 12)
+			HudFx.outline_button(btn, 13)
 			btn.tooltip_text = reason_text
 		var tip: String = "%s\nСтоимость: %s. Стройка: %.0f с.\n%s" % [
 			String(TIPS.get(type_id, entry.get("description", ""))),

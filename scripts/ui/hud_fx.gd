@@ -5,6 +5,19 @@ extends RefCounted
 
 const HOVER_TINT: Color = Color(1.12, 1.09, 1.02, 1.0)
 
+## Спокойная палитра нового HUD: холодный графит + мятный акцент, без золотых рамок.
+const C_TEXT: Color = Color("#e8efea")
+const C_DIM: Color = Color("#9fafab")
+const C_MINT: Color = Color("#8bdbca")
+const C_MINT_DIM: Color = Color("#5fa99c")
+const C_BORDER: Color = Color(1.0, 1.0, 1.0, 0.09)
+const C_BORDER_HOT: Color = Color(0.545, 0.863, 0.796, 0.42)
+const C_PANEL: Color = Color(0.035, 0.07, 0.092, 0.94)
+const C_TEAL: Color = Color("#2a6a63")
+const C_TEAL_HOT: Color = Color("#347f76")
+const C_GREEN: Color = Color("#5fc48f")
+const C_RED: Color = Color("#c95852")
+
 
 ## Повесить мягкий hover/press-отклик на любую кнопку (в т.ч. уже оформленную темой).
 static func wire_button(button: BaseButton) -> void:
@@ -95,20 +108,20 @@ static func outline_button(button: Button, font_size: int = 12) -> void:
 		return
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", font_size)
-	var normal: StyleBoxFlat = _btn_box(Color("#0c1a27"), Color(0.914, 0.875, 0.776, 0.34), 9, 11, 6)
-	var hover: StyleBoxFlat = _btn_box(Color("#152b3c"), UiTheme.ACCENT, 9, 11, 6)
-	var pressed: StyleBoxFlat = _btn_box(UiTheme.ACCENT, UiTheme.ACCENT, 9, 11, 6)
+	var normal: StyleBoxFlat = _btn_box(Color("#0e1c25"), C_BORDER, 9, 11, 6)
+	var hover: StyleBoxFlat = _btn_box(Color("#162c36"), C_BORDER_HOT, 9, 11, 6)
+	var pressed: StyleBoxFlat = _btn_box(Color("#1e3e47"), C_MINT_DIM, 9, 11, 6)
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", pressed)
 	button.add_theme_stylebox_override("focus", normal)
-	button.add_theme_stylebox_override("disabled", _btn_box(Color("#0a1119"), Color(0.914, 0.875, 0.776, 0.08), 9, 11, 6))
-	button.add_theme_color_override("font_color", UiTheme.ACCENT)
-	button.add_theme_color_override("font_hover_color", UiTheme.ACCENT)
-	button.add_theme_color_override("font_pressed_color", UiTheme.INK)
-	button.add_theme_color_override("font_focus_color", UiTheme.ACCENT)
-	button.add_theme_color_override("font_hover_pressed_color", UiTheme.INK)
-	button.add_theme_color_override("font_disabled_color", UiTheme.TEXT_DIM)
+	button.add_theme_stylebox_override("disabled", _btn_box(Color("#0a1119"), Color(1.0, 1.0, 1.0, 0.05), 9, 11, 6))
+	button.add_theme_color_override("font_color", C_TEXT)
+	button.add_theme_color_override("font_hover_color", Color("#f2fffb"))
+	button.add_theme_color_override("font_pressed_color", Color("#f2fffb"))
+	button.add_theme_color_override("font_focus_color", C_TEXT)
+	button.add_theme_color_override("font_hover_pressed_color", Color("#f2fffb"))
+	button.add_theme_color_override("font_disabled_color", Color(C_DIM, 0.6))
 
 
 ## Основная акцентная (золотая) кнопка — «Строительство», «Начать исследование».
@@ -117,17 +130,18 @@ static func accent_button(button: Button, font_size: int = 13) -> void:
 		return
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", font_size)
-	var normal: StyleBoxFlat = _btn_box(UiTheme.ACCENT, UiTheme.ACCENT, 9, 12, 6)
-	var hover: StyleBoxFlat = _btn_box(Color("#ffe7ad"), Color("#fff6dc"), 9, 12, 6)
-	var pressed: StyleBoxFlat = _btn_box(UiTheme.ACCENT_DIM, UiTheme.ACCENT, 9, 12, 6)
+	# Заметная, но спокойная основная кнопка: приглушённый тил, без золота.
+	var normal: StyleBoxFlat = _btn_box(C_TEAL, Color(1.0, 1.0, 1.0, 0.12), 9, 12, 6)
+	var hover: StyleBoxFlat = _btn_box(C_TEAL_HOT, C_MINT, 9, 12, 6)
+	var pressed: StyleBoxFlat = _btn_box(Color("#204f4a"), C_MINT_DIM, 9, 12, 6)
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", pressed)
 	button.add_theme_stylebox_override("focus", normal)
-	button.add_theme_stylebox_override("disabled", _btn_box(Color("#3a3426"), Color(0.914, 0.875, 0.776, 0.12), 9, 12, 6))
+	button.add_theme_stylebox_override("disabled", _btn_box(Color("#17272c"), Color(1.0, 1.0, 1.0, 0.06), 9, 12, 6))
 	for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		button.add_theme_color_override(key, UiTheme.INK)
-	button.add_theme_color_override("font_disabled_color", UiTheme.TEXT_DIM)
+		button.add_theme_color_override(key, Color("#f2fffb"))
+	button.add_theme_color_override("font_disabled_color", Color(C_DIM, 0.6))
 
 
 ## Плоская "ссылка" для календаря/мелких служебных кнопок HUD.
@@ -143,10 +157,54 @@ static func link_button(button: Button, font_size: int = 11) -> void:
 	empty.content_margin_bottom = 0
 	for key: String in ["normal", "hover", "pressed", "focus", "disabled"]:
 		button.add_theme_stylebox_override(key, empty)
-	button.add_theme_color_override("font_color", UiTheme.ACCENT_DIM)
-	button.add_theme_color_override("font_hover_color", UiTheme.ACCENT)
-	button.add_theme_color_override("font_pressed_color", UiTheme.TEXT)
-	button.add_theme_color_override("font_focus_color", UiTheme.ACCENT_DIM)
+	button.add_theme_color_override("font_color", C_DIM)
+	button.add_theme_color_override("font_hover_color", C_MINT)
+	button.add_theme_color_override("font_pressed_color", C_TEXT)
+	button.add_theme_color_override("font_focus_color", C_DIM)
+
+
+## Спокойная тёмная кнопка (правая панель, вкладки, обычные действия) без золота.
+static func calm_button(button: Button, font_size: int = 12) -> void:
+	if button == null:
+		return
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", font_size)
+	var normal: StyleBoxFlat = _btn_box(Color("#0e1c25"), C_BORDER, 8, 9, 5)
+	var hover: StyleBoxFlat = _btn_box(Color("#162c36"), C_BORDER_HOT, 8, 9, 5)
+	var pressed: StyleBoxFlat = _btn_box(Color("#1d3f48"), C_MINT_DIM, 8, 9, 5)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", normal)
+	button.add_theme_stylebox_override("disabled", _btn_box(Color("#0a141b"), Color(1.0, 1.0, 1.0, 0.04), 8, 9, 5))
+	for key: String in ["font_color", "font_hover_color", "font_focus_color"]:
+		button.add_theme_color_override(key, C_TEXT)
+	for key: String in ["font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(key, Color("#effffa"))
+	button.add_theme_color_override("font_disabled_color", Color(C_DIM, 0.55))
+
+
+## Вкладка-переключатель: тёмная в покое, мятная подсветка у активной (не золото).
+static func tab_button(button: Button, font_size: int = 12) -> void:
+	if button == null:
+		return
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", font_size)
+	var normal: StyleBoxFlat = _btn_box(Color(1.0, 1.0, 1.0, 0.035), Color(1.0, 1.0, 1.0, 0.06), 8, 8, 5)
+	var hover: StyleBoxFlat = _btn_box(Color(1.0, 1.0, 1.0, 0.07), C_BORDER_HOT, 8, 8, 5)
+	var pressed: StyleBoxFlat = _btn_box(Color("#1c3f48"), Color("#65b9aa"), 8, 8, 5)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("hover_pressed", pressed)
+	button.add_theme_stylebox_override("focus", normal)
+	button.add_theme_stylebox_override("disabled", _btn_box(Color("#0a141b"), Color(1.0, 1.0, 1.0, 0.04), 8, 8, 5))
+	for key: String in ["font_color", "font_focus_color"]:
+		button.add_theme_color_override(key, C_DIM)
+	button.add_theme_color_override("font_hover_color", C_TEXT)
+	button.add_theme_color_override("font_pressed_color", Color("#eafffa"))
+	button.add_theme_color_override("font_hover_pressed_color", Color("#eafffa"))
+	button.add_theme_color_override("font_disabled_color", Color(C_DIM, 0.5))
 
 
 ## Универсальный тёмный StyleBox с тенью (для плавающих панелей HUD).

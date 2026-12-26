@@ -12,6 +12,7 @@ signal build_requested(type_id: String)
 ## Открыть модальное древо технологий (кнопка на вкладке «Наука»).
 signal tech_tree_requested
 
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const INNER_W: float = 330.0
 ## Верхняя панель HUD заканчивается на y=78; панель начинается ниже и не наезжает на неё.
 const TOP_OFFSET: float = 88.0
@@ -83,6 +84,7 @@ func _build() -> void:
 	_header_btn.custom_minimum_size = Vector2(INNER_W, 32)
 	_header_btn.add_theme_font_size_override("font_size", 13)
 	_header_btn.tooltip_text = "Производство: мастерская, рецепты, исследовательский центр. Наука: технологии."
+	HudFx.calm_button(_header_btn, 13)
 	_header_btn.pressed.connect(_on_header_pressed)
 	col.add_child(_header_btn)
 
@@ -128,11 +130,12 @@ func _small_button(text_value: String, width: float, height: float, font_size: i
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(width, height)
 	b.add_theme_font_size_override("font_size", font_size)
+	HudFx.calm_button(b, font_size)
 	return b
 
 
 func _section_label(text_value: String) -> Label:
-	return UiTheme.label(text_value, 13, UiTheme.ACCENT)
+	return UiTheme.label(text_value, 13, HudFx.C_MINT)
 
 
 func _hint_label(text_value: String) -> Label:
@@ -182,7 +185,7 @@ func _build_research_box() -> VBoxContainer:
 	_research_current_bar.show_percentage = false
 	_research_current_bar.custom_minimum_size = Vector2(INNER_W, 12)
 	_research_current_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style_progress(_research_current_bar, UiTheme.ACCENT)
+	_style_progress(_research_current_bar, HudFx.C_MINT)
 	box.add_child(_research_current_bar)
 	_tech_tree_btn = _small_button("Древо технологий  ▸", INNER_W, 32.0, 12)
 	_tech_tree_btn.tooltip_text = "Открыть древо технологий: узлы, зависимости, стоимость и прогресс исследований"
@@ -199,7 +202,7 @@ func _build_research_box() -> VBoxContainer:
 		tb.focus_mode = Control.FOCUS_NONE
 		tb.custom_minimum_size = Vector2(INNER_W, 48)
 		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		tb.add_theme_font_size_override("font_size", 12)
+		HudFx.calm_button(tb, 12)
 		tb.pressed.connect(_on_research_pressed.bind(tech_id))
 		box.add_child(tb)
 		_tech_buttons[tech_id] = tb
@@ -371,13 +374,13 @@ func _rebuild_building_rows(wanted: Array[Building]) -> void:
 	for b: Building in wanted:
 		var holder: VBoxContainer = VBoxContainer.new()
 		holder.add_theme_constant_override("separation", 2)
-		var title_lbl: Label = UiTheme.label("", 12, UiTheme.ACCENT)
+		var title_lbl: Label = UiTheme.label("", 13, HudFx.C_TEXT)
 		holder.add_child(title_lbl)
 		var status_lbl: Label = UiTheme.label("", 11, UiTheme.TEXT_DIM)
 		status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		status_lbl.custom_minimum_size = Vector2(INNER_W, 0)
 		holder.add_child(status_lbl)
-		var workers_lbl: Label = UiTheme.label("", 11, UiTheme.ACCENT)
+		var workers_lbl: Label = UiTheme.label("", 11, HudFx.C_MINT_DIM)
 		workers_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		workers_lbl.custom_minimum_size = Vector2(INNER_W, 0)
 		holder.add_child(workers_lbl)
@@ -499,7 +502,7 @@ func _refresh_research(world: WorldState) -> void:
 			_research_current_label.text = "Сейчас ничего не изучается. Выберите технологию ниже или откройте древо."
 			_research_current_label.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 			_research_current_bar.value = 0.0
-			_set_progress_color(_research_current_bar, UiTheme.ACCENT_DIM)
+			_set_progress_color(_research_current_bar, HudFx.C_MINT_DIM)
 		else:
 			var active_entry: Dictionary = data.tech_entry(active)
 			var active_need: float = maxf(float(active_entry.get("time", 60.0)), 0.001)
@@ -507,9 +510,9 @@ func _refresh_research(world: WorldState) -> void:
 			var active_frac: float = clampf(active_done / active_need, 0.0, 1.0)
 			var active_pct: int = clampi(roundi(active_frac * 100.0), 1, 100)
 			_research_current_label.text = "Изучается: «%s» — %d%%" % [String(active_entry.get("title", active)), active_pct]
-			_research_current_label.add_theme_color_override("font_color", UiTheme.ACCENT)
+			_research_current_label.add_theme_color_override("font_color", HudFx.C_MINT)
 			_research_current_bar.value = active_frac
-			_set_progress_color(_research_current_bar, UiTheme.ACCENT)
+			_set_progress_color(_research_current_bar, HudFx.C_MINT)
 	for tech_id: Variant in _tech_buttons.keys():
 		var tid: String = String(tech_id)
 		var tb: Button = _tech_buttons[tech_id] as Button
@@ -593,7 +596,7 @@ func _refresh_feedback(world: WorldState) -> void:
 	if r.is_empty() or (typ != Command.BUILD and typ != Command.SET_RECIPE and typ != Command.START_RESEARCH and typ != Command.DISMANTLE_BUILDING):
 		return
 	var ok: bool = bool(r.get("ok", false))
-	_feedback_label.add_theme_color_override("font_color", UiTheme.ACCENT if ok else UiTheme.WARN)
+	_feedback_label.add_theme_color_override("font_color", HudFx.C_MINT if ok else UiTheme.WARN)
 	if ok:
 		if typ == Command.BUILD:
 			var b: Building = world.get_building(int(r.get("building_id", 0)))

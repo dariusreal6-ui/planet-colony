@@ -8,6 +8,8 @@ extends Control
 signal tech_clicked(tech_id: String)
 signal zoom_changed(zoom: float)
 
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
+
 const CARD_W: float = 264.0
 const CARD_H: float = 166.0
 const COL_GAP: float = 82.0
@@ -20,7 +22,7 @@ const ZOOM_MAX: float = 1.45
 
 const COL_RESEARCHED_BG: Color = Color("#102c25")
 const COL_RESEARCHED_BORDER: Color = Color("#6fcf97")
-const COL_ACTIVE_BG: Color = Color("#262414")
+const COL_ACTIVE_BG: Color = Color("#122b2c")
 const COL_AVAILABLE_BG: Color = Color("#0f2537")
 const COL_AVAILABLE_BORDER: Color = Color("#7fb6e8")
 const COL_LOCKED_BG: Color = Color("#0b151f")
@@ -347,7 +349,7 @@ func _draw() -> void:
 		lane.set_border_width_all(1)
 		lane.set_corner_radius_all(14)
 		draw_style_box(lane, Rect2(cx - 14.0, 8.0, CARD_W + 28.0, _content.size.y - 16.0))
-		draw_string(font, Vector2(cx, 30.0), "УРОВЕНЬ %d" % int(col_def.get("level", 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(UiTheme.ACCENT_DIM, 0.9))
+		draw_string(font, Vector2(cx, 30.0), "УРОВЕНЬ %d" % int(col_def.get("level", 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(HudFx.C_MINT_DIM, 0.9))
 
 	# Линии-зависимости со стрелками.
 	for tid: Variant in _rects.keys():
@@ -373,7 +375,7 @@ func _draw_edge(src: Rect2, dst: Rect2, dst_id: String) -> void:
 		col = Color("#6fcf97")
 		width = 2.6
 	elif st == "active":
-		col = UiTheme.ACCENT
+		col = HudFx.C_MINT
 		width = 2.8
 	elif st == "available":
 		col = Color("#7fb6e8")
@@ -435,7 +437,7 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 	var selected: bool = tid == _selected
 	var bg: Color = COL_AVAILABLE_BG
 	var border: Color = COL_AVAILABLE_BORDER
-	var accent: Color = UiTheme.ACCENT
+	var accent: Color = HudFx.C_MINT
 	var badge_text: String = "ДОСТУПНО"
 	var badge_bg: Color = Color("#1b3e5c")
 	var badge_fg: Color = Color("#cfe9ff")
@@ -451,12 +453,12 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 			badge_border = Color("#5bb98a")
 		"active":
 			bg = COL_ACTIVE_BG
-			border = UiTheme.ACCENT
-			accent = UiTheme.ACCENT
+			border = HudFx.C_MINT
+			accent = HudFx.C_MINT
 			badge_text = "ИЗУЧАЕТСЯ"
-			badge_bg = UiTheme.ACCENT
+			badge_bg = HudFx.C_MINT
 			badge_fg = UiTheme.INK
-			badge_border = UiTheme.ACCENT
+			badge_border = HudFx.C_MINT
 		"locked":
 			bg = COL_LOCKED_BG
 			border = COL_LOCKED_BORDER
@@ -469,7 +471,7 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 		bg = bg.lightened(0.07)
 		border = border.lightened(0.2)
 	if selected:
-		border = UiTheme.ACCENT
+		border = HudFx.C_MINT
 
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg

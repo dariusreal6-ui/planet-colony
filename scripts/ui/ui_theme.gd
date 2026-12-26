@@ -23,6 +23,26 @@ const FONT_BODY_PATH: String = "res://assets/fonts/Manrope.ttf"
 const FONT_DISPLAY_PATH: String = "res://assets/fonts/Unbounded.ttf"
 
 static var _display_font: Font = null
+static var _ui_fonts: Dictionary = {}
+
+
+## Плотный читаемый системный шрифт для HUD (Segoe UI / Inter / Noto Sans / Arial).
+## Вес 600 (semibold) даёт более чёткие штрихи, чем прежний тонкий Manrope;
+## сглаживание — grayscale + субпиксельное позиционирование, лёгкий хинтинг.
+## Кэшируется по весу; API UiTheme не меняется.
+static func ui_font(weight: int = 600) -> Font:
+	var key: int = clampi(weight, 100, 900)
+	if _ui_fonts.has(key):
+		return _ui_fonts[key] as Font
+	var sf: SystemFont = SystemFont.new()
+	sf.font_names = PackedStringArray(["Segoe UI", "Inter", "Noto Sans", "Arial", "DejaVu Sans"])
+	sf.font_weight = key
+	sf.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	sf.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
+	sf.hinting = TextServer.HINTING_LIGHT
+	sf.allow_system_fallback = true
+	_ui_fonts[key] = sf
+	return sf
 
 
 static func _font(path: String) -> Font:
@@ -42,7 +62,8 @@ static func display_font() -> Font:
 static func build() -> Theme:
 	var theme: Theme = Theme.new()
 	theme.default_font_size = 15
-	var body: Font = _font(FONT_BODY_PATH)
+	# HUD-типографика: плотный системный semibold вместо тонкого Manrope.
+	var body: Font = ui_font(600)
 	if body != null:
 		theme.default_font = body
 
@@ -115,4 +136,7 @@ static func label(text: String, font_size: int = 16, color: Color = TEXT) -> Lab
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
+	# Крупные заголовки — жирнее, чтобы не выглядели разреженными.
+	if font_size >= 18:
+		l.add_theme_font_override("font", ui_font(700))
 	return l

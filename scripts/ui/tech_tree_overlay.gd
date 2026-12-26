@@ -14,7 +14,7 @@ const DEFAULT_HINT: String = "Кликните по доступной техн�
 const LEGEND: Array[Dictionary] = [
 	{"title": "изучено", "color": Color("#6fcf97")},
 	{"title": "доступно", "color": Color("#7fb6e8")},
-	{"title": "изучается", "color": Color("#ffd98a")},
+	{"title": "изучается", "color": Color("#8bdbca")},
 	{"title": "заблокировано", "color": Color("#7d8b99")},
 ]
 
@@ -78,7 +78,7 @@ func _build() -> void:
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.add_theme_constant_override("separation", 2)
 	head.add_child(title_col)
-	var title: Label = UiTheme.label("ДРЕВО ТЕХНОЛОГИЙ", 22, UiTheme.ACCENT)
+	var title: Label = UiTheme.label("ДРЕВО ТЕХНОЛОГИЙ", 22, HudFx.C_MINT)
 	var display_font: Font = UiTheme.display_font()
 	if display_font != null:
 		title.add_theme_font_override("font", display_font)
@@ -93,7 +93,7 @@ func _build() -> void:
 	stock_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0c1c2a"), Color(0.914, 0.875, 0.776, 0.22), 9, 12, 7, 0))
 	head.add_child(stock_chip)
-	_stock_label = UiTheme.label("Очки исследований: 0.0", 13, UiTheme.ACCENT)
+	_stock_label = UiTheme.label("Очки исследований: 0.0", 13, HudFx.C_MINT)
 	stock_chip.add_child(_stock_label)
 
 	_close_btn = Button.new()
@@ -162,7 +162,7 @@ func _build() -> void:
 	minus_btn.pressed.connect(func() -> void: _canvas.zoom_by(1.0 / 1.15))
 	foot.add_child(minus_btn)
 
-	_zoom_label = UiTheme.label("100%", 11, UiTheme.ACCENT)
+	_zoom_label = UiTheme.label("100%", 11, HudFx.C_MINT)
 	_zoom_label.custom_minimum_size = Vector2(42, 0)
 	_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_zoom_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -239,7 +239,7 @@ func _set_notice(text: String, kind: int) -> void:
 	_notice_label.text = text
 	_notice_label.tooltip_text = text
 	if kind == 1:
-		_notice_label.add_theme_color_override("font_color", UiTheme.ACCENT)
+		_notice_label.add_theme_color_override("font_color", HudFx.C_MINT)
 	elif kind == 2:
 		_notice_label.add_theme_color_override("font_color", UiTheme.WARN)
 	else:

@@ -13,6 +13,7 @@ signal tech_tree_requested
 const BAR_TOP: float = 8.0
 const BAR_HEIGHT: float = 70.0
 const HudResearchBar = preload("res://scripts/ui/hud_research_bar.gd")
+const HudTimeSquares = preload("res://scripts/ui/hud_time_squares.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var session: GameSession = null
@@ -20,13 +21,12 @@ var data: GameData = null
 var faction_id: String = "human"
 
 var map_btn: Button = null
-var calendar_btn: Button = null
 var sector_label: Label = null
 var hud_label: Label = null
 var stock_label: Label = null
 var research_bar: Control = null
 var tree_btn: Button = null
-var time_panel: TimePanel = null
+var time_panel: Control = null
 
 
 func setup(p_session: GameSession, p_data: GameData, p_faction: String = "human") -> void:
@@ -44,7 +44,7 @@ func setup(p_session: GameSession, p_data: GameData, p_faction: String = "human"
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	custom_minimum_size = Vector2(0.0, BAR_HEIGHT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.031, 0.067, 0.102, 0.91), Color(0.914, 0.875, 0.776, 0.2), 14, 12, 8, 12))
+	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.94), HudFx.C_BORDER, 14, 12, 6, 12))
 	_build()
 
 
@@ -71,9 +71,10 @@ func _build() -> void:
 	host.add_child(left)
 
 	map_btn = UiTheme.button("Карта", 34)
-	map_btn.custom_minimum_size = Vector2(80, 34)
+	map_btn.custom_minimum_size = Vector2(78, 34)
 	map_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	map_btn.tooltip_text = "Открыть карту планеты [Tab]"
+	HudFx.outline_button(map_btn, 13)
 	map_btn.pressed.connect(func() -> void: map_requested.emit())
 	HudFx.wire_button(map_btn)
 	left.add_child(map_btn)
@@ -85,7 +86,7 @@ func _build() -> void:
 	info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(info_col)
 
-	sector_label = UiTheme.label("", 13, UiTheme.ACCENT)
+	sector_label = UiTheme.label("", 14, HudFx.C_TEXT)
 	sector_label.clip_text = true
 	sector_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	sector_label.custom_minimum_size = Vector2(0, 18)
@@ -93,33 +94,18 @@ func _build() -> void:
 	sector_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_col.add_child(sector_label)
 
-	var date_row: HBoxContainer = HBoxContainer.new()
-	date_row.add_theme_constant_override("separation", 6)
-	date_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_col.add_child(date_row)
-
-	calendar_btn = Button.new()
-	calendar_btn.text = "Календарь"
-	calendar_btn.tooltip_text = "Календарь: день, сезон, погода и время суток"
-	calendar_btn.custom_minimum_size = Vector2(0, 18)
-	calendar_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	HudFx.link_button(calendar_btn, 11)
-	HudFx.wire_button(calendar_btn)
-	calendar_btn.pressed.connect(func() -> void: calendar_requested.emit())
-	date_row.add_child(calendar_btn)
-
-	hud_label = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	hud_label = UiTheme.label("", 13, HudFx.C_DIM)
 	hud_label.clip_text = true
 	hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	hud_label.custom_minimum_size = Vector2(200, 17)
+	hud_label.custom_minimum_size = Vector2(260, 18)
 	hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	date_row.add_child(hud_label)
+	info_col.add_child(hud_label)
 
-	stock_label = UiTheme.label("", 11, Color(UiTheme.TEXT_DIM, 0.9))
+	stock_label = UiTheme.label("", 12, Color(HudFx.C_DIM, 0.95))
 	stock_label.clip_text = true
 	stock_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	stock_label.custom_minimum_size = Vector2(0, 16)
+	stock_label.custom_minimum_size = Vector2(0, 17)
 	stock_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stock_label.tooltip_text = "Общий запас ресурсов на планете (все секторы)"
@@ -148,18 +134,19 @@ func _build() -> void:
 	center.add_child(research_bar)
 
 	tree_btn = Button.new()
-	tree_btn.text = "Древо ▸"
-	tree_btn.custom_minimum_size = Vector2(82, 36)
+	tree_btn.text = "Древо"
+	tree_btn.custom_minimum_size = Vector2(78, 36)
 	tree_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tree_btn.tooltip_text = "Открыть древо технологий (узлы, зависимости, прогресс)"
-	HudFx.outline_button(tree_btn, 12)
+	HudFx.outline_button(tree_btn, 13)
 	HudFx.wire_button(tree_btn)
 	tree_btn.pressed.connect(func() -> void: tech_tree_requested.emit())
 	center.add_child(tree_btn)
 
-	# ---------------- Правая зона: управление временем
-	time_panel = TimePanel.new()
-	time_panel.setup(session)
+	# ---------------- Правая зона: квадраты времени/дат (пауза, x1/x2/x4, календарь)
+	time_panel = HudTimeSquares.new()
+	time_panel.setup(session, data)
+	time_panel.calendar_requested.connect(func() -> void: calendar_requested.emit())
 	time_panel.anchor_left = 1.0
 	time_panel.anchor_right = 1.0
 	time_panel.anchor_top = 0.0

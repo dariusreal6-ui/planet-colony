@@ -6,11 +6,12 @@ extends Control
 signal open_requested
 
 const BLOCK_FALLBACK: Dictionary = {
-	"sleep": Color("#3a4b73"),
-	"work": Color("#8fae5e"),
-	"rest": Color("#b8a26d"),
-	"free": Color("#ffc46e"),
+	"sleep": Color("#3b4b78"),
+	"work": Color("#3f9077"),
+	"rest": Color("#a58b58"),
+	"free": Color("#5f7fa6"),
 }
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var screen = null
 var _hover_amt: float = 0.0:
@@ -93,24 +94,18 @@ func _body_font() -> Font:
 
 
 func _block_color(block: String) -> Color:
-	var c: Color = BLOCK_FALLBACK.get(block, Color("#3c4656")) as Color
-	if screen != null and screen.data != null and block != "":
-		var entry: Dictionary = screen.data.schedule_block(block)
-		var arr: Array = entry.get("color", []) as Array
-		if arr.size() >= 3:
-			var from_data: Color = Color8(clampi(int(arr[0]), 0, 255), clampi(int(arr[1]), 0, 255), clampi(int(arr[2]), 0, 255))
-			if from_data.get_luminance() < 0.2:
-				from_data = from_data.lightened(0.35)
-			c = from_data
-	return c
+	if screen != null and screen.has_method("_schedule_color") and block != "":
+		var c: Color = screen._schedule_color(block)
+		return c
+	return BLOCK_FALLBACK.get(block, Color("#3c4656")) as Color
 
 
 func _draw() -> void:
 	var w: float = size.x
 	var h: float = size.y
 	var t: float = clampf(_hover_amt, 0.0, 1.0)
-	var bg: Color = Color(0.031, 0.067, 0.102, 0.95).lerp(Color("#12293a"), t)
-	var border: Color = Color(0.914, 0.875, 0.776, 0.2).lerp(UiTheme.ACCENT, t)
+	var bg: Color = Color(0.035, 0.07, 0.092, 0.95).lerp(Color("#11262f"), t)
+	var border: Color = HudFx.C_BORDER.lerp(HudFx.C_MINT, t)
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -122,33 +117,42 @@ func _draw() -> void:
 	draw_style_box(sb, Rect2(0.0, 0.0, w, h))
 
 	var font: Font = _body_font()
-	draw_string(font, Vector2(13.0, 16.0), "РАСПИСАНИЕ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UiTheme.ACCENT_DIM)
-	draw_string(font, Vector2(13.0, 16.0), "график ›", HORIZONTAL_ALIGNMENT_RIGHT, w - 26.0, 10, UiTheme.ACCENT_DIM.lerp(UiTheme.ACCENT, t))
+	draw_string(font, Vector2(13.0, 16.0), "РАСПИСАНИЕ", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, HudFx.C_MINT_DIM)
+	draw_string(font, Vector2(13.0, 16.0), "график ›", HORIZONTAL_ALIGNMENT_RIGHT, w - 26.0, 10, HudFx.C_MINT_DIM.lerp(HudFx.C_MINT, t))
 
-	var track: Rect2 = Rect2(13.0, 35.0, w - 26.0, 8.0)
-	var track_sb: StyleBoxFlat = StyleBoxFlat.new()
-	track_sb.bg_color = Color("#07121c")
-	track_sb.set_corner_radius_all(4)
-	draw_style_box(track_sb, track)
+	var track: Rect2 = Rect2(13.0, 35.0, w - 26.0, 11.0)
 
 	if _unit_id == 0 or _block == "":
-		draw_string(font, Vector2(13.0, 29.0), "Выберите колониста", HORIZONTAL_ALIGNMENT_LEFT, w - 26.0, 12, Color(UiTheme.TEXT_DIM, 0.9))
+		draw_string(font, Vector2(13.0, 29.0), "Выберите колониста", HORIZONTAL_ALIGNMENT_LEFT, w - 26.0, 13, Color(HudFx.C_DIM, 0.9))
 		return
 
-	draw_string(font, Vector2(13.0, 29.0), "Сейчас: %s" % _title, HORIZONTAL_ALIGNMENT_LEFT, w - 80.0, 12, UiTheme.TEXT)
-	draw_string(font, Vector2(13.0, 29.0), "%02d:00" % _hour, HORIZONTAL_ALIGNMENT_RIGHT, w - 26.0, 11, UiTheme.ACCENT)
+	draw_string(font, Vector2(13.0, 29.0), "Сейчас: %s" % _title, HORIZONTAL_ALIGNMENT_LEFT, w - 80.0, 13, HudFx.C_TEXT)
+	draw_string(font, Vector2(13.0, 29.0), "%02d:00" % _hour, HORIZONTAL_ALIGNMENT_RIGHT, w - 26.0, 12, HudFx.C_MINT)
 	var n: int = 24
-	var gap: float = 1.0
+	# Не сплошная «радуга», а 24 квадратика-часа с зазорами.
+	var gap: float = 2.0
 	var seg_w: float = (track.size.x - gap * float(n - 1)) / float(n)
 	for i: int in range(n):
 		var block: String = _blocks[i] if i < _blocks.size() else ""
 		var x: float = track.position.x + float(i) * (seg_w + gap)
-		var seg: Rect2 = Rect2(x, track.position.y + 1.0, seg_w, track.size.y - 2.0)
+		var seg: Rect2 = Rect2(x, track.position.y, seg_w, track.size.y)
+		var sq_sb: StyleBoxFlat = StyleBoxFlat.new()
+		sq_sb.set_corner_radius_all(2)
 		if block == "":
+			sq_sb.bg_color = Color("#16242d")
+			draw_style_box(sq_sb, seg)
 			continue
 		var col: Color = _block_color(block)
 		if i != _hour:
-			col = col.darkened(0.25)
-		draw_rect(seg, col)
+			col = col.darkened(0.18)
+		sq_sb.bg_color = col
+		sq_sb.border_color = Color("#ecfffa") if i == _hour else col.lightened(0.12)
+		sq_sb.set_border_width_all(1)
+		draw_style_box(sq_sb, seg)
 		if i == _hour:
-			draw_rect(Rect2(seg.position - Vector2(0.0, 1.0), seg.size + Vector2(0.0, 2.0)), Color("#fff3cf"), false, 1.2)
+			var ring: StyleBoxFlat = StyleBoxFlat.new()
+			ring.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+			ring.border_color = Color("#ecfffa")
+			ring.set_border_width_all(1)
+			ring.set_corner_radius_all(3)
+			draw_style_box(ring, seg.grow(1.5))

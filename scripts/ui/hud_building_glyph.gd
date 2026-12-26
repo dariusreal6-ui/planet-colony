@@ -1,0 +1,68 @@
+extends Control
+## Простая программная векторная иконка здания для окна строительства:
+## домик / росток / молоток / колба / кирка в спокойной плитке. Без картинок-эмодзи.
+
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
+
+var kind: String = "house"
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(54, 54)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	draw.connect(_paint)
+	resized.connect(queue_redraw)
+
+
+func _paint() -> void:
+	var r: Rect2 = Rect2(Vector2.ZERO, size)
+	var tile: StyleBoxFlat = StyleBoxFlat.new()
+	tile.bg_color = Color(1.0, 1.0, 1.0, 0.035)
+	tile.border_color = Color(1.0, 1.0, 1.0, 0.07)
+	tile.set_border_width_all(1)
+	tile.set_corner_radius_all(12)
+	draw_style_box(tile, r)
+	var s: float = minf(size.x, size.y)
+	var o: Vector2 = (size - Vector2(s, s)) * 0.5
+	var k: float = s / 54.0
+	var col: Color = Color("#a9e2d5")
+	match kind:
+		"house":
+			_lines(o, k, col, [[Vector2(8, 25), Vector2(27, 8), Vector2(46, 25)], [Vector2(13, 23), Vector2(13, 44), Vector2(41, 44), Vector2(41, 23)]], 2.4)
+			draw_rect(Rect2(o + Vector2(24, 32) * k, Vector2(6, 12) * k), col)
+			draw_line(o + Vector2(34, 14) * k, o + Vector2(34, 8) * k, col, 2.4, true)
+			draw_line(o + Vector2(34, 8) * k, o + Vector2(40, 8) * k, col, 2.4, true)
+		"farm":
+			col = Color("#93d8a9")
+			draw_line(o + Vector2(27, 45) * k, o + Vector2(27, 20) * k, col, 2.4, true)
+			_lines(o, k, col, [[Vector2(27, 31), Vector2(17, 29), Vector2(9, 21), Vector2(20, 22), Vector2(27, 28)], [Vector2(27, 25), Vector2(37, 22), Vector2(45, 13), Vector2(34, 15), Vector2(27, 22)]], 2.2)
+			draw_line(o + Vector2(12, 45) * k, o + Vector2(42, 45) * k, Color(col, 0.55), 2.0, true)
+		"workshop":
+			col = Color("#e2d3a8")
+			draw_line(o + Vector2(14, 43) * k, o + Vector2(32, 23) * k, col, 3.4, true)
+			draw_line(o + Vector2(29, 14) * k, o + Vector2(42, 26) * k, col, 6.0, true)
+			draw_line(o + Vector2(26, 11) * k, o + Vector2(31, 16) * k, col, 2.4, true)
+			draw_line(o + Vector2(12, 14) * k, o + Vector2(19, 14) * k, Color(col, 0.55), 2.0, true)
+			draw_line(o + Vector2(12, 14) * k, o + Vector2(12, 20) * k, Color(col, 0.55), 2.0, true)
+		"research_center":
+			col = Color("#9fd0e8")
+			_lines(o, k, col, [[Vector2(21, 8), Vector2(33, 8)], [Vector2(23, 8), Vector2(23, 21), Vector2(11, 44), Vector2(43, 44), Vector2(31, 21), Vector2(31, 8)]], 2.4)
+			draw_line(o + Vector2(17, 35) * k, o + Vector2(37, 35) * k, col, 2.0, true)
+			draw_circle(o + Vector2(25, 39) * k, 2.2 * k, col)
+			draw_circle(o + Vector2(32, 38) * k, 1.6 * k, col)
+			draw_circle(o + Vector2(38, 29) * k, 1.7 * k, Color(col, 0.75))
+		"mine":
+			col = Color("#d8bf9a")
+			_lines(o, k, col, [[Vector2(9, 21), Vector2(17, 12), Vector2(28, 8), Vector2(39, 10), Vector2(46, 17)]], 5.0)
+			draw_line(o + Vector2(17, 44) * k, o + Vector2(37, 22) * k, col, 3.2, true)
+			draw_circle(o + Vector2(13, 41) * k, 3.0 * k, col)
+		_:
+			draw_circle(o + Vector2(27, 27) * k, 12.0 * k, col)
+
+
+func _lines(o: Vector2, k: float, col: Color, paths: Array, width: float) -> void:
+	for path: Variant in paths:
+		var pts: PackedVector2Array = PackedVector2Array()
+		for p: Variant in (path as Array):
+			pts.append(o + (p as Vector2) * k)
+		draw_polyline(pts, col, width, true)

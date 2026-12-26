@@ -10,7 +10,7 @@ const LEFT_DEFAULT: float = 8.0
 const TOP_DEFAULT: float = 88.0
 const TOP_MIN: float = 84.0
 const EDGE: float = 8.0
-const DEFAULT_SIZE: Vector2 = Vector2(344, 404)
+const DEFAULT_SIZE: Vector2 = Vector2(344, 390)
 const MIN_SIZE: Vector2 = Vector2(324, 300)
 const MAX_SIZE: Vector2 = Vector2(560, 650)
 const ZOOM_FACTOR: float = 1.07
@@ -37,7 +37,7 @@ var _handle_hover: bool = false
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = MIN_SIZE
-	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.065, 0.09, 0.96), Color(0.914, 0.875, 0.776, 0.26), 14, 13, 11, 14))
+	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.96), HudFx.C_BORDER, 14, 13, 11, 14))
 
 	_root = Control.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -68,13 +68,13 @@ func _init() -> void:
 	header.gui_input.connect(_on_header_input)
 	content.add_child(header)
 
-	header_title = UiTheme.label("Колонист", 13, UiTheme.ACCENT)
+	header_title = UiTheme.label("Колонист", 14, HudFx.C_MINT)
 	header_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(header_title)
 
-	var drag_hint: Label = UiTheme.label("перетащить", 10, Color(UiTheme.TEXT_DIM, 0.72))
+	var drag_hint: Label = UiTheme.label("перетащить", 10, Color(HudFx.C_DIM, 0.72))
 	drag_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	drag_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(drag_hint)
@@ -238,7 +238,7 @@ func _draw_handle(handle: Control) -> void:
 	if handle == null:
 		return
 	var c: Vector2 = handle.size
-	var col: Color = UiTheme.ACCENT if _handle_hover else Color(0.914, 0.875, 0.776, 0.5)
+	var col: Color = HudFx.C_MINT if _handle_hover else Color(HudFx.C_DIM, 0.55)
 	for i: int in range(3):
 		var off: float = 2.0 + float(i) * 3.5
 		handle.draw_line(Vector2(c.x - off, c.y - 1.5), Vector2(c.x - 1.5, c.y - off), col, 1.5)

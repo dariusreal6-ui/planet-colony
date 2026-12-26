@@ -6,6 +6,8 @@ extends Control
 
 signal open_requested
 
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
+
 var session: GameSession = null
 var data: GameData = null
 var _active: String = ""
@@ -91,8 +93,8 @@ func _draw() -> void:
 	var w: float = size.x
 	var h: float = size.y
 	var t: float = clampf(_hover_amt, 0.0, 1.0)
-	var bg: Color = Color("#0a1724").lerp(Color("#132b3d"), t)
-	var border: Color = Color(0.914, 0.875, 0.776, 0.18).lerp(UiTheme.ACCENT, t)
+	var bg: Color = Color("#0d1e28").lerp(Color("#16313c"), t)
+	var border: Color = HudFx.C_BORDER.lerp(HudFx.C_MINT, t)
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -102,8 +104,8 @@ func _draw() -> void:
 	# Мягкое золотое свечение под рамкой при наведении.
 	if t > 0.01:
 		var glow: StyleBoxFlat = StyleBoxFlat.new()
-		glow.bg_color = Color(UiTheme.ACCENT, 0.0)
-		glow.border_color = Color(UiTheme.ACCENT, 0.25 * t)
+		glow.bg_color = Color(HudFx.C_MINT, 0.0)
+		glow.border_color = Color(HudFx.C_MINT, 0.28 * t)
 		glow.set_border_width_all(2)
 		glow.set_corner_radius_all(11)
 		draw_style_box(glow, Rect2(-2.0, -2.0, w + 4.0, h + 4.0))
@@ -111,24 +113,24 @@ func _draw() -> void:
 	var font: Font = _body_font()
 	var x0: float = 12.0
 	if _active == "":
-		draw_string(font, Vector2(x0, 20.0), "Исследование не выбрано", HORIZONTAL_ALIGNMENT_LEFT, w - 140.0, 13, Color(UiTheme.TEXT_DIM, 0.95))
-		draw_string(font, Vector2(x0, 20.0), "выбрать в древе ›", HORIZONTAL_ALIGNMENT_RIGHT, w - 24.0, 11, UiTheme.ACCENT_DIM.lerp(UiTheme.ACCENT, t))
+		draw_string(font, Vector2(x0, 21.0), "Исследование не выбрано", HORIZONTAL_ALIGNMENT_LEFT, w - 150.0, 14, Color(HudFx.C_TEXT, 0.92))
+		draw_string(font, Vector2(x0, 21.0), "выбрать в древе ›", HORIZONTAL_ALIGNMENT_RIGHT, w - 24.0, 12, HudFx.C_DIM.lerp(HudFx.C_MINT, t))
 		_draw_track(Rect2(x0, 28.0, w - 24.0, 10.0), 0.0, false)
 		return
 
 	var entry: Dictionary = data.tech_entry(_active) if data != null else {}
 	var title: String = String(entry.get("title", _active))
 	var tiny: String = "ИССЛЕДОВАНИЕ"
-	var tiny_w: float = font.get_string_size(tiny, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	draw_string(font, Vector2(x0, 20.0), tiny, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UiTheme.ACCENT_DIM)
-	draw_string(font, Vector2(x0 + tiny_w + 8.0, 20.0), title, HORIZONTAL_ALIGNMENT_LEFT, w - 150.0, 13, UiTheme.TEXT)
-	draw_string(font, Vector2(x0, 20.0), "%d%%" % _pct, HORIZONTAL_ALIGNMENT_RIGHT, w - 24.0, 14, UiTheme.ACCENT)
+	var tiny_w: float = font.get_string_size(tiny, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	draw_string(font, Vector2(x0, 21.0), tiny, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HudFx.C_MINT_DIM)
+	draw_string(font, Vector2(x0 + tiny_w + 8.0, 21.0), title, HORIZONTAL_ALIGNMENT_LEFT, w - 158.0, 14, HudFx.C_TEXT)
+	draw_string(font, Vector2(x0, 21.0), "%d%%" % _pct, HORIZONTAL_ALIGNMENT_RIGHT, w - 24.0, 15, HudFx.C_MINT)
 	_draw_track(Rect2(x0, 28.0, w - 24.0, 10.0), _frac, true)
 
 
 func _draw_track(rect: Rect2, frac: float, active: bool) -> void:
 	var track: StyleBoxFlat = StyleBoxFlat.new()
-	track.bg_color = Color("#07121c")
+	track.bg_color = Color("#07131b")
 	track.border_color = Color(1.0, 1.0, 1.0, 0.07)
 	track.set_border_width_all(1)
 	track.set_corner_radius_all(5)
@@ -137,7 +139,7 @@ func _draw_track(rect: Rect2, frac: float, active: bool) -> void:
 		return
 	var fw: float = maxf(3.0, rect.size.x * clampf(frac, 0.0, 1.0))
 	var fill: StyleBoxFlat = StyleBoxFlat.new()
-	fill.bg_color = UiTheme.ACCENT
+	fill.bg_color = HudFx.C_MINT
 	fill.set_corner_radius_all(5)
 	draw_style_box(fill, Rect2(rect.position, Vector2(fw, rect.size.y)))
 	if fw > 14.0:
