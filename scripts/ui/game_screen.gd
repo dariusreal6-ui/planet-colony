@@ -94,6 +94,7 @@ var _time_panel: TimePanel = null
 ## Есть ли фокус у окна: при потере фокуса мир стоит, темп не меняется.
 var _window_focused: bool = true
 var _selected: Vector2i = Vector2i(-1, -1)
+var _selected_building_id: int = 0
 var _dragging: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_now: Vector2 = Vector2.ZERO
@@ -873,6 +874,7 @@ func _process(delta: float) -> void:
 	if _view3d != null and session != null:
 		_view3d.sync_units(self, session.world, sector_id, selection.selected, delta)
 		_update_build_preview()
+		_view3d.set_selected_building(session.world, _selected_building_id)
 		if Input.is_key_pressed(KEY_LEFT):
 			_view3d.rotate_yaw(-0.03)
 		elif Input.is_key_pressed(KEY_RIGHT):
@@ -2023,6 +2025,11 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 
 	_selected = cell
 	var unit: Unit = _unit_at_cell(cell)
+	_selected_building_id = 0
+	if unit == null:
+		var tap_cell: SectorCell = session.world.get_sector(sector_id).cell_at_vec(cell)
+		if tap_cell != null and tap_cell.occupant_kind == "building":
+			_selected_building_id = tap_cell.occupant_id
 
 	# Двойной клик по своему юниту (или Ctrl+ЛКМ) — выбрать всех того же типа на экране.
 	var is_double: bool = cell == _last_click_cell and (_now - _last_click_time) <= DOUBLE_CLICK_SEC

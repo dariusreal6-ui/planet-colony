@@ -23,6 +23,7 @@ var _sel_rings: Array[MeshInstance3D] = []
 ## Этап D: полупрозрачный призрак здания под курсором в режиме стройки.
 var _build_ghost: Node3D = null
 var _ghost_key: String = ""
+var _building_ring: MeshInstance3D = null
 var _zoom: float = 17.0
 var _az: float = 0.7853982
 var _mid: Vector3 = Vector3.ZERO
@@ -100,6 +101,17 @@ func _ready() -> void:
 	_build_ghost = Node3D.new()
 	_build_ghost.visible = false
 	add_child(_build_ghost)
+	var br_mesh := TorusMesh.new()
+	br_mesh.inner_radius = 0.46
+	br_mesh.outer_radius = 0.57
+	_building_ring = MeshInstance3D.new()
+	_building_ring.mesh = br_mesh
+	var br_mat := StandardMaterial3D.new()
+	br_mat.albedo_color = Color("7de3ff")
+	br_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_building_ring.material_override = br_mat
+	_building_ring.visible = false
+	add_child(_building_ring)
 
 static func _in_island(sector: Sector, x: int, y: int) -> bool:
 	var radius: int = mini(sector.width, sector.height) / 2
@@ -573,6 +585,14 @@ func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) ->
 		var wb: Vector3 = _world_of(float(nc.x), float(nc.y)) - _mid
 		var h1: float = _column_h(sector, nc.x, nc.y, _built_data)
 		target = Vector3(lerpf(wa.x, wb.x, frac), lerpf(h0, h1, frac) * STEP, lerpf(wa.z, wb.z, frac))
+	# Этап D: несколько колонистов одного гекса расходятся по кольцу, чтобы не сливаться в одну фигурку.
+	var here: SectorCell = sector.cell_at_vec(u.cell)
+	if here != null and here.unit_ids.size() > 1:
+		var slot: int = here.unit_ids.find(u.id)
+		if slot >= 0:
+			var ang: float = TAU * float(slot) / float(here.unit_ids.size())
+			target.x += cos(ang) * 0.23
+			target.z += sin(ang) * 0.23
 	var key: int = u.id
 	var cur: Vector3 = target
 	if _disp_pos.has(key):
@@ -618,6 +638,21 @@ func set_build_preview(type_id: String, cell: Vector2i, valid: bool) -> void:
 func clear_build_preview() -> void:
 	if _build_ghost != null:
 		_build_ghost.visible = false
+
+
+## Этап D: голубое кольцо вокруг выбранного здания (0 — снять выделение).
+func set_selected_building(world: WorldState, building_id: int) -> void:
+	if _building_ring == null:
+		return
+	var b: Building = world.get_building(building_id)
+	if b == null or b.sector_id != _built_sid or _built_data == null:
+		_building_ring.visible = false
+		return
+	var c: SectorCell = _pick_sector.cell_at_vec(b.cell) if _pick_sector != null else null
+	var h: float = _column_h(_pick_sector, b.cell.x, b.cell.y, _built_data) if _pick_sector != null else 1.0
+	var w: Vector3 = _world_of(float(b.cell.x), float(b.cell.y)) - _mid
+	_building_ring.position = Vector3(w.x, h * STEP + 0.07, w.z)
+	_building_ring.visible = true
 
 
 func _tint_ghost(node: Node, valid: bool) -> void:
