@@ -16,6 +16,7 @@ var _unit_root: Node3D = null
 var _unit_nodes: Dictionary = {}
 var _sel_ring: MeshInstance3D = null
 var _zoom: float = 17.0
+var _az: float = 0.7853982
 var _mid: Vector3 = Vector3.ZERO
 var _built_sid: int = -1
 var _built_data: GameData = null
@@ -34,13 +35,16 @@ func _ready() -> void:
 	env.background_color = Color("0d1a26")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.78, 0.82, 0.9)
-	env.ambient_light_energy = 0.8
+	env.fog_enabled = true
+	env.fog_light_color = Color("0d1a26")
+	env.fog_density = 0.008
+	env.ambient_light_energy = 0.95
 	env_node.environment = env
 	add_child(env_node)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52.0, -30.0, 0.0)
-	sun.light_energy = 1.25
-	sun.light_color = Color(1.0, 0.92, 0.78)
+	sun.light_energy = 1.55
+	sun.light_color = Color("ffd9a3")
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.5
@@ -51,7 +55,8 @@ func _ready() -> void:
 	sea.mesh = plane
 	var sea_mat := StandardMaterial3D.new()
 	sea_mat.albedo_color = Color("11263b")
-	sea_mat.roughness = 0.3
+	sea_mat.roughness = 0.42
+	sea_mat.metalness = 0.06
 	sea.material_override = sea_mat
 	sea.position.y = -0.14
 	add_child(sea)
@@ -172,9 +177,10 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 	if water:
 		if _water_mat == null:
 			_water_mat = StandardMaterial3D.new()
-			_water_mat.albedo_color = Color(0.17, 0.36, 0.56, 0.92)
+			_water_mat.albedo_color = Color(0.17, 0.36, 0.56, 0.88)
 			_water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			_water_mat.roughness = 0.25
+			_water_mat.roughness = 0.22
+		_water_mat.metalness = 0.05
 		mi.material_override = _water_mat
 	else:
 		if _side_mat == null:
@@ -228,7 +234,7 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float) -> void:
 		trunk.mesh = tm
 		trunk.position.y = 0.15
 		var leaf_mat := StandardMaterial3D.new()
-		leaf_mat.albedo_color = _vary(Color("3d7a40"), v, 0.14)
+		leaf_mat.albedo_color = _vary(Color("2f5d33"), v, 0.09)
 		leaf_mat.roughness = 0.95
 		var cone1 := MeshInstance3D.new()
 		var m1 := CylinderMesh.new()
@@ -251,7 +257,7 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float) -> void:
 		g.add_child(trunk)
 		g.add_child(cone1)
 		g.add_child(cone2)
-	else:
+	elif c.resource.find("iron") >= 0 or c.resource.find("stone") >= 0 or c.resource.find("ore") >= 0:
 		var rock := MeshInstance3D.new()
 		var rm := SphereMesh.new()
 		rm.radius = 0.26
@@ -263,16 +269,50 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float) -> void:
 		rock.mesh = rm
 		rock.position.y = 0.18
 		g.add_child(rock)
+		# Снежная шапка на камнях холмов и гор — как в html-примере.
+		if c.terrain.find("hill") >= 0 or c.terrain.find("mountain") >= 0:
+			var snow := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.13
+			sm.height = 0.2
+			var smat := StandardMaterial3D.new()
+			smat.albedo_color = Color("eef2f6")
+			smat.roughness = 0.8
+			snow.material_override = smat
+			snow.mesh = sm
+			snow.position = Vector3(0.0, 0.4, 0.0)
+			g.add_child(snow)
+	else:
+		# Прочие ресурсы — золотая жила (октаэдр-стиль: приплюснутый золотой кристалл).
+		var nugget := MeshInstance3D.new()
+		var nm := SphereMesh.new()
+		nm.radius = 0.14
+		nm.height = 0.22
+		var nmat := StandardMaterial3D.new()
+		nmat.albedo_color = Color("d9a43c")
+		nmat.metalness = 0.55
+		nmat.roughness = 0.35
+		nugget.material_override = nmat
+		nugget.mesh = nm
+		nugget.position.y = 0.16
+		g.add_child(nugget)
 	g.position = Vector3(w.x, top_y, w.z)
 	_terrain_root.add_child(g)
 
 func _place_camera() -> void:
 	var d: float = 60.0
 	var elev: float = 0.61548
-	var az: float = 0.7853982
+	var az: float = _az
 	_cam.size = _zoom
 	_cam.position = Vector3(sin(az), 0.0, cos(az)) * (cos(elev) * d) + Vector3(0.0, sin(elev) * d, 0.0)
 	_cam.look_at(Vector3(0.0, 0.6, 0.0))
+
+## Поворот камеры вокруг острова (стрелки влево/вправо).
+func rotate_yaw(delta_rad: float) -> void:
+	_az = wrapf(_az + delta_rad, 0.0, TAU)
+	if _cam != null:
+		_place_camera()
+
 
 func zoom_step(zoom_in: bool) -> void:
 	_zoom = clampf(_zoom * (0.88 if zoom_in else 1.14), 4.0, 26.0)

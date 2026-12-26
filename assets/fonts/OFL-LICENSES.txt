@@ -1,0 +1,2 @@
+Manrope и Unbounded — шрифты Google Fonts, лицензия SIL Open Font License 1.1.
+Источник: https://github.com/google/fonts (ofl/manrope, ofl/unbounded).

@@ -24,7 +24,7 @@ func _ready() -> void:
 	add_child(center)
 
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 10)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_child(box)
 
@@ -58,12 +58,15 @@ func _ready() -> void:
 	var quit_btn: Button = _menu_button("Выход")
 	quit_btn.pressed.connect(func() -> void: quit_pressed.emit())
 	box.add_child(quit_btn)
+	single_btn.grab_focus()
 
 	var version: Label = UiTheme.label("версия " + str(ProjectSettings.get_setting("application/config/version", "0.0.0")), 14, UiTheme.TEXT_DIM)
-	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	version.position = Vector2(16, -36)
 	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	add_child(version)
+
+	var hint: Label = UiTheme.label("Поселение — настоящее 3D: стрелки ←/→ — поворот камеры, колесо — масштаб", 13, UiTheme.TEXT_DIM)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 16)
+	add_child(hint)
 
 
 ## Логотип из assets/menu/logo.png по центру сверху. false — картинки нет.
@@ -89,7 +92,7 @@ func _add_logo(parent: Control) -> bool:
 
 
 func _menu_button(text: String) -> Button:
-	var b: Button = UiTheme.button(text, 46)
-	b.custom_minimum_size = Vector2(340, 46)
-	b.add_theme_font_size_override("font_size", 20)
+	var b: Button = UiTheme.button(text, 40)
+	b.custom_minimum_size = Vector2(300, 40)
+	b.add_theme_font_size_override("font_size", 16)
 	return b

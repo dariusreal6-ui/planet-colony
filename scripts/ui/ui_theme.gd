@@ -1,85 +1,111 @@
 class_name UiTheme
 extends RefCounted
-## Минимальная тема меню игры: палитра и фабрика StyleBox.
-## Тема строится кодом (без .tres-ресурсов), чтобы весь визуал меню жил в одном месте
-## и не требовал ручной правки сцен при каждом изменении цветов.
+## Тема «Planet Colony» в стиле веб-прототипа docs/planet3d: тёмные чипы-панели
+## с тонкой тёплой рамкой, золотой акцент, тёмный текст на золоте.
+## Шрифты: Manrope (основной текст) и Unbounded (акценты, бейджи клавиш), OFL.
+## Тема строится кодом — весь визуал меню/HUD живёт в одном месте.
 
-const BG_TOP: Color = Color("#0a0f1c")
-const BG_BOTTOM: Color = Color("#1b2640")
-const PANEL: Color = Color("#141b2d")
-const PANEL_BORDER: Color = Color("#2e3c5c")
-const FIELD: Color = Color("#0c1322")
-const ACCENT: Color = Color("#4a9be8")
-const ACCENT_DIM: Color = Color("#2b5f93")
-const TEXT: Color = Color("#e8eefb")
-const TEXT_DIM: Color = Color("#94a3c4")
+const BG_TOP: Color = Color("#0d1a26")
+const BG_BOTTOM: Color = Color("#152a3c")
+const PANEL: Color = Color(0.031, 0.067, 0.102, 0.78)
+const PANEL_SOLID: Color = Color("#0c1926")
+const PANEL_BORDER: Color = Color(0.914, 0.875, 0.776, 0.16)
+const PANEL_BORDER_HOT: Color = Color(0.914, 0.875, 0.776, 0.4)
+const FIELD: Color = Color("#08111a")
+const ACCENT: Color = Color("#ffd98a")
+const ACCENT_DIM: Color = Color("#d9a43c")
+const TEXT: Color = Color("#e9dfc6")
+const TEXT_DIM: Color = Color("#b9ad8f")
 const WARN: Color = Color("#e8b04a")
+const INK: Color = Color("#101d29")
+
+const FONT_BODY_PATH: String = "res://assets/fonts/Manrope.ttf"
+const FONT_DISPLAY_PATH: String = "res://assets/fonts/Unbounded.ttf"
+
+static var _display_font: Font = null
+
+
+static func _font(path: String) -> Font:
+	if not FileAccess.file_exists(path):
+		return null
+	var res: Resource = load(path)
+	return res as Font
+
+
+## Акцентный шрифт (Unbounded); null — файл не импортирован, вызывающий берёт fallback.
+static func display_font() -> Font:
+	if _display_font == null:
+		_display_font = _font(FONT_DISPLAY_PATH)
+	return _display_font
 
 
 static func build() -> Theme:
 	var theme: Theme = Theme.new()
-	theme.default_font_size = 16
+	theme.default_font_size = 15
+	var body: Font = _font(FONT_BODY_PATH)
+	if body != null:
+		theme.default_font = body
 
 	theme.set_color("font_color", "Label", TEXT)
 	theme.set_color("font_shadow_color", "Label", Color(0, 0, 0, 0))
 
 	theme.set_color("font_color", "Button", TEXT)
-	theme.set_color("font_hover_color", "Button", Color.WHITE)
-	theme.set_color("font_pressed_color", "Button", Color.WHITE)
+	theme.set_color("font_hover_color", "Button", TEXT)
+	theme.set_color("font_pressed_color", "Button", INK)
 	theme.set_color("font_focus_color", "Button", TEXT)
 	theme.set_color("font_disabled_color", "Button", TEXT_DIM)
 	theme.set_stylebox("normal", "Button", box(PANEL, PANEL_BORDER))
-	theme.set_stylebox("hover", "Button", box(Color("#1d2a44"), ACCENT))
-	theme.set_stylebox("pressed", "Button", box(ACCENT_DIM, ACCENT))
-	theme.set_stylebox("disabled", "Button", box(Color("#101625"), Color("#1e273b")))
-	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	theme.set_stylebox("hover", "Button", box(Color("#12202c"), PANEL_BORDER_HOT))
+	theme.set_stylebox("pressed", "Button", box(ACCENT, ACCENT))
+	theme.set_stylebox("focus", "Button", box(PANEL, ACCENT))
+	theme.set_stylebox("disabled", "Button", box(Color("#0a1119"), Color(0.914, 0.875, 0.776, 0.08)))
 
 	theme.set_stylebox("panel", "PanelContainer", panel_box())
 
 	theme.set_stylebox("normal", "LineEdit", box(FIELD, PANEL_BORDER))
 	theme.set_stylebox("focus", "LineEdit", box(FIELD, ACCENT))
-	theme.set_stylebox("read_only", "LineEdit", box(Color("#0a101b"), Color("#1e273b")))
+	theme.set_stylebox("read_only", "LineEdit", box(Color("#0a1119"), Color(0.914, 0.875, 0.776, 0.08)))
 	theme.set_color("font_color", "LineEdit", TEXT)
 	theme.set_color("font_placeholder_color", "LineEdit", TEXT_DIM)
 	theme.set_color("caret_color", "LineEdit", ACCENT)
 	theme.set_color("selection_color", "LineEdit", ACCENT_DIM)
 
 	theme.set_color("font_color", "CheckBox", TEXT)
-	theme.set_color("font_hover_color", "CheckBox", Color.WHITE)
+	theme.set_color("font_hover_color", "CheckBox", TEXT)
 	theme.set_color("font_pressed_color", "CheckBox", TEXT)
 	theme.set_color("font_color", "CheckButton", TEXT)
-	theme.set_color("font_hover_color", "CheckButton", Color.WHITE)
+	theme.set_color("font_hover_color", "CheckButton", TEXT)
 
 	return theme
 
 
 ## Прямоугольная кнопка/поле с рамкой и скруглением.
-static func box(bg: Color, border: Color, radius: int = 8) -> StyleBoxFlat:
+static func box(bg: Color, border: Color, radius: int = 10) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = 16
-	sb.content_margin_right = 16
-	sb.content_margin_top = 10
-	sb.content_margin_bottom = 10
+	sb.content_margin_left = 13
+	sb.content_margin_right = 13
+	sb.content_margin_top = 7
+	sb.content_margin_bottom = 7
 	return sb
 
 
 static func panel_box(border: Color = PANEL_BORDER) -> StyleBoxFlat:
-	var sb: StyleBoxFlat = box(PANEL, border, 14)
-	sb.content_margin_left = 24
-	sb.content_margin_right = 24
-	sb.content_margin_top = 20
-	sb.content_margin_bottom = 20
+	var sb: StyleBoxFlat = box(PANEL, border, 12)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
 	return sb
 
 
 static func button(text: String, min_height: int = 46) -> Button:
 	var b: Button = Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(280, min_height)
+	b.custom_minimum_size = Vector2(240, min_height)
 	b.focus_mode = Control.FOCUS_ALL
 	return b
 

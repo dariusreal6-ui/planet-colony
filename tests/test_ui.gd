@@ -267,11 +267,11 @@ static func _find_button(node: Node, text: String) -> Button:
 
 
 static func _collect_button_texts(node: Node, out: Array[String]) -> void:
-	if node is Button:
-		out.append((node as Button).text)
+	var b: Button = node as Button
+	if b != null:
+		out.append(b.text)
 	for child: Node in node.get_children():
 		_collect_button_texts(child, out)
-
 
 static func _test_screens(tree_root: Window) -> bool:
 	var data: GameData = GameData.get_instance()
@@ -378,7 +378,7 @@ static func _test_screens(tree_root: Window) -> bool:
 	t.check(game_screen._hud_label != null, "игра: HUD создан")
 	var g_labels: Array[String] = []
 	_collect_button_texts(game_screen, g_labels)
-	t.check(g_labels.has("В меню"), "игра: кнопка 'В меню'")
+	t.check(g_labels.has("Карта"), "игра: кнопка 'Карта' (новый HUD)")
 	var to_menu: Array[bool] = [false]
 	game_screen.menu_requested.connect(func() -> void: to_menu[0] = true)
 	game_screen._unhandled_input(_key_event(KEY_ESCAPE))
@@ -677,7 +677,7 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	t.check(b_attack != null and b_attack.icon != null, "кнопка атака-марша с иконкой")
 	# Подсказка с клавишей: буква сетки Q/W/E/R ... зеркалит расположение 4x3.
 	var grid_cols: int = screen._card_grid.columns
-	t.equal(grid_cols, 4, "сетка приказов — 4 колонки (Q W E R / A S D F / Z X C V)")
+	t.equal(grid_cols, 12, "сетка приказов — один ряд из 12 кнопок")
 	t.equal(String(GameScreen.COMMAND_GRID[0].get("hotkey", "")), "Q", "первая клетка сетки — Q")
 	t.equal(String(GameScreen.COMMAND_GRID[4].get("hotkey", "")), "A", "вторая строка сетки начинается с A")
 	t.equal(String(GameScreen.COMMAND_GRID[8].get("hotkey", "")), "Z", "третья строка сетки начинается с Z")

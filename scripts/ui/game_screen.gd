@@ -68,8 +68,6 @@ var _hud: PanelContainer = null
 var _hud_label: Label = null
 var _view3d: ColonyView3D = null
 var _view3d_host: SubViewportContainer = null
-var _btn_3d: Button = null
-var _mode3d: bool = false
 var _sector_label: Label = null
 var _hint: Label = null
 ## Панель времени (как в HOI), общая с картой планеты:
@@ -167,46 +165,119 @@ func _ready() -> void:
 	_grid.gui_input.connect(_on_grid_input)
 	add_child(_grid)
 
-	# --- HUD сверху ---
+	# --- HUD с нуля: верхний левый чип — «Карта» + панель времени ---
 	_hud = PanelContainer.new()
-	_hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_hud.custom_minimum_size = Vector2(0, HUD_HEIGHT)
+	_hud.anchor_left = 0.0
+	_hud.anchor_right = 0.0
+	_hud.anchor_top = 0.0
+	_hud.anchor_bottom = 0.0
+	_hud.grow_horizontal = Control.GROW_DIRECTION_END
+	_hud.grow_vertical = Control.GROW_DIRECTION_END
+	_hud.offset_left = 8.0
+	_hud.offset_top = 8.0
+	_hud.offset_right = 8.0
+	_hud.offset_bottom = 8.0
 	add_child(_hud)
 
 	var hud_row: HBoxContainer = HBoxContainer.new()
-	hud_row.add_theme_constant_override("separation", 18)
+	hud_row.add_theme_constant_override("separation", 10)
 	_hud.add_child(hud_row)
 
-	_sector_label = UiTheme.label("", 18, UiTheme.ACCENT)
-	hud_row.add_child(_sector_label)
-
-	_hud_label = UiTheme.label("", 16, UiTheme.TEXT)
-	_hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hud_label.clip_text = true
-	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	hud_row.add_child(_hud_label)
-
-	# --- Панель времени (как в HOI): ◀ пауза/плей ▶ и кнопки x1 / x2 / x4 ---
-	hud_row.add_child(_build_time_panel())
-
-	var back_btn: Button = UiTheme.button("В меню", 36)
-	back_btn.custom_minimum_size = Vector2(120, 36)
+	var back_btn: Button = UiTheme.button("Карта", 34)
+	back_btn.custom_minimum_size = Vector2(96, 34)
+	back_btn.focus_mode = Control.FOCUS_NONE
+	back_btn.tooltip_text = "Вернуться к карте планеты / в меню"
 	back_btn.pressed.connect(func() -> void: menu_requested.emit())
 	hud_row.add_child(back_btn)
 
-	# --- Сетка приказов в углу экрана (иконки фракции + клавиши Q W E R / A S D F / Z X C V) ---
+	hud_row.add_child(_build_time_panel())
+
+	# --- HUD: верхний правый чип — сектор, дата/погода, склад ---
+	var res_chip: PanelContainer = PanelContainer.new()
+	res_chip.anchor_left = 1.0
+	res_chip.anchor_right = 1.0
+	res_chip.anchor_top = 0.0
+	res_chip.anchor_bottom = 0.0
+	res_chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	res_chip.grow_vertical = Control.GROW_DIRECTION_END
+	res_chip.offset_left = -8.0
+	res_chip.offset_top = 8.0
+	res_chip.offset_right = -8.0
+	res_chip.offset_bottom = 8.0
+	add_child(res_chip)
+
+	var res_row: HBoxContainer = HBoxContainer.new()
+	res_row.add_theme_constant_override("separation", 10)
+	res_chip.add_child(res_row)
+
+	_sector_label = UiTheme.label("", 15, UiTheme.ACCENT)
+	res_row.add_child(_sector_label)
+
+	_hud_label = UiTheme.label("", 15, UiTheme.TEXT)
+	_hud_label.clip_text = true
+	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	res_row.add_child(_hud_label)
+
+	# --- Сетка приказов: один ряд по нижнему центру ---
 	add_child(_build_command_card())
 
-	# --- Панель колониста справа (этап 2): читает состояние, ничего не пишет ---
+	# --- Панель колониста слева: читает состояние, ничего не пишет ---
 	add_child(_build_colonist_panel())
 
-	_hint = UiTheme.label("", 14, UiTheme.TEXT_DIM)
-	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	# --- Левый нижний чип: контекст выделения и быстрые действия ---
+	var sel_chip: PanelContainer = PanelContainer.new()
+	sel_chip.anchor_left = 0.0
+	sel_chip.anchor_right = 0.0
+	sel_chip.anchor_top = 1.0
+	sel_chip.anchor_bottom = 1.0
+	sel_chip.grow_horizontal = Control.GROW_DIRECTION_END
+	sel_chip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	sel_chip.offset_left = 8.0
+	sel_chip.offset_top = -8.0
+	sel_chip.offset_right = 8.0
+	sel_chip.offset_bottom = -8.0
+	sel_chip.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(sel_chip)
+
+	var sel_col: VBoxContainer = VBoxContainer.new()
+	sel_col.add_theme_constant_override("separation", 4)
+	sel_chip.add_child(sel_col)
+
+	_info_label = UiTheme.label("", 13, UiTheme.TEXT_DIM)
+	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info_label.custom_minimum_size = Vector2(230, 0)
+	sel_col.add_child(_info_label)
+
+	_target_label = UiTheme.label("", 13, UiTheme.WARN)
+	_target_label.custom_minimum_size = Vector2(230, 18)
+	sel_col.add_child(_target_label)
+
+	_sector_colonists_btn = Button.new()
+	_sector_colonists_btn.text = "Колонисты сектора"
+	_sector_colonists_btn.focus_mode = Control.FOCUS_NONE
+	_sector_colonists_btn.tooltip_text = "Выбрать всех колонистов текущего сектора"
+	_sector_colonists_btn.custom_minimum_size = Vector2(230, 28)
+	_sector_colonists_btn.pressed.connect(func() -> void: _select_sector_colonists())
+	sel_col.add_child(_sector_colonists_btn)
+
+	_charts_btn = Button.new()
+	_charts_btn.text = "Графики (скоро)"
+	_charts_btn.focus_mode = Control.FOCUS_NONE
+	_charts_btn.disabled = true
+	_charts_btn.custom_minimum_size = Vector2(230, 28)
+	sel_col.add_child(_charts_btn)
+
+	_hint = UiTheme.label("", 13, UiTheme.TEXT_DIM)
+	_hint.anchor_left = 0.62
+	_hint.anchor_right = 1.0
+	_hint.anchor_top = 1.0
+	_hint.anchor_bottom = 1.0
 	_hint.offset_left = 8.0
-	_hint.offset_right = -264.0
-	_hint.offset_top = -30.0
-	_hint.offset_bottom = -8.0
+	_hint.offset_right = -8.0
+	_hint.offset_top = -32.0
+	_hint.offset_bottom = -10.0
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hint.clip_text = true
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_hint)
@@ -219,8 +290,8 @@ func _ready() -> void:
 	_debug_log.anchor_bottom = 1.0
 	_debug_log.offset_left = 8.0
 	_debug_log.offset_right = 0.0
-	_debug_log.offset_top = -320.0
-	_debug_log.offset_bottom = -34.0
+	_debug_log.offset_top = -340.0
+	_debug_log.offset_bottom = -140.0
 	_debug_log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_debug_log.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_debug_log.clip_text = true
@@ -228,7 +299,6 @@ func _ready() -> void:
 	_debug_log.visible = false
 	add_child(_debug_log)
 	_update_hud()
-
 
 func _cache_colors() -> void:
 	_terrain_colors.clear()
@@ -245,38 +315,24 @@ func _cache_colors() -> void:
 
 func _build_command_card() -> Control:
 	_card = PanelContainer.new()
-	# Прижата к правому нижнему углу и растёт вверх-влево по содержимому (без ручной высоты).
-	_card.anchor_left = 1.0
-	_card.anchor_right = 1.0
+	# Один горизонтальный ряд по нижнему центру: 12 приказов подряд.
+	_card.anchor_left = 0.5
+	_card.anchor_right = 0.5
 	_card.anchor_top = 1.0
 	_card.anchor_bottom = 1.0
-	_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_card.offset_left = -8.0
-	_card.offset_right = -8.0
+	_card.offset_left = 0.0
+	_card.offset_right = 0.0
 	_card.offset_top = -8.0
 	_card.offset_bottom = -8.0
-	_card.custom_minimum_size = Vector2(248, 0)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 6)
-	_card.add_child(col)
-
-	_info_label = UiTheme.label("", 13, UiTheme.TEXT_DIM)
-	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info_label.custom_minimum_size = Vector2(216, 0)
-	col.add_child(_info_label)
-
-	_target_label = UiTheme.label("", 13, UiTheme.WARN)
-	_target_label.custom_minimum_size = Vector2(216, 18)
-	col.add_child(_target_label)
-
 	_card_grid = GridContainer.new()
-	_card_grid.columns = 4
-	_card_grid.add_theme_constant_override("h_separation", 4)
-	_card_grid.add_theme_constant_override("v_separation", 4)
-	col.add_child(_card_grid)
+	_card_grid.columns = 12
+	_card_grid.add_theme_constant_override("h_separation", 8)
+	_card_grid.add_theme_constant_override("v_separation", 8)
+	_card.add_child(_card_grid)
 
 	for entry: Dictionary in COMMAND_GRID:
 		var cmd_id: String = String(entry.get("id", ""))
@@ -289,33 +345,6 @@ func _build_command_card() -> Control:
 		_card_grid.add_child(b)
 		_card_buttons[cmd_id] = b
 
-	# Отдельная кнопка «выбрать колонистов сектора»: при переходе в другой сектор
-	# выделение сбрасывается (контрольные группы сохраняются), это удобный способ выбрать всех заново.
-	_btn_3d = Button.new()
-	_btn_3d.text = "Вид: 2D"
-	_btn_3d.focus_mode = Control.FOCUS_NONE
-	_btn_3d.tooltip_text = "Переключить вид поселения: 2D (изометрия на канвасе) / 3D (настоящая сцена)"
-	_btn_3d.custom_minimum_size = Vector2(120, 26)
-	_btn_3d.pressed.connect(_toggle_3d)
-	col.add_child(_btn_3d)
-
-	_sector_colonists_btn = Button.new()
-	_sector_colonists_btn.text = "Колонисты сектора"
-	_sector_colonists_btn.focus_mode = Control.FOCUS_NONE
-	_sector_colonists_btn.tooltip_text = "Выбрать всех колонистов текущего сектора"
-	_sector_colonists_btn.custom_minimum_size = Vector2(216, 26)
-	_sector_colonists_btn.pressed.connect(func() -> void: _select_sector_colonists())
-	col.add_child(_sector_colonists_btn)
-
-	# Заглушка: «Графики пока заглушка» — кнопка есть, но выключена и ничего не делает.
-	_charts_btn = Button.new()
-	_charts_btn.text = "Графики (скоро)"
-	_charts_btn.focus_mode = Control.FOCUS_NONE
-	_charts_btn.disabled = true
-	_charts_btn.tooltip_text = "Графики пока заглушка — появятся позже"
-	_charts_btn.custom_minimum_size = Vector2(216, 26)
-	col.add_child(_charts_btn)
-
 	return _card
 
 
@@ -323,15 +352,15 @@ func _build_command_card() -> Control:
 ## Всё читается из WorldState/Unit/GameData — панель ничего не пишет в мир.
 func _build_colonist_panel() -> Control:
 	_colonist_panel = PanelContainer.new()
-	_colonist_panel.anchor_left = 1.0
-	_colonist_panel.anchor_right = 1.0
+	_colonist_panel.anchor_left = 0.0
+	_colonist_panel.anchor_right = 0.0
 	_colonist_panel.anchor_top = 0.0
 	_colonist_panel.anchor_bottom = 0.0
-	_colonist_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_colonist_panel.offset_left = -8.0
-	_colonist_panel.offset_right = -8.0
-	_colonist_panel.offset_top = float(HUD_HEIGHT) + 8.0
-	_colonist_panel.offset_bottom = float(HUD_HEIGHT) + 8.0
+	_colonist_panel.grow_horizontal = Control.GROW_DIRECTION_END
+	_colonist_panel.offset_left = 8.0
+	_colonist_panel.offset_right = 8.0
+	_colonist_panel.offset_top = 76.0
+	_colonist_panel.offset_bottom = 76.0
 	_colonist_panel.custom_minimum_size = Vector2(248, 0)
 	_colonist_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 
@@ -402,8 +431,14 @@ func _set_target_mode(mode: String) -> void:
 # ---------------------------------------------------------------- Главный цикл кадра
 
 func _process(delta: float) -> void:
-	if _mode3d and _view3d != null and session != null:
+	if session != null and _view3d == null:
+		_ensure_3d()
+	if _view3d != null and session != null:
 		_view3d.sync_units(self, session.world, sector_id, selection.selected)
+		if Input.is_key_pressed(KEY_LEFT):
+			_view3d.rotate_yaw(-0.03)
+		elif Input.is_key_pressed(KEY_RIGHT):
+			_view3d.rotate_yaw(0.03)
 	if session == null:
 		return
 	# Скрытый вид внутри ViewHost (открыта карта планеты) мир не двигает: симуляцию ведёт видимый вид.
@@ -1207,32 +1242,28 @@ func _tooltip_text(sector: Sector, cell: Vector2i) -> String:
 	return "\n".join(parts)
 
 
-func _toggle_3d() -> void:
-	if session == null:
+## Ленивое создание 3D-вида: он единственный вид поселения.
+func _ensure_3d() -> void:
+	if _view3d != null or session == null or _grid == null:
 		return
-	_mode3d = not _mode3d
-	if _view3d == null:
-		_view3d_host = SubViewportContainer.new()
-		_view3d_host.stretch = true
-		_view3d_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_view3d_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_view3d = ColonyView3D.new()
-		_view3d_host.add_child(_view3d)
-		_grid.add_child(_view3d_host)
-	if _view3d_host != null:
-		_view3d_host.visible = _mode3d
-	if _mode3d:
-		_view3d.rebuild(session, sector_id, data)
-	if _btn_3d != null:
-		_btn_3d.text = "Вид: 3D" if _mode3d else "Вид: 2D"
+	_view3d_host = SubViewportContainer.new()
+	_view3d_host.stretch = true
+	_view3d_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_view3d_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_view3d = ColonyView3D.new()
+	_view3d_host.add_child(_view3d)
+	_grid.add_child(_view3d_host)
+	_view3d.rebuild(session, sector_id, data)
 
 
 func _screen_to_cell(pos: Vector2) -> Vector2i:
 	var sector: Sector = session.world.get_sector(sector_id)
 	if sector == null:
 		return Vector2i(-1, -1)
-	if _mode3d and _view3d != null:
-		return _view3d.pick_cell(pos)
+	if _view3d != null:
+		var c3: Vector2i = _view3d.pick_cell(pos)
+		if c3.x >= 0:
+			return c3
 	# Псевдо-3D: верхние грани на разной высоте, поэтому точное попадание —
 	# проверкой точки в полигон каждой поднятой грани; берём последнюю по
 	# отрисовке (ближайшую к зрителю).
@@ -1321,7 +1352,7 @@ func _on_grid_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
-		if _mode3d and _view3d != null and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		if _view3d != null and mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			_view3d.zoom_step(mb.button_index == MOUSE_BUTTON_WHEEL_UP)
 			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
@@ -1358,13 +1389,14 @@ func _on_grid_input(event: InputEvent) -> void:
 
 
 func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
-	if _mode3d and _view3d != null and session != null:
+	if _view3d != null and session != null:
 		var sec3: Sector = session.world.get_sector(sector_id)
 		if sec3 != null:
-			var uid3: int = _view3d.unit_at(pos)
+			var c3: Vector2i = _view3d.pick_cell(pos)
+			var uid3: int = _view3d.unit_at(pos) if c3.x >= 0 else -1
 			if uid3 >= 0:
 				var u3: Unit = session.world.units.get(uid3, null) as Unit
-				if u3 != null and u3.sector_id == sector_id:
+				if u3 != null and u3.sector_id == sector_id and u3.cell == c3:
 					pos = _unit_screen_pos(sec3, u3)
 	_dragging = _dragging and _press_pos.distance_to(pos) > DRAG_THRESHOLD
 	if _dragging:

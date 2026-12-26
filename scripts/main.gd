@@ -125,11 +125,16 @@ func _show_background(visible_now: bool) -> void:
 # ---------------------------------------------------------------- Обработчики
 
 func _on_single_player() -> void:
+	_show_loading()
+	await get_tree().process_frame
+	await get_tree().process_frame
 	lobby = LobbyState.new()
 	var p: LobbyPlayer = lobby.add_player(settings.nickname, settings.faction, true, true)
 	_local_player_id = p.id if p != null else 0
 	_start_session()
 
+
+	_hide_loading()
 
 func _on_coop_host(nickname: String) -> void:
 	lobby = LobbyState.new()
@@ -203,3 +208,21 @@ func _read_seed_arg() -> int:
 		if arg.begins_with("--seed="):
 			return int(arg.trim_prefix("--seed="))
 	return -1
+
+## Экран загрузки: фон меню + надпись, пока строится мир.
+var _loading: Control = null
+
+func _show_loading() -> void:
+	if _loading != null:
+		return
+	_loading = MenuBackground.new()
+	_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var lb: Label = UiTheme.label("Формирование планеты…", 28, UiTheme.TEXT)
+	lb.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	_loading.add_child(lb)
+	add_child(_loading)
+
+func _hide_loading() -> void:
+	if _loading != null:
+		_loading.queue_free()
+		_loading = null
