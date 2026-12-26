@@ -15,6 +15,7 @@ static func run_all() -> bool:
 	ok = _test_hunger_resumes_auto() and ok
 	ok = _test_serialization_and_determinism() and ok
 	ok = _test_real_starting_planet() and ok
+	ok = _test_dynamic_reevaluation() and ok
 	return ok
 
 
@@ -409,4 +410,40 @@ static func _test_real_starting_planet() -> bool:
 	var late: bool = Unit.hour_of_day(w.tick, data) >= 10 and Unit.hour_of_day(w.tick, data) < 18
 	t.check(late, "прогон остался внутри рабочего окна буднего дня (час %d)" % Unit.hour_of_day(w.tick, data))
 	t.check(w.state_hash() != 0, "состояние реальной партии хешируется после автономной работы")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 9. Этап C: пересмотр при появлении лучшей работы
+
+static func _test_dynamic_reevaluation() -> bool:
+	var t: MiniTest = MiniTest.new("Этап C: авто-работник замечает более важную работу и переключается")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = TestStage5._flat_session()
+	var w: WorldState = session.world
+	var colony: Colony = _base(session)
+	_add_resource_cell(w, Vector2i(7, 8), "wood", 20.0)
+	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(4, 4), {"construction": 1, "mining": 1})
+	u.priorities["mining"] = 2
+	u.priorities["construction"] = 4
+	_step_at_hour(session, 10)
+	t.equal(u.order_kind, Unit.ORDER_GATHER, "до появления стройки строитель занят фоновой добычей")
+	t.check(u.auto_order, "добыча автоматическая")
+	var built: Dictionary = session.commands.execute(Command.make_build(1, colony.id, "house", Vector2i(5, 3), []))
+	t.check(bool(built.get("ok", false)), "строительная задача появилась в мире")
+	# Следующий тик: добыча ещё структурно возможна, но стройка важнее (4 > 2).
+	session.sim.step(0.1)
+	t.equal(u.order_kind, Unit.ORDER_BUILD, "колонист сразу переключился с добычи на более важную стройку")
+	t.equal(u.order_task_id, int(built.get("task_id", 0)), "новый приказ относится к появившейся задаче")
+	t.check(u.auto_order, "переключение осталось автоматическим")
+	# Понижение приоритета текущей авто-работы до нуля снимает её и выбирает следующую.
+	var off: Dictionary = session.commands.execute(Command.make_set_priority(1, u.id, "construction", 0))
+	t.check(bool(off.get("ok", false)), "приоритет стройки можно понизить до 0")
+	t.check(u.order_kind == Unit.ORDER_NONE and not u.auto_order, "выключение профессии снимает её авто-задание")
+	session.sim.step(0.1)
+	t.equal(u.order_kind, Unit.ORDER_GATHER, "колонист вернулся к следующей доступной работе — добыче")
+	# Возврат высокого приоритета снова переназначает на стройку.
+	session.commands.execute(Command.make_set_priority(1, u.id, "construction", 4))
+	session.sim.step(0.1)
+	t.equal(u.order_kind, Unit.ORDER_BUILD, "возвращённый высокий приоритет снова важнее добычи")
+	t.equal(u.order_task_id, int(built.get("task_id", 0)), "стройка снова выбрана для незавершённой задачи")
 	return t.finish()

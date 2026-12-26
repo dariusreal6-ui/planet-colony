@@ -149,6 +149,8 @@ var _priority_buttons: Dictionary = {}  # work_type -> Array[Button] (0..max)
 var _priority_labels: Dictionary = {}  # work_type -> Label
 var _priority_preset_btn: Button = null
 var _priority_reset_btn: Button = null
+## Этап C: правая панель производства и исследований (только команды в мир).
+var _colony_panel: ColonyManagementPanel = null
 ## Отладочный лог решений на экране (виден только при settings.debug_mode).
 var _debug_log: Label = null
 
@@ -257,6 +259,12 @@ func _ready() -> void:
 
 	# --- Панель колониста слева: читает состояние, ничего не пишет ---
 	add_child(_build_colonist_panel())
+
+	# --- Этап C: панель «Колония: производство и наука» справа под складом ---
+	_colony_panel = ColonyManagementPanel.new()
+	_colony_panel.setup(session, data, LOCAL_PLAYER)
+	_colony_panel.build_requested.connect(_on_colony_panel_build_requested)
+	add_child(_colony_panel)
 
 	# --- Левый нижний чип: контекст выделения и быстрые действия ---
 	var sel_chip: PanelContainer = PanelContainer.new()
@@ -622,8 +630,8 @@ func _build_work_editor() -> VBoxContainer:
 
 	var footer: HBoxContainer = HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 4)
-	_priority_preset_btn = _compact_button("Включить доступные", 186.0, 28.0, 11)
-	_priority_preset_btn.tooltip_text = "Доступным работам с приоритетом 0 поставить приоритет 2"
+	_priority_preset_btn = _compact_button("Быстрый старт", 186.0, 28.0, 11)
+	_priority_preset_btn.tooltip_text = "Задать доступным работам с приоритетом 0 ролевой шаблон: строитель, снабженец или учёный (по порядку колонистов); уже настроенные приоритеты сохраняются"
 	_priority_preset_btn.pressed.connect(_on_enable_available_priorities)
 	footer.add_child(_priority_preset_btn)
 	_priority_reset_btn = _compact_button("Сброс", 86.0, 28.0, 11)
@@ -695,21 +703,31 @@ func _on_priority_pressed(work_type: String, value: int) -> void:
 	session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, u.id, work_type, value))
 
 
-## Быстрый старт: доступным по навыку работам с приоритетом 0 ставим 2.
+## Быстрый старт (этап C): доступным работам с нулём — ролевой шаблон из
+## data/work_priorities.json -> quick_start. Роль выбирается по порядку колониста среди
+## своих (id по возрастанию): строитель-ремесленник, фермер-снабженец, учёный-ремесленник.
+## Уже настроенные приоритеты и работы без нужного навыка не трогаем.
 func _on_enable_available_priorities() -> void:
 	if session == null or data == null:
 		return
 	var u: Unit = _panel_unit()
 	if u == null:
 		return
+	var own: Array[Unit] = session.world.units_of(u.owner)
+	var idx: int = own.find(u)
+	var role: Dictionary = data.work_quick_start_profile(idx) if idx >= 0 else {}
+	var template: Dictionary = role.get("priorities", {}) as Dictionary
 	for work_type: String in data.work_type_ids():
 		if u.priority_of(work_type) != 0:
+			continue
+		var value: int = int(template.get(work_type, 0))
+		if not data.is_valid_priority(value) or value == 0:
 			continue
 		var entry: Dictionary = data.work_type_entry(work_type)
 		var skill: String = data.requires_skill(entry)
 		if data.requires_failure(entry, u.skill_level(skill)) != "":
 			continue
-		session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, u.id, work_type, 2))
+		session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, u.id, work_type, value))
 
 
 func _on_reset_priorities() -> void:
@@ -737,6 +755,8 @@ func _set_target_mode(mode: String) -> void:
 		"gather": "Добыча: укажите клетку с ресурсом (ЛКМ)",
 		"build_house": "Дом: укажите клетку стройки (ЛКМ)",
 		"build_farm": "Ферма: укажите клетку стройки (ЛКМ)",
+		"build_workshop": "Мастерская: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
+		"build_research_center": "Исследовательский центр: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"found_colony": "Колония: укажите клетку (ЛКМ)",
 	}
 	_target_label.text = String(titles.get(mode, ""))
@@ -858,6 +878,8 @@ func _update_hud() -> void:
 	_refresh_card_info()
 	_refresh_colonist_panel()
 	_refresh_debug_log()
+	if _colony_panel != null:
+		_colony_panel.refresh(w, sector_id)
 
 
 ## Подпись в карточке приказов: сколько выбрано и кто именно.
@@ -1973,6 +1995,10 @@ func _apply_target_cell(mode: String, cell: Vector2i, shift: bool) -> void:
 			_issue_build("house", cell)
 		"build_farm":
 			_issue_build("farm", cell)
+		"build_workshop":
+			_issue_build("workshop", cell, false)
+		"build_research_center":
+			_issue_build("research_center", cell, false)
 		"found_colony":
 			_issue_found_colony(ids, cell)
 
@@ -1992,11 +2018,25 @@ func _issue_gather(cell: Vector2i, shift: bool) -> void:
 	session.commands.enqueue(Command.make_gather(LOCAL_PLAYER, selection.selected, cell, shift))
 
 
-func _issue_build(type_id: String, cell: Vector2i) -> void:
+## Дом/ферма по прежнему получают выбранных рабочих вручную (manual_units = true).
+## Мастерская и исследовательский центр из панели этапа C заказываются без рабочих:
+## их подключает ScheduleSystem по приоритету «Строительство».
+func _issue_build(type_id: String, cell: Vector2i, manual_units: bool = true) -> void:
 	var colony: Colony = _colony_for_build()
 	if colony == null:
 		return
-	session.commands.enqueue(Command.make_build(LOCAL_PLAYER, colony.id, type_id, cell, selection.selected))
+	var builders: Array = selection.selected.duplicate() if manual_units else []
+	session.commands.enqueue(Command.make_build(LOCAL_PLAYER, colony.id, type_id, cell, builders))
+
+
+## Сигнал панели производства: включаем режим выбора клетки для мастерской/центра.
+func _on_colony_panel_build_requested(type_id: String) -> void:
+	if session == null or data == null:
+		return
+	if data.building_entry(type_id).is_empty():
+		return
+	_target_shift = false
+	_set_target_mode("build_%s" % type_id)
 
 
 func _issue_found_colony(ids: Array[int], cell: Vector2i) -> void:

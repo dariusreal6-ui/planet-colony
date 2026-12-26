@@ -59,6 +59,10 @@ func _tick_unit(world: WorldState, u: Unit) -> void:
 		return  # у колониста нет расписания — не вмешиваемся
 	if u.auto_order:
 		if _auto_order_valid(world, u, block):
+			# Этап C: появилась более важная доступная работа (например, заложили мастерскую) —
+			# пробуем переназначить. Если попытка не дала строго лучшего варианта, прежний
+			# авто-приказ и путь полностью восстанавливаются (см. _maybe_upgrade_auto_work).
+			_maybe_upgrade_auto_work(world, u)
 			return
 		# Авто-заказ устарел: режим сменился, ресурс исчерпан, задача выполнена и т.п.
 		u.clear_orders()
@@ -78,20 +82,27 @@ func _tick_unit(world: WorldState, u: Unit) -> void:
 # ---------------------------------------------------------------- Проверка актуальности авто-приказа
 
 func _auto_order_valid(world: WorldState, u: Unit, block: String) -> bool:
+	var base_ok: bool = false
 	match u.order_kind:
 		Unit.ORDER_SLEEP:
-			return block == Unit.BLOCK_SLEEP and _resting_colony_valid(world, u)
+			base_ok = block == Unit.BLOCK_SLEEP and _resting_colony_valid(world, u)
 		Unit.ORDER_REST:
-			return block == Unit.BLOCK_REST and _resting_colony_valid(world, u)
+			base_ok = block == Unit.BLOCK_REST and _resting_colony_valid(world, u)
 		Unit.ORDER_GATHER:
-			return block == Unit.BLOCK_WORK and _gather_valid(world, u)
+			base_ok = block == Unit.BLOCK_WORK and _gather_valid(world, u)
 		Unit.ORDER_BUILD:
-			return block == Unit.BLOCK_WORK and _build_valid(world, u)
+			base_ok = block == Unit.BLOCK_WORK and _build_valid(world, u)
 		Unit.ORDER_PRODUCE:
-			return block == Unit.BLOCK_WORK and _produce_valid(world, u)
+			base_ok = block == Unit.BLOCK_WORK and _produce_valid(world, u)
 		Unit.ORDER_ODD_JOB:
-			return block == Unit.BLOCK_WORK and _odd_valid(u)
-	return false
+			base_ok = block == Unit.BLOCK_WORK and _odd_valid(u)
+	if not base_ok:
+		return false
+	if _is_work_kind(u.order_kind):
+		var current: String = _current_work_type(world, u)
+		if current == "" or u.priority_of(current) <= 0:
+			return false  # работу выключили или она больше не соответствует приоритету
+	return true
 
 
 ## Колония, в которой колонист спит/отдыхает, всё ещё существует и принадлежит ему.
@@ -109,7 +120,15 @@ func _gather_valid(world: WorldState, u: Unit) -> bool:
 		return false
 	if not world.is_resource_unlocked(cell.resource, _data, u.owner):
 		return false
-	return _resource_skill_ok(u, cell.resource)
+	if not _resource_skill_ok(u, cell.resource):
+		return false
+	# Этап C: авто-добыча следует за потребностями склада. Если появился более дефицитный
+	# ресурс, работник освобождается и в этом же тике берётся за него. Ручная добыча
+	# (auto_order == false) сюда не попадает и идёт к указанной игроком точке.
+	var preferred: String = _preferred_gather_resource(world, u, _mining_candidates(world, u))
+	if preferred != "" and preferred != cell.resource:
+		return false
+	return true
 
 
 func _build_valid(world: WorldState, u: Unit) -> bool:
@@ -178,6 +197,15 @@ func _go_to_colony(world: WorldState, u: Unit, kind: String) -> void:
 # ---------------------------------------------------------------- Выбор работы по приоритетам
 
 func _choose_work(world: WorldState, u: Unit) -> void:
+	var chosen: String = _assign_best_work(world, u)
+	if chosen != "":
+		_log_assignment(world, u, chosen)
+		return
+	world.log_decision(u, "schedule", "рабочее время: нет доступных задач по приоритетам")
+
+
+## Назначить самую важную доступную работу. Возвращает id вида работы ("" — ничего не нашлось).
+func _assign_best_work(world: WorldState, u: Unit) -> String:
 	var ids: Array[String] = _data.work_type_ids()
 	var top: int = _data.work_priority_max()
 	var low: int = _data.work_priority_min()
@@ -191,10 +219,14 @@ func _choose_work(world: WorldState, u: Unit) -> void:
 			if _data.requires_failure(entry, u.skill_level(req_skill)) != "":
 				continue
 			if _try_start(world, u, work_type, entry):
-				world.log_decision(u, "schedule", "по расписанию: %s (приоритет %d)" % [
-					String(entry.get("title", work_type)), level])
-				return
-	world.log_decision(u, "schedule", "рабочее время: нет доступных задач по приоритетам")
+				return work_type
+	return ""
+
+
+func _log_assignment(world: WorldState, u: Unit, work_type: String) -> void:
+	var entry: Dictionary = _data.work_type_entry(work_type)
+	world.log_decision(u, "schedule", "по расписанию: %s (приоритет %d)" % [
+		String(entry.get("title", work_type)), u.priority_of(work_type)])
 
 
 func _try_start(world: WorldState, u: Unit, work_type: String, entry: Dictionary) -> bool:
@@ -211,9 +243,40 @@ func _try_start(world: WorldState, u: Unit, work_type: String, entry: Dictionary
 
 ## Добыча: ближайшая достижимая точка своего сектора; сначала точки, где меньше работников.
 func _assign_mining(world: WorldState, u: Unit) -> bool:
+	var candidates: Array[Dictionary] = _mining_candidates(world, u)
+	if candidates.is_empty():
+		return false
+	# Сначала — самый дефицитный доступный ресурс; при отсутствии дефицита сохраняем
+	# прежнее поведение (ближайшая точка с учётом занятости).
+	var preferred: String = _preferred_gather_resource(world, u, candidates)
+	if preferred != "":
+		var preferred_candidates: Array[Dictionary] = []
+		for cand: Dictionary in candidates:
+			if String(cand.get("resource", "")) == preferred:
+				preferred_candidates.append(cand)
+		if not preferred_candidates.is_empty():
+			candidates = preferred_candidates
+	candidates.sort_custom(_mining_less)
+	for cand: Dictionary in candidates:
+		var target: Vector2i = cand["cell"] as Vector2i
+		# Полный сброс прежнего авто-маршрута: иначе при переходе с добычи на стройку
+		# колонист продолжал бы идти к старой точке, хотя уже получил новый приказ.
+		u.clear_orders()
+		u.order_kind = Unit.ORDER_GATHER
+		u.order_cell = target
+		u.order_task_id = 0
+		if _send_near(world, u, target):
+			u.auto_order = true
+			return true
+		u.clear_orders()
+	return false
+
+
+## Кандидаты на автоматическую добычу без изменения мира и без поиска пути.
+func _mining_candidates(world: WorldState, u: Unit) -> Array[Dictionary]:
 	var sector: Sector = world.get_sector(u.sector_id)
 	if sector == null or world.get_colony(u.colony_id) == null:
-		return false
+		return []
 	var candidates: Array[Dictionary] = []
 	for c: SectorCell in sector.cells:
 		if c == null or c.resource == "" or c.amount <= 0.0:
@@ -225,24 +288,52 @@ func _assign_mining(world: WorldState, u: Unit) -> bool:
 		var cell_pos: Vector2i = Vector2i(c.x, c.y)
 		candidates.append({
 			"cell": cell_pos,
+			"resource": c.resource,
 			"workers": _gatherers_at(world, u, cell_pos),
 			"dist": _chebyshev(u.cell, cell_pos),
 		})
+	return candidates
+
+
+## Этап C: какой из доступных в секторе ресурсов выгоднее добывать автоматически.
+## Смотрим на данные resources.json -> gather_target / gather_stickiness и суммарный склад игрока:
+##  - дефицит = gather_target - запас; ресурсы с достатком не предлагаются;
+##  - текущая цель получает бонус stickiness, чтобы работник не метался между ресурсами;
+##  - если ни один из доступных ресурсов не ниже цели, возвращаем "" (обычная ближайшая точка).
+func _preferred_gather_resource(world: WorldState, u: Unit, candidates: Array[Dictionary]) -> String:
 	if candidates.is_empty():
-		return false
-	candidates.sort_custom(_mining_less)
+		return ""
+	var available: Array[String] = []
 	for cand: Dictionary in candidates:
-		var target: Vector2i = cand["cell"] as Vector2i
-		u.clear_work_order()
-		u.patrol_points.clear()
-		u.order_kind = Unit.ORDER_GATHER
-		u.order_cell = target
-		u.order_task_id = 0
-		if _send_near(world, u, target):
-			u.auto_order = true
-			return true
-		u.clear_work_order()
-	return false
+		var rid: String = String(cand.get("resource", ""))
+		if rid != "" and not available.has(rid):
+			available.append(rid)
+	var current_res: String = ""
+	if u.order_kind == Unit.ORDER_GATHER and u.auto_order:
+		var sector: Sector = world.get_sector(u.sector_id)
+		if sector != null:
+			var cur_cell: SectorCell = sector.cell_at_vec(u.order_cell)
+			if cur_cell != null:
+				current_res = cur_cell.resource
+	var best: String = ""
+	var best_score: float = 0.0
+	for rid2: String in _data.resource_ids():
+		if not available.has(rid2):
+			continue
+		var entry: Dictionary = _data.resource_entry(rid2)
+		var target: float = float(entry.get("gather_target", 0.0))
+		if target <= 0.0:
+			continue
+		var deficit: float = target - world.player_stock_of(u.owner, rid2)
+		if deficit <= 0.0:
+			continue
+		var score: float = deficit
+		if rid2 == current_res:
+			score += maxf(float(entry.get("gather_stickiness", 0.0)), 0.0)
+		if best == "" or score > best_score + 1e-9:
+			best = rid2
+			best_score = score
+	return best
 
 
 static func _mining_less(a: Dictionary, b: Dictionary) -> bool:
@@ -282,8 +373,24 @@ func _resource_skill_ok(u: Unit, res_id: String) -> bool:
 
 ## Стройка: первая по id незавершённая задача своей колонии в своём секторе.
 func _assign_construction(world: WorldState, u: Unit) -> bool:
-	if not _construction_skill_ok(u):
+	var task: WorkTask = _first_construction_candidate(world, u)
+	if task == null:
 		return false
+	u.clear_orders()
+	u.order_kind = Unit.ORDER_BUILD
+	u.order_task_id = task.id
+	u.order_cell = task.cell
+	if _send_near(world, u, task.cell):
+		u.auto_order = true
+		return true
+	u.clear_orders()
+	return false
+
+
+## Первая по id подходящая задача стройки (только чтение).
+func _first_construction_candidate(world: WorldState, u: Unit) -> WorkTask:
+	if not _construction_skill_ok(u):
+		return null
 	var ids: Array = world.work_tasks.keys()
 	ids.sort()
 	for key: Variant in ids:
@@ -295,16 +402,8 @@ func _assign_construction(world: WorldState, u: Unit) -> bool:
 			continue
 		if u.colony_id != 0 and u.colony_id != colony.id:
 			continue
-		u.clear_work_order()
-		u.patrol_points.clear()
-		u.order_kind = Unit.ORDER_BUILD
-		u.order_task_id = task.id
-		u.order_cell = task.cell
-		if _send_near(world, u, task.cell):
-			u.auto_order = true
-			return true
-		u.clear_work_order()
-	return false
+		return task
+	return null
 
 
 func _construction_skill_ok(u: Unit) -> bool:
@@ -317,9 +416,25 @@ func _construction_skill_ok(u: Unit) -> bool:
 
 ## Производство: готовое здание своей колонии, чей рецепт требует навык этого вида работы.
 func _assign_production(world: WorldState, u: Unit, work_type: String, work_entry: Dictionary) -> bool:
+	var b: Building = _production_candidate(world, u, work_type, work_entry)
+	if b == null:
+		return false
+	u.clear_orders()
+	u.order_kind = Unit.ORDER_PRODUCE
+	u.order_task_id = b.id
+	u.order_cell = b.cell
+	if _send_near(world, u, b.cell):
+		u.auto_order = true
+		return true
+	u.clear_orders()
+	return false
+
+
+## Готовое здание, где этот колонист может работать по виду работы (только чтение).
+func _production_candidate(world: WorldState, u: Unit, work_type: String, work_entry: Dictionary) -> Building:
 	var want_skill: String = _data.requires_skill(work_entry)
 	if want_skill == "":
-		return false
+		return null
 	var ids: Array = world.buildings.keys()
 	ids.sort()
 	for key: Variant in ids:
@@ -341,16 +456,8 @@ func _assign_production(world: WorldState, u: Unit, work_type: String, work_entr
 			continue
 		if not _building_can_work(world, colony, b, recipe):
 			continue
-		u.clear_work_order()
-		u.patrol_points.clear()
-		u.order_kind = Unit.ORDER_PRODUCE
-		u.order_task_id = b.id
-		u.order_cell = b.cell
-		if _send_near(world, u, b.cell):
-			u.auto_order = true
-			return true
-		u.clear_work_order()
-	return false
+		return b
+	return null
 
 
 func _worker_meets_recipe(u: Unit, building: Building, recipe: Dictionary) -> bool:
@@ -401,6 +508,21 @@ static func _first_key(d: Dictionary) -> String:
 
 ## Разовое задание (обучение навыку): haul -> odd_carry, clean -> odd_clean.
 func _assign_odd(world: WorldState, u: Unit, entry: Dictionary) -> bool:
+	if not _odd_available(u, entry):
+		return false
+	var job_id: String = String(entry.get("odd_job", ""))
+	var job: Dictionary = (_data.needs_cfg("odd_jobs").get(job_id, {}) as Dictionary)
+	var skill: String = String(job.get("skill", ""))
+	u.clear_orders()
+	u.order_kind = Unit.ORDER_ODD_JOB
+	u.order_job = job_id
+	u.order_skill = skill
+	u.auto_order = true
+	return true
+
+
+## Доступно ли разовое задание этого вида работы (только чтение).
+func _odd_available(u: Unit, entry: Dictionary) -> bool:
 	var job_id: String = String(entry.get("odd_job", ""))
 	if job_id == "":
 		return false
@@ -408,15 +530,135 @@ func _assign_odd(world: WorldState, u: Unit, entry: Dictionary) -> bool:
 	if job.is_empty():
 		return false
 	var skill: String = String(job.get("skill", ""))
-	if skill == "" or u.skill_level(skill) >= int(job.get("max_level", 1)):
+	return skill != "" and u.skill_level(skill) < int(job.get("max_level", 1))
+
+
+# ---------------------------------------------------------------- Этап C: пересмотр при появлении лучшей работы
+
+func _is_work_kind(kind: String) -> bool:
+	return kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD \
+		or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_ODD_JOB
+
+
+## Вид работы, которой соответствует текущий автоматический приказ ("" — неизвестно).
+func _current_work_type(world: WorldState, u: Unit) -> String:
+	var ids: Array[String] = _data.work_type_ids()
+	match u.order_kind:
+		Unit.ORDER_GATHER:
+			return "mining"
+		Unit.ORDER_BUILD:
+			return "construction"
+		Unit.ORDER_ODD_JOB:
+			for wt: String in ids:
+				var odd: Dictionary = _data.work_type_entry(wt)
+				if String(odd.get("odd_job", "")) == u.order_job and u.order_job != "":
+					return wt
+			return ""
+		Unit.ORDER_PRODUCE:
+			var b: Building = world.get_building(u.order_task_id)
+			if b == null:
+				return ""
+			var rid: String = _recipe_of(b)
+			if rid == "":
+				return ""
+			var recipe: Dictionary = _data.recipe_entry(rid)
+			if recipe.is_empty():
+				return ""
+			var skill: String = _data.requires_skill(recipe)
+			if skill == "":
+				return ""
+			for wt2: String in ids:
+				if wt2 == "mining" or wt2 == "construction" or wt2 == "haul" or wt2 == "clean":
+					continue
+				if _data.requires_skill(_data.work_type_entry(wt2)) == skill:
+					return wt2
+			return ""
+	return ""
+
+
+## Строго более выгодная позиция: больше число приоритета, при равенстве — раньше в order.
+static func _ranks_before(priority_value: int, order_index: int, current_priority: int, current_index: int) -> bool:
+	if current_index < 0:
 		return false
-	u.clear_work_order()
-	u.patrol_points.clear()
-	u.order_kind = Unit.ORDER_ODD_JOB
-	u.order_job = job_id
-	u.order_skill = skill
-	u.auto_order = true
-	return true
+	return priority_value > current_priority or (priority_value == current_priority and order_index < current_index)
+
+
+## Есть ли структурно доступная работа, которая по приоритету выше текущей (только чтение).
+func _higher_work_possible(world: WorldState, u: Unit) -> bool:
+	var current: String = _current_work_type(world, u)
+	if current == "":
+		return false
+	var ids: Array[String] = _data.work_type_ids()
+	var cur_idx: int = ids.find(current)
+	var cur_prio: int = u.priority_of(current)
+	if cur_idx < 0:
+		return false
+	for i: int in range(ids.size()):
+		var wt: String = ids[i]
+		if wt == current:
+			continue
+		var p: int = u.priority_of(wt)
+		if p <= 0 or not _ranks_before(p, i, cur_prio, cur_idx):
+			continue
+		var entry: Dictionary = _data.work_type_entry(wt)
+		var skill: String = _data.requires_skill(entry)
+		if _data.requires_failure(entry, u.skill_level(skill)) != "":
+			continue
+		if _work_available(world, u, wt, entry):
+			return true
+	return false
+
+
+## Проверка доступности вида работы без изменения заказа/пути колониста.
+func _work_available(world: WorldState, u: Unit, work_type: String, entry: Dictionary) -> bool:
+	match work_type:
+		"mining":
+			return not _mining_candidates(world, u).is_empty()
+		"construction":
+			return _first_construction_candidate(world, u) != null
+		"haul", "clean":
+			return _odd_available(u, entry)
+		_:
+			return _production_candidate(world, u, work_type, entry) != null
+
+
+## Попытка перейти на более важную работу. Если назначить строго лучший вариант не удалось
+## (например, точка ресурса/здание недостижимы), прежний приказ и путь восстанавливаются.
+func _maybe_upgrade_auto_work(world: WorldState, u: Unit) -> void:
+	if not _is_work_kind(u.order_kind) or not _higher_work_possible(world, u):
+		return
+	var previous: String = _current_work_type(world, u)
+	var snapshot: Dictionary = _save_order(u)
+	var chosen: String = _assign_best_work(world, u)
+	var ids: Array[String] = _data.work_type_ids()
+	var better: bool = chosen != "" and previous != "" and _ranks_before(
+		u.priority_of(chosen), ids.find(chosen), u.priority_of(previous), ids.find(previous))
+	if better:
+		_log_assignment(world, u, chosen)
+	else:
+		_restore_order(u, snapshot)
+
+
+func _save_order(u: Unit) -> Dictionary:
+	return {
+		"kind": u.order_kind, "cell": u.order_cell, "task": u.order_task_id,
+		"job": u.order_job, "skill": u.order_skill, "auto": u.auto_order,
+		"path": u.path.duplicate(), "progress": u.move_progress,
+		"blocked": u.blocked_ticks, "render": u.render_pos,
+	}
+
+
+func _restore_order(u: Unit, snap: Dictionary) -> void:
+	u.order_kind = String(snap.get("kind", Unit.ORDER_NONE))
+	u.order_cell = snap.get("cell", Vector2i(-1, -1)) as Vector2i
+	u.order_task_id = int(snap.get("task", 0))
+	u.order_job = String(snap.get("job", ""))
+	u.order_skill = String(snap.get("skill", ""))
+	u.auto_order = bool(snap.get("auto", false))
+	u.path.assign(snap.get("path", []) as Array)
+	u.move_progress = float(snap.get("progress", 0.0))
+	u.blocked_ticks = int(snap.get("blocked", 0))
+	u.render_pos = snap.get("render", Vector2(u.cell.x, u.cell.y)) as Vector2
 
 
 # ---------------------------------------------------------------- Геометрия и принадлежность

@@ -28,7 +28,8 @@
     "requires_tech": "",
     "requires": {"skill": "construction", "min_level": 1},
     "work_requires": {"skill": "crafting", "min_level": 1},
-    "default_recipe": ""
+    "default_recipe": "planks",
+    "description": "Мастерская: доски, железные слитки, а после кузнечного дела — меч и броня. По умолчанию делает доски."
   },
   "research_center": {
     "title": "Исследовательский центр",

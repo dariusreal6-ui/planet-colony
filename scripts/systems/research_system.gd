@@ -61,7 +61,7 @@ func _research_rate(world: WorldState, player_id: int) -> float:
 			var wr: Dictionary = _data.building_work_requires(b.type_id)
 			var skill: String = data_requires_skill(wr)
 			var workers: int = 0
-			for u: Unit in _workers_at(world, b):
+			for u: Unit in _workers_at(world, b, player_id):
 				if skill != "" and _data.requires_failure(wr, u.skill_level(skill)) != "":
 					continue
 				workers += 1
@@ -70,13 +70,20 @@ func _research_rate(world: WorldState, player_id: int) -> float:
 	return total
 
 
-func _workers_at(world: WorldState, b: Building) -> Array[Unit]:
+## Этап C: учитываются только работники, реально назначенные на это здание
+## (ORDER_PRODUCE с order_task_id == b.id), стоящие рядом, той же фракции.
+## Раньше считались любые юниты рядом — даже спящие или отдыхающие, и наука шла без труда.
+func _workers_at(world: WorldState, b: Building, owner_id: int = -1) -> Array[Unit]:
 	var out: Array[Unit] = []
 	var ids: Array = world.units.keys()
 	ids.sort()
 	for key: Variant in ids:
 		var u: Unit = world.units[key] as Unit
 		if u == null:
+			continue
+		if u.order_kind != Unit.ORDER_PRODUCE or u.order_task_id != b.id:
+			continue
+		if owner_id >= 0 and u.owner != owner_id:
 			continue
 		var beside: bool = maxi(absi(u.cell.x - b.cell.x), absi(u.cell.y - b.cell.y)) <= 1
 		if u.sector_id == b.sector_id and beside:

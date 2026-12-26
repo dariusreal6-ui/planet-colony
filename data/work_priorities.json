@@ -3,6 +3,23 @@
   "disabled": 0,
   "min": 1,
   "max": 4,
+  "quick_start": [
+    {
+      "id": "builder",
+      "title": "Строитель-ремесленник",
+      "priorities": {"mining": 2, "construction": 4, "crafting": 3, "research": 2}
+    },
+    {
+      "id": "provider",
+      "title": "Фермер-снабженец",
+      "priorities": {"mining": 2, "construction": 3, "cooking": 3, "plants": 4, "crafting": 3}
+    },
+    {
+      "id": "scientist",
+      "title": "Учёный-ремесленник",
+      "priorities": {"mining": 2, "construction": 3, "crafting": 3, "research": 4}
+    }
+  ],
   "order": ["mining", "construction", "cooking", "plants", "animals", "crafting", "research", "medicine", "haul", "clean"],
   "works": {
     "mining": {

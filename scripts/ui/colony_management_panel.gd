@@ -1,0 +1,529 @@
+class_name ColonyManagementPanel
+extends PanelContainer
+## Этап C: правая панель «Колония: производство и наука».
+##
+## Только читает WorldState и отправляет команды через CommandProcessor.enqueue:
+##  - производство: закладка мастерской / исследовательского центра (сигнал build_requested,
+##    режим выбора клетки включает GameScreen), выбор рецепта готового здания (SET_RECIPE);
+##  - наука: старт исследования технологий (START_RESEARCH), прогресс активной технологии.
+## Панель свёрнута в одну кнопку в правом верхнем углу под складом; открывается по клику.
+
+signal build_requested(type_id: String)
+
+const INNER_W: float = 330.0
+const BUILDABLE: Array[String] = ["workshop", "research_center"]
+const TAB_PRODUCTION: String = "production"
+const TAB_RESEARCH: String = "research"
+const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр"}
+
+var session: GameSession = null
+var data: GameData = null
+var player_id: int = 1
+
+var _open: bool = false
+var _tab: String = TAB_PRODUCTION
+var _world: WorldState = null
+var _sector_id: int = -1
+
+var _header_btn: Button = null
+var _body: VBoxContainer = null
+var _tabs_row: HBoxContainer = null
+var _tab_buttons: Dictionary = {}
+var _production_box: VBoxContainer = null
+var _research_box: VBoxContainer = null
+var _build_buttons: Dictionary = {}
+var _buildings_box: VBoxContainer = null
+var _empty_buildings_label: Label = null
+var _building_rows: Dictionary = {}  # building_id -> {"root", "title", "status", "buttons"}
+var _building_sig: String = ""
+var _research_stock_label: Label = null
+var _tech_buttons: Dictionary = {}
+var _feedback_label: Label = null
+
+
+func setup(p_session: GameSession, p_data: GameData, p_player: int = 1) -> void:
+	session = p_session
+	data = p_data
+	player_id = p_player
+	if _header_btn == null:
+		_build()
+
+
+# ---------------------------------------------------------------- Построение интерфейса
+
+func _build() -> void:
+	anchor_left = 1.0
+	anchor_right = 1.0
+	anchor_top = 0.0
+	anchor_bottom = 0.0
+	grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	grow_vertical = Control.GROW_DIRECTION_END
+	offset_left = -8.0
+	offset_right = -8.0
+	offset_top = 58.0
+	offset_bottom = 58.0
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 7)
+	add_child(col)
+
+	_header_btn = Button.new()
+	_header_btn.focus_mode = Control.FOCUS_NONE
+	_header_btn.custom_minimum_size = Vector2(INNER_W, 32)
+	_header_btn.add_theme_font_size_override("font_size", 13)
+	_header_btn.tooltip_text = "Производство: мастерская, рецепты, исследовательский центр. Наука: технологии."
+	_header_btn.pressed.connect(_on_header_pressed)
+	col.add_child(_header_btn)
+
+	_body = VBoxContainer.new()
+	_body.add_theme_constant_override("separation", 7)
+	col.add_child(_body)
+
+	_tabs_row = HBoxContainer.new()
+	_tabs_row.add_theme_constant_override("separation", 5)
+	_body.add_child(_tabs_row)
+	for mode: String in [TAB_PRODUCTION, TAB_RESEARCH]:
+		var tb: Button = _small_button("Производство" if mode == TAB_PRODUCTION else "Наука", 162.0, 28.0, 12)
+		tb.toggle_mode = true
+		tb.pressed.connect(_on_tab_pressed.bind(mode))
+		_tabs_row.add_child(tb)
+		_tab_buttons[mode] = tb
+
+	_production_box = _build_production_box()
+	_body.add_child(_production_box)
+	_research_box = _build_research_box()
+	_body.add_child(_research_box)
+
+	_feedback_label = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_feedback_label.custom_minimum_size = Vector2(INNER_W, 0)
+	_feedback_label.visible = false
+	_body.add_child(_feedback_label)
+	_apply_open_state()
+
+
+func _small_button(text_value: String, width: float, height: float, font_size: int = 12) -> Button:
+	var b: Button = Button.new()
+	b.text = text_value
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(width, height)
+	b.add_theme_font_size_override("font_size", font_size)
+	return b
+
+
+func _section_label(text_value: String) -> Label:
+	return UiTheme.label(text_value, 13, UiTheme.ACCENT)
+
+
+func _hint_label(text_value: String) -> Label:
+	var l: Label = UiTheme.label(text_value, 11, UiTheme.TEXT_DIM)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(INNER_W, 0)
+	return l
+
+
+func _build_production_box() -> VBoxContainer:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	box.add_child(_section_label("Строительство"))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	for type_id: String in BUILDABLE:
+		var entry: Dictionary = data.building_entry(type_id)
+		if entry.is_empty():
+			continue
+		var bb: Button = _small_button(String(SHORT_BUILDINGS.get(type_id, entry.get("title", type_id))), 162.0, 30.0, 12)
+		bb.pressed.connect(_on_build_pressed.bind(type_id))
+		row.add_child(bb)
+		_build_buttons[type_id] = bb
+	box.add_child(row)
+	box.add_child(_hint_label("Нажмите, затем укажите свободную клетку рядом с колонией. Нужные материалы спишутся сразу; работники с приоритетом «Строительство» подключатся сами."))
+	box.add_child(_section_label("Здания колонии"))
+	_empty_buildings_label = _hint_label("В этом секторе пока нет фермы, мастерской или исследовательского центра.")
+	box.add_child(_empty_buildings_label)
+	_buildings_box = VBoxContainer.new()
+	_buildings_box.add_theme_constant_override("separation", 7)
+	box.add_child(_buildings_box)
+	return box
+
+
+func _build_research_box() -> VBoxContainer:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	_research_stock_label = UiTheme.label("", 12, UiTheme.TEXT_DIM)
+	_research_stock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_research_stock_label.custom_minimum_size = Vector2(INNER_W, 0)
+	box.add_child(_research_stock_label)
+	box.add_child(_hint_label("Исследование идёт, пока в готовом исследовательском центре работают учёные с приоритетом «Исследования». Одна активная технология за раз."))
+	for tech_id: String in data.tech_ids():
+		var entry: Dictionary = data.tech_entry(tech_id)
+		var tb: Button = Button.new()
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.custom_minimum_size = Vector2(INNER_W, 48)
+		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tb.add_theme_font_size_override("font_size", 12)
+		tb.pressed.connect(_on_research_pressed.bind(tech_id))
+		box.add_child(tb)
+		_tech_buttons[tech_id] = tb
+		# Текст и доступность обновляются в _refresh_research по состоянию мира.
+		tb.text = String(entry.get("title", tech_id))
+	return box
+
+
+# ---------------------------------------------------------------- Управление панелью
+
+func is_open() -> bool:
+	return _open
+
+
+func _on_header_pressed() -> void:
+	set_open(not _open)
+
+
+func set_open(value: bool) -> void:
+	_open = value
+	_apply_open_state()
+	if _open:
+		refresh(_world, _sector_id)
+
+
+func _apply_open_state() -> void:
+	if _header_btn == null:
+		return
+	_header_btn.text = "Колония: производство и наука  %s" % ("▾" if _open else "▸")
+	if _body != null:
+		_body.visible = _open
+
+
+func _on_tab_pressed(mode: String) -> void:
+	if mode != TAB_PRODUCTION and mode != TAB_RESEARCH:
+		return
+	_tab = mode
+	refresh(_world, _sector_id)
+
+
+# ---------------------------------------------------------------- Обновление из состояния мира
+
+## Вызывается каждый кадр из GameScreen. Только чтение мира; анимация прогресса — текст кнопок.
+func refresh(world: WorldState, sector_id: int) -> void:
+	if _header_btn == null:
+		return
+	_world = world
+	_sector_id = sector_id
+	if not _open or world == null or session == null:
+		return
+	for mode: Variant in _tab_buttons.keys():
+		(_tab_buttons[mode] as Button).button_pressed = String(mode) == _tab
+	_production_box.visible = _tab == TAB_PRODUCTION
+	_research_box.visible = _tab == TAB_RESEARCH
+	if _tab == TAB_PRODUCTION:
+		_refresh_production(world)
+	else:
+		_refresh_research(world)
+	_refresh_feedback(world)
+
+
+func _colony_in_sector(world: WorldState) -> Colony:
+	for c: Colony in world.colonies_of(player_id):
+		if c.sector_id == _sector_id:
+			return c
+	return null
+
+
+func _refresh_production(world: WorldState) -> void:
+	var colony: Colony = _colony_in_sector(world)
+	for type_id: Variant in _build_buttons.keys():
+		var bb: Button = _build_buttons[type_id] as Button
+		var entry: Dictionary = data.building_entry(String(type_id))
+		bb.disabled = colony == null
+		if colony == null:
+			bb.tooltip_text = "В этом секторе нет вашей колонии — строить не для кого."
+		else:
+			bb.tooltip_text = "%s\n%s\nСтоимость: %s. Работа: %.0f.\nНажмите и укажите клетку на видимой колонии." % [
+				String(entry.get("title", type_id)), String(entry.get("description", "")),
+				_format_cost(entry.get("cost", {}) as Dictionary), float(entry.get("work", 0.0))]
+	var wanted: Array[Building] = []
+	if colony != null:
+		for b: Building in colony.buildings:
+			if b == null:
+				continue
+			if not data.recipes_for_building(b.type_id).is_empty():
+				wanted.append(b)
+	var parts: PackedStringArray = PackedStringArray()
+	for b: Building in wanted:
+		parts.append("%d:%s:%s:%s" % [b.id, b.type_id, "1" if b.complete else "0", _effective_recipe(b)])
+	var sig: String = "|".join(parts)
+	if sig != _building_sig:
+		_rebuild_building_rows(wanted)
+		_building_sig = sig
+	_empty_buildings_label.visible = wanted.is_empty()
+	for b: Building in wanted:
+		var row: Dictionary = _building_rows.get(b.id, {}) as Dictionary
+		if row.is_empty():
+			continue
+		var title_lbl: Label = row.get("title") as Label
+		var status_lbl: Label = row.get("status") as Label
+		var buttons: Dictionary = row.get("buttons", {}) as Dictionary
+		var title_text: String = "№%d  %s" % [b.id, String(data.building_entry(b.type_id).get("title", b.type_id))]
+		if not b.complete:
+			title_text += " — строится"
+		title_lbl.text = title_text
+		status_lbl.text = _building_status_text(b)
+		status_lbl.add_theme_color_override("font_color", UiTheme.WARN if (not b.complete or b.idle_reason != "") else UiTheme.TEXT_DIM)
+		var current: String = _effective_recipe(b)
+		for rid: Variant in buttons.keys():
+			var rb: Button = buttons[rid] as Button
+			var recipe: Dictionary = data.recipe_entry(String(rid))
+			rb.button_pressed = String(rid) == current
+			rb.disabled = not b.complete or not _recipe_unlocked(recipe)
+
+
+func _rebuild_building_rows(wanted: Array[Building]) -> void:
+	for key: Variant in _building_rows.keys():
+		var old: Dictionary = _building_rows[key] as Dictionary
+		var old_root: Node = old.get("root") as Node
+		if old_root != null and is_instance_valid(old_root):
+			_buildings_box.remove_child(old_root)
+			old_root.queue_free()
+	_building_rows.clear()
+	for b: Building in wanted:
+		var holder: VBoxContainer = VBoxContainer.new()
+		holder.add_theme_constant_override("separation", 2)
+		var title_lbl: Label = UiTheme.label("", 12, UiTheme.ACCENT)
+		holder.add_child(title_lbl)
+		var status_lbl: Label = UiTheme.label("", 11, UiTheme.TEXT_DIM)
+		status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		status_lbl.custom_minimum_size = Vector2(INNER_W, 0)
+		holder.add_child(status_lbl)
+		var grid: GridContainer = GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 4)
+		grid.add_theme_constant_override("v_separation", 4)
+		var buttons: Dictionary = {}
+		for rid: String in data.recipes_for_building(b.type_id):
+			var recipe: Dictionary = data.recipe_entry(rid)
+			var rb: Button = _small_button(String(recipe.get("title", rid)), 160.0, 26.0, 11)
+			rb.toggle_mode = true
+			rb.tooltip_text = _recipe_tooltip(recipe)
+			rb.pressed.connect(_on_recipe_pressed.bind(b.id, rid))
+			grid.add_child(rb)
+			buttons[rid] = rb
+		holder.add_child(grid)
+		_buildings_box.add_child(holder)
+		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "buttons": buttons}
+
+
+func _effective_recipe(b: Building) -> String:
+	if b.recipe_id != "":
+		return b.recipe_id
+	return String(data.building_entry(b.type_id).get("default_recipe", ""))
+
+
+func _recipe_unlocked(recipe: Dictionary) -> bool:
+	var tech: String = String(recipe.get("requires_tech", ""))
+	if tech == "" or _world == null:
+		return true
+	return _world.has_tech(tech, player_id)
+
+
+func _recipe_tooltip(recipe: Dictionary) -> String:
+	var lines: PackedStringArray = PackedStringArray()
+	lines.append("%s: %s → %s." % [String(recipe.get("title", "")), _format_cost(recipe.get("input", {}) as Dictionary, "ничего"), _format_cost(recipe.get("output", {}) as Dictionary)])
+	lines.append("Время цикла: %.0f с. Навык: %s." % [float(recipe.get("time", 0.0)), String(data.skill_entry(String(data.requires_skill(recipe))).get("title", "—"))])
+	lines.append(String(recipe.get("description", "")))
+	var tech: String = String(recipe.get("requires_tech", ""))
+	if tech != "" and _world != null and not _world.has_tech(tech, player_id):
+		lines.append("Заблокировано технологией «%s»." % String(data.tech_entry(tech).get("title", tech)))
+	lines.append("Работники берутся из колонистов с нужным приоритетом (панель слева).")
+	return "\n".join(lines)
+
+
+func _building_status_text(b: Building) -> String:
+	if not b.complete:
+		return "Стройка: осталось %.1f из %.1f работы." % [maxf(b.work_required - b.work_done, 0.0), b.work_required]
+	if b.idle_reason != "":
+		return "Простой: " + _idle_reason_text(b)
+	var recipe: Dictionary = data.recipe_entry(_effective_recipe(b))
+	var need: float = maxf(float(recipe.get("time", 1.0)), 0.001)
+	if b.recipe_progress > 0.0:
+		return "Работает: цикл «%s» — %d%%." % [String(recipe.get("title", b.recipe_id)), clampi(roundi(b.recipe_progress / need * 100.0), 0, 100)]
+	return "Готово к запуску: нужен работник с нужным навыком и приоритетом."
+
+
+func _idle_reason_text(b: Building) -> String:
+	match b.idle_reason:
+		"no worker":
+			var hint: String = {"farm": "Растения", "workshop": "Ремесло", "research_center": "Исследования"}.get(b.type_id, "профессию")
+			return "нет работника. Включите подходящий приоритет «%s» в панели колониста." % hint
+		"no input":
+			return "на складе не хватает сырья для рецепта."
+		"stock full":
+			return "склад заполнен этим товаром — выберите другой рецепт."
+		"tech required":
+			return "нужна технология."
+		"no recipe":
+			return "рецепт не выбран."
+	return b.idle_reason
+
+
+func _refresh_research(world: WorldState) -> void:
+	var active: String = world.active_research(player_id)
+	var stock: float = world.player_stock_of(player_id, "research")
+	_research_stock_label.text = "Очки исследований на складе: %.1f" % stock
+	for tech_id: Variant in _tech_buttons.keys():
+		var tid: String = String(tech_id)
+		var tb: Button = _tech_buttons[tech_id] as Button
+		var entry: Dictionary = data.tech_entry(tid)
+		var title: String = String(entry.get("title", tid))
+		var desc: String = String(entry.get("description", ""))
+		var cost_text: String = _format_cost(entry.get("cost", {}) as Dictionary)
+		if world.has_tech(tid, player_id):
+			tb.disabled = true
+			tb.text = "%s — открыто\n%s" % [title, desc]
+			tb.tooltip_text = desc
+			continue
+		if active == tid:
+			var need: float = maxf(float(entry.get("time", 60.0)), 0.001)
+			var done: float = world.research_progress(player_id, tid)
+			var pct: int = clampi(roundi(done / need * 100.0), 0, 100)
+			tb.disabled = true
+			tb.text = "%s — изучается: %d%%\nПрогресс %.1f / %.1f с работы исследователей" % [title, pct, done, need]
+			tb.tooltip_text = desc
+			continue
+		if active != "":
+			tb.disabled = true
+			tb.text = "%s\nСначала завершите: «%s»" % [title, String(data.tech_entry(active).get("title", active))]
+			tb.tooltip_text = desc
+			continue
+		var missing: PackedStringArray = PackedStringArray()
+		for req: Variant in (entry.get("requires", []) as Array):
+			if not world.has_tech(String(req), player_id):
+				missing.append(String(data.tech_entry(String(req)).get("title", req)))
+		if not missing.is_empty():
+			tb.disabled = true
+			tb.text = "%s\nНужна технология: %s" % [title, ", ".join(missing)]
+			tb.tooltip_text = desc
+			continue
+		tb.disabled = false
+		tb.text = "Исследовать: %s\n%s  ·  %.0f с" % [title, cost_text, float(entry.get("time", 0.0))]
+		var tip: String = "%s\nСтоимость: %s.\nВремя: %.0f с при одном исследователе.\nНаграда: %s" % [
+			desc, cost_text, float(entry.get("time", 0.0)), _unlocks_text(entry.get("unlocks", []) as Array)]
+		if stock + 1e-6 < float((entry.get("cost", {}) as Dictionary).get("research", 0.0)):
+			tip += "\nСейчас на складе %.1f очков исследований — пока не хватает." % stock
+		tb.tooltip_text = tip
+
+
+func _unlocks_text(unlocks: Array) -> String:
+	if unlocks.is_empty():
+		return "задел на будущие бонусы"
+	var parts: PackedStringArray = PackedStringArray()
+	for raw: Variant in unlocks:
+		var s: String = String(raw)
+		if s.begins_with("resource:"):
+			var rid: String = s.trim_prefix("resource:")
+			parts.append("добыча ресурса «%s»" % String(data.resource_entry(rid).get("title", rid)))
+		elif s.begins_with("recipe:"):
+			var recipe: Dictionary = data.recipe_entry(s.trim_prefix("recipe:"))
+			parts.append("рецепт «%s»" % String(recipe.get("title", s)))
+		else:
+			parts.append(s)
+	return ", ".join(parts)
+
+
+func _format_cost(cost: Dictionary, empty_text: String = "бесплатно") -> String:
+	if cost.is_empty():
+		return empty_text
+	var keys: Array = cost.keys()
+	keys.sort()
+	var parts: PackedStringArray = PackedStringArray()
+	for key: Variant in keys:
+		var rid: String = String(key)
+		var title: String = String(data.resource_entry(rid).get("title", rid)).to_lower()
+		var amount: float = float(cost[key])
+		if absf(amount - roundf(amount)) < 0.001:
+			parts.append("%d %s" % [roundi(amount), title])
+		else:
+			parts.append("%.1f %s" % [amount, title])
+	return ", ".join(parts)
+
+
+func _refresh_feedback(world: WorldState) -> void:
+	var r: Dictionary = session.commands.last_result
+	var typ: String = String(r.get("type", ""))
+	if r.is_empty() or (typ != Command.BUILD and typ != Command.SET_RECIPE and typ != Command.START_RESEARCH):
+		return
+	var ok: bool = bool(r.get("ok", false))
+	_feedback_label.add_theme_color_override("font_color", UiTheme.ACCENT if ok else UiTheme.WARN)
+	if ok:
+		if typ == Command.BUILD:
+			var b: Building = world.get_building(int(r.get("building_id", 0)))
+			var title: String = String(data.building_entry(b.type_id).get("title", "Здание")) if b != null else "Здание"
+			_feedback_label.text = "Заложено: «%s». Стройка начнётся по приоритету «Строительство»." % title
+		elif typ == Command.SET_RECIPE:
+			var recipe: Dictionary = data.recipe_entry(String(r.get("recipe_id", "")))
+			_feedback_label.text = "Рецепт выбран: «%s». Работники с нужным приоритетом возьмутся за цикл." % String(recipe.get("title", r.get("recipe_id", "")))
+		else:
+			var tech: Dictionary = data.tech_entry(String(r.get("tech_id", "")))
+			_feedback_label.text = "Исследование начато: «%s». Очки и материалы списаны со склада." % String(tech.get("title", r.get("tech_id", "")))
+	else:
+		_feedback_label.text = "Не выполнено: " + _failure_text(typ, String(r.get("reason", "")))
+	_feedback_label.visible = _feedback_label.text != ""
+
+
+func _failure_text(typ: String, reason: String) -> String:
+	if reason == "not_owner":
+		return "это чужая колония."
+	if reason == "not enough resources":
+		return "на складе не хватает материалов."
+	if reason == "not enough research":
+		return "на складе недостаточно очков исследований."
+	if reason == "already researched":
+		return "технология уже открыта."
+	if reason == "research_in_progress" or reason.begins_with("research_in_progress"):
+		return "уже идёт другое исследование — дождитесь его завершения."
+	if reason.begins_with("tech_required"):
+		return "сначала нужна указанная технология."
+	if reason == "not built":
+		return "здание ещё не достроено."
+	if reason == "unknown building":
+		return "здание не найдено."
+	if reason == "unknown recipe" or reason.begins_with("unknown recipe"):
+		return "рецепт не найден."
+	if reason == "recipe_not_for_building":
+		return "рецепт не подходит этому зданию."
+	if reason == "not enough resources":
+		return "не хватает материалов."
+	if reason == "no colony":
+		return "в этом секторе нет вашей колонии."
+	if reason == "out of colony radius":
+		return "слишком далеко от колонии."
+	if reason == "cell occupied":
+		return "клетка уже занята."
+	if reason == "bad cell":
+		return "сюда строить нельзя."
+	if reason == "not_implemented":
+		return "действие пока не реализовано."
+	return reason + "."
+
+
+# ---------------------------------------------------------------- Действия игрока (только команды)
+
+func _on_build_pressed(type_id: String) -> void:
+	if session == null or _world == null:
+		return
+	if _colony_in_sector(_world) == null:
+		return
+	build_requested.emit(type_id)
+
+
+func _on_recipe_pressed(building_id: int, recipe_id: String) -> void:
+	if session == null:
+		return
+	session.commands.enqueue(Command.make_set_recipe(player_id, building_id, recipe_id, []))
+
+
+func _on_research_pressed(tech_id: String) -> void:
+	if session == null:
+		return
+	session.commands.enqueue(Command.make_start_research(player_id, tech_id))

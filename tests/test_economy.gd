@@ -1,0 +1,450 @@
+class_name TestEconomy
+extends RefCounted
+## Этап C: замкнутая базовая экономика.
+##  - данные: стартовое ремесло, мастерская по умолчанию делает доски, роли быстрого старта;
+##  - интеграция на реальной стартовой планете: ферма -> мастерская -> доски ->
+##    исследовательский центр -> отчёты -> металлургия (только команды и авто-работники);
+##  - UI правой панели «Колония: производство и наука»: закладка, рецепты, старт исследования.
+
+static func run_all(tree: SceneTree) -> bool:
+	var ok: bool = true
+	ok = _test_economy_data() and ok
+	ok = _test_real_economic_chain() and ok
+	ok = _test_research_requires_assigned_work() and ok
+	ok = await _test_management_panel(tree) and ok
+	return ok
+
+
+# ---------------------------------------------------------------- 1. Данные
+
+static func _test_economy_data() -> bool:
+	var t: MiniTest = MiniTest.new("Этап C: данные экономики и роли быстрого старта")
+	var data: GameData = GameData.get_instance()
+	var settler: Dictionary = data.colonist_entry("settler")
+	var skills: Dictionary = settler.get("skills", {}) as Dictionary
+	t.check(int(skills.get("crafting", 0)) >= 1, "стартовый поселенец умеет ремесло (crafting >= 1)")
+	for sk: String in ["mining", "construction", "plants", "intellectual"]:
+		t.check(int(skills.get(sk, 0)) >= 1, "стартовый навык %s сохранён" % sk)
+
+	var workshop: Dictionary = data.building_entry("workshop")
+	t.equal(String(workshop.get("default_recipe", "")), "planks", "новая мастерская по умолчанию делает доски")
+	var wrec: Array[String] = data.recipes_for_building("workshop")
+	for rid: String in ["planks", "iron_ingot", "craft_iron_sword", "craft_iron_armor"]:
+		t.check(wrec.has(rid), "мастерская умеет рецепт %s" % rid)
+	t.equal(String(data.recipe_entry("craft_iron_sword").get("requires_tech", "")), "blacksmithing", "меч требует кузнечного дела")
+	t.equal(String(data.recipe_entry("craft_iron_armor").get("requires_tech", "")), "blacksmithing", "броня требует кузнечного дела")
+	t.equal(String(data.building_entry("research_center").get("default_recipe", "")), "research_report", "исследовательский центр по умолчанию пишет отчёты")
+	t.near(float((data.recipe_entry("research_report").get("input", {}) as Dictionary).get("wood", 0.0)), 1.0, 1e-6, "отчёт расходует 1 дерево")
+	t.near(float((data.recipe_entry("research_report").get("output", {}) as Dictionary).get("research", 0.0)), 1.0, 1e-6, "отчёт даёт 1 очко исследований")
+
+	var profiles: Array = data.work_quick_start_profiles()
+	t.equal(profiles.size(), 3, "быстрый старт: три роли")
+	var ids: Array[String] = []
+	var roles_ok: bool = true
+	for i: int in range(profiles.size()):
+		var role: Dictionary = profiles[i] as Dictionary
+		ids.append(String(role.get("id", "")))
+		t.check(String(role.get("title", "")) != "", "у роли %d есть название" % i)
+		var pr: Dictionary = role.get("priorities", {}) as Dictionary
+		t.check(not pr.is_empty(), "у роли %s заданы приоритеты" % String(role.get("id", "")))
+		for key: Variant in pr.keys():
+			if not data.has_work_type(String(key)) or not data.is_valid_priority(int(pr[key])) or int(pr[key]) <= 0:
+				roles_ok = false
+	t.check(roles_ok, "все приоритеты ролей — существующие работы со значением 1..4")
+	t.equal(ids, ["builder", "provider", "scientist"] as Array[String], "роли идут по кругу: строитель, снабженец, учёный")
+	t.equal(String(data.work_quick_start_profile(3).get("id", "")), "builder", "четвёртый колонист получает роль строителя по кругу")
+	var builder: Dictionary = data.work_quick_start_profile(0).get("priorities", {}) as Dictionary
+	var provider: Dictionary = data.work_quick_start_profile(1).get("priorities", {}) as Dictionary
+	var scientist: Dictionary = data.work_quick_start_profile(2).get("priorities", {}) as Dictionary
+	t.check(int(builder.get("construction", 0)) > int(builder.get("mining", 0)) and int(builder.get("crafting", 0)) > int(builder.get("mining", 0)), "строитель: стройка и ремесло важнее фоновой добычи")
+	t.check(int(provider.get("plants", 0)) > int(provider.get("mining", 0)) and int(provider.get("crafting", 0)) > int(provider.get("mining", 0)), "снабженец: ферма и ремесло важнее фоновой добычи")
+	t.check(int(scientist.get("research", 0)) > int(scientist.get("crafting", 0)) and int(scientist.get("research", 0)) > int(scientist.get("mining", 0)), "учёный: исследования — главная работа")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 2. Реальная экономическая цепочка
+
+static func _run(session: GameSession, steps: int) -> void:
+	for i: int in range(steps):
+		session.sim.step(0.1)
+
+
+## Включить роли быстрого старта командами (как кнопка «Быстрый старт» в панели колониста).
+static func _apply_quick_start_roles(session: GameSession) -> int:
+	var data: GameData = session.data
+	var units: Array[Unit] = session.world.units_of(1)
+	var applied: int = 0
+	for i: int in range(units.size()):
+		var u: Unit = units[i]
+		var role: Dictionary = data.work_quick_start_profile(i)
+		var pr: Dictionary = role.get("priorities", {}) as Dictionary
+		for wt: String in data.work_type_ids():
+			var value: int = int(pr.get(wt, 0))
+			if value <= 0:
+				continue
+			var entry: Dictionary = data.work_type_entry(wt)
+			if data.requires_failure(entry, u.skill_level(data.requires_skill(entry))) != "":
+				continue
+			var res: Dictionary = session.commands.execute(Command.make_set_priority(1, u.id, wt, value))
+			if bool(res.get("ok", false)):
+				applied += 1
+	return applied
+
+
+## Свободная проходимая клетка без ресурса рядом с колонией (кольца 1..4, детерминированно).
+static func _free_build_cell(world: WorldState, colony: Colony) -> Vector2i:
+	var sector: Sector = world.get_sector(colony.sector_id)
+	for r: int in range(1, 5):
+		for dy: int in range(-r, r + 1):
+			for dx: int in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var c: SectorCell = sector.cell_at(colony.cell.x + dx, colony.cell.y + dy)
+				if c != null and c.passable and c.is_free() and c.resource == "":
+					return Vector2i(c.x, c.y)
+	return Vector2i(-1, -1)
+
+
+static func _enqueue_build(session: GameSession, colony: Colony, type_id: String, cell: Vector2i) -> Dictionary:
+	session.commands.enqueue(Command.make_build(1, colony.id, type_id, cell, []))
+	_run(session, session.data.input_delay())
+	return session.commands.last_result.duplicate(true)
+
+
+static func _wait_complete(session: GameSession, building: Building, max_steps: int) -> int:
+	var guard: int = 0
+	while not building.complete and guard < max_steps:
+		session.sim.step(0.1)
+		guard += 1
+	return guard
+
+
+static func _test_real_economic_chain() -> bool:
+	var t: MiniTest = MiniTest.new("Этап C: реальная цепочка ферма → мастерская → доски → наука → металлургия")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = GameSession.new(data.default_seed(), data, [])
+	var w: WorldState = session.world
+	var home: Colony = w.colonies_of(1)[0]
+	var units: Array[Unit] = w.units_of(1)
+	t.equal(units.size(), 3, "старт: трое колонистов")
+	var roles_applied: int = _apply_quick_start_roles(session)
+	t.check(roles_applied >= 10, "ролевые приоритеты приняты командами (%d назначений)" % roles_applied)
+	# Начинаем с утра буднего дня: 08:00.
+	w.tick = TestBehavior._hour_tick(data, 8) - 1
+	session.sim._pending_ticks = 0.0
+	session.world.clock.set_paused(false)
+	session.world.clock.speed = 1.0
+
+	# --- Ферма: снабженец сам встаёт к грядкам, двое других добывают ресурсы ---
+	var farm_cell: Vector2i = _free_build_cell(w, home)
+	t.check(farm_cell.x >= 0, "найдена свободная клетка для фермы")
+	var farm_res: Dictionary = _enqueue_build(session, home, "farm", farm_cell)
+	t.check(bool(farm_res.get("ok", false)), "ферма заложена командой BUILD без ручных работников")
+	var farm: Building = w.get_building(int(farm_res.get("building_id", 0)))
+	t.check(farm != null and farm.type_id == "farm", "ферма создана в мире")
+	var guard: int = _wait_complete(session, farm, 600)
+	t.check(farm.complete, "ферма достроена автоматически за %d тиков" % guard)
+	_run(session, 4)
+	var provider: Unit = units[1]
+	t.check(provider.order_kind == Unit.ORDER_PRODUCE and provider.order_task_id == farm.id and provider.auto_order, "снабженец сам работает на ферме по приоритету «Растения» 4")
+	var food0: float = home.stock_of("food")
+
+	# --- Мастерская: закладывается без выбора рабочих, строят свободные по приоритету ---
+	var shop_cell: Vector2i = _free_build_cell(w, home)
+	t.check(shop_cell.x >= 0 and shop_cell != farm_cell, "найдена свободная клетка для мастерской")
+	var shop_res: Dictionary = _enqueue_build(session, home, "workshop", shop_cell)
+	t.check(bool(shop_res.get("ok", false)), "мастерская заложена из тех же команд, что шлёт панель")
+	t.equal(int(shop_res.get("workers", -1)), 0, "BUILD не назначает рабочих вручную — подключается ScheduleSystem")
+	var workshop: Building = w.get_building(int(shop_res.get("building_id", 0)))
+	t.check(workshop != null and workshop.type_id == "workshop", "мастерская создана")
+	guard = _wait_complete(session, workshop, 900)
+	t.check(workshop.complete, "мастерская достроена автоматически за %d тиков" % guard)
+	var builder: Unit = units[0]
+	var scientist: Unit = units[2]
+	_run(session, 12)
+	t.equal(workshop.recipe_id, "planks", "мастерская сама взяла рецепт по умолчанию — доски")
+	t.check(builder.order_kind == Unit.ORDER_PRODUCE and builder.order_task_id == workshop.id and builder.auto_order, "строитель-ремесленник сам перешёл в мастерскую")
+	t.check(scientist.order_kind == Unit.ORDER_PRODUCE and scientist.order_task_id == workshop.id and scientist.auto_order, "учёный-ремесленник помогает в мастерской, пока нет центра")
+	guard = 0
+	while home.stock_of("planks") < 5.0 - 1e-6 and guard < 3000:
+		session.sim.step(0.1)
+		guard += 1
+	t.check(home.stock_of("planks") >= 5.0 - 1e-6, "мастерская сама выпустила доски: %.2f >= 5 (за %d тиков)" % [home.stock_of("planks"), guard])
+	t.check(home.stock_of("food") > food0, "ферма тем временем пополняла еду (%.2f -> %.2f)" % [food0, home.stock_of("food")])
+
+	# --- Игрок снижает ремесло, чтобы накопить дерево на исследовательский центр ---
+	for u: Unit in units:
+		var off: Dictionary = session.commands.execute(Command.make_set_priority(1, u.id, "crafting", 0))
+		t.check(bool(off.get("ok", false)), "ремесло можно временно выключить (%s)" % u.name)
+	guard = 0
+	while home.stock_of("wood") < 30.0 - 1e-6 and guard < 4000:
+		session.sim.step(0.1)
+		guard += 1
+	t.check(home.stock_of("wood") >= 30.0 - 1e-6, "без ремесла колонисты накопили дерево: %.2f >= 30" % home.stock_of("wood"))
+	t.check(home.stock_of("iron") >= 10.0 and home.stock_of("planks") >= 5.0, "ресурсы для центра есть: железо %.1f, доски %.1f" % [home.stock_of("iron"), home.stock_of("planks")])
+
+	# --- Исследовательский центр: тратит доски, строится автоматически ---
+	var center_cell: Vector2i = _free_build_cell(w, home)
+	t.check(center_cell.x >= 0 and center_cell != farm_cell and center_cell != shop_cell, "найдена свободная клетка для исследовательского центра")
+	var planks_before: float = home.stock_of("planks")
+	var center_res: Dictionary = _enqueue_build(session, home, "research_center", center_cell)
+	t.check(bool(center_res.get("ok", false)), "исследовательский центр заложен (доски и материалы списаны)")
+	var center: Building = w.get_building(int(center_res.get("building_id", 0)))
+	t.check(center != null and center.type_id == "research_center", "исследовательский центр создан")
+	t.near(home.stock_of("planks"), planks_before - 5.0, 1e-4, "постройка центра списала 5 досок")
+	if center == null:
+		return t.finish()
+	guard = _wait_complete(session, center, 4000)
+	t.check(center.complete, "исследовательский центр достроен автоматически за %d тиков" % guard)
+	t.equal(center.recipe_id, "research_report", "центр получил рецепт исследовательского отчёта")
+
+	# --- Сначала копим запас дерева под отчёты и оплату технологии ---
+	for u: Unit in units:
+		session.commands.execute(Command.make_set_priority(1, u.id, "research", 0))
+		session.commands.execute(Command.make_set_priority(1, u.id, "plants", 0))
+	guard = 0
+	while home.stock_of("wood") < 60.0 - 1e-6 and guard < 14000:
+		session.sim.step(0.1)
+		guard += 1
+	t.check(home.stock_of("wood") >= 60.0 - 1e-6, "перед наукой колонисты заготовили запас дерева: %.1f >= 60 (за %d тиков)" % [home.stock_of("wood"), guard])
+
+	# --- Наука: роли переключаются на исследования, запас дерева покрывает отчёты ---
+	for u: Unit in units:
+		var on: Dictionary = session.commands.execute(Command.make_set_priority(1, u.id, "research", 4))
+		t.check(bool(on.get("ok", false)), "приоритет исследований 4 принят (%s)" % u.name)
+	_run(session, 30)
+	t.check(scientist.order_kind == Unit.ORDER_PRODUCE and scientist.order_task_id == center.id and scientist.auto_order, "учёный сам сел за исследовательский отчёт")
+	guard = 0
+	while home.stock_of("research") < 40.0 - 1e-6 and guard < 18000:
+		session.sim.step(0.1)
+		guard += 1
+	t.check(home.stock_of("research") >= 40.0 - 1e-6, "колонисты сами наработали 40 очков исследований: %.1f (за %d тиков)" % [home.stock_of("research"), guard])
+	t.check(w.units_of(1).size() == 3, "все трое пережили длинный прогон (голод обслуживается едой)")
+	t.check(home.stock_of("food") > 0.0, "ферма обеспечила запас еды: %.1f" % home.stock_of("food"))
+	t.check(home.stock_of("wood") >= 20.0 - 1e-6, "из запаса осталось чем оплатить технологию: дерево %.1f >= 20" % home.stock_of("wood"))
+
+	# --- Исследование металлургии: START_RESEARCH, затем учёные двигают прогресс ---
+	var research_before: float = home.stock_of("research")
+	var wood_before: float = home.stock_of("wood")
+	var started: Dictionary = session.commands.execute(Command.make_start_research(1, "metallurgy"))
+	t.check(bool(started.get("ok", false)), "START_RESEARCH металлургии принят")
+	t.equal(w.active_research(1), "metallurgy", "металлургия стала активным исследованием")
+	t.near(home.stock_of("research"), research_before - 40.0, 1e-3, "списано 40 очков исследований")
+	t.near(home.stock_of("wood"), wood_before - 20.0, 1e-3, "списано 20 дерева")
+	var research_after_pay: float = home.stock_of("research")
+	guard = 0
+	while not w.has_tech("metallurgy", 1) and guard < 3500:
+		session.sim.step(0.1)
+		guard += 1
+	t.check(w.has_tech("metallurgy", 1), "исследование завершено трудами учёных: металлургия открыта (за %d тиков)" % guard)
+	t.equal(w.active_research(1), "", "после открытия активное исследование очищено")
+	t.check(w.is_resource_unlocked("metal", data, 1), "металлы разблокированы владельцу металлургии")
+	t.check(not w.is_resource_unlocked("metal", data, 2), "у другого игрока металлы по-прежнему закрыты")
+	t.check(w.player_stock_of(1, "research") >= research_after_pay + 0.5, "центр продолжал производить отчёты во время исследования: %.1f -> %.1f" % [research_after_pay, w.player_stock_of(1, "research")])
+	t.equal(w.units_of(1).size(), 3, "экономическая цепочка пройдена без потерь личного состава")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 3. Наука идёт только от назначенных работников
+
+static func _test_research_requires_assigned_work() -> bool:
+	var t: MiniTest = MiniTest.new("Этап C: исследование требует реально назначенных работников центра")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = TestStage5._flat_session()
+	var w: WorldState = session.world
+	var colony: Colony = TestStage5._give_colony(w)
+	colony.add_stock("wood", 10.0)
+	colony.add_stock("food", 50.0)
+	var worker: Unit = TestStage5._spawn(data, w, 1, Vector2i(3, 3), {"intellectual": 1})
+	var center: Building = w.add_building(colony, "research_center", 0, Vector2i(4, 3), 0.0)
+	t.check(center.complete, "готовый исследовательский центр создан рядом с колонистом")
+	center.recipe_id = "research_report"
+	TestBehavior._step_at_hour(session, 10)
+	w.start_research(1, "metallurgy")
+	t.equal(w.active_research(1), "metallurgy", "исследование металлургии активно")
+	# Рабочее время: колонист стоит вплотную к центру, но приоритеты выключены и занятия нет.
+	for i: int in range(10):
+		session.sim.step(0.1)
+	t.near(w.research_progress(1, "metallurgy"), 0.0, 1e-9, "без назначенного работника прогресс науки не растёт (даже если колонист рядом)")
+	# Назначаем работника на центр вручную — теперь это действительно труд у здания.
+	worker.clear_orders()
+	worker.order_kind = Unit.ORDER_PRODUCE
+	worker.order_task_id = center.id
+	worker.order_cell = center.cell
+	worker.auto_order = false
+	for i2: int in range(10):
+		session.sim.step(0.1)
+	t.check(w.research_progress(1, "metallurgy") > 0.4, "назначенный работник двигает исследование: %.2f с за 1 с" % w.research_progress(1, "metallurgy"))
+	return t.finish()
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 4. UI панели управления
+
+static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
+	screen.selection.select_units([u.id])
+	screen._refresh_colonist_panel()
+	screen._on_colonist_tab_pressed(GameScreen.COLONIST_MODE_WORK)
+	screen._on_enable_available_priorities()
+	session.step_ticks(session.data.input_delay())
+
+
+static func _test_management_panel(tree: SceneTree) -> bool:
+	var t: MiniTest = MiniTest.new("Этап C UI: панель производства и науки управляет цепочкой командами")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = GameSession.new(data.default_seed(), data, [])
+	var w: WorldState = session.world
+	var home: Colony = w.colonies_of(1)[0]
+	var units: Array[Unit] = w.units_of(1)
+	var screen: GameScreen = GameScreen.new()
+	screen.setup(session, "human")
+	tree.root.add_child(screen)
+	await tree.process_frame
+	# Рабочее время буднего дня, чтобы ScheduleSystem сразу подхватил заказы.
+	w.tick = TestBehavior._hour_tick(data, 10) - 1
+	# Ролевой быстрый старт для всех троих (как игрок нажимает кнопку у каждого колониста).
+	for u: Unit in units:
+		_select_and_quick_start(screen, session, u)
+	t.equal(units[0].priority_of("construction"), 4, "UI: строитель получил стройку 4")
+	t.equal(units[0].priority_of("crafting"), 3, "UI: строитель получил ремесло 3")
+	t.equal(units[0].priority_of("cooking"), 0, "UI: работы вне ролевого шаблона не включаются")
+	t.equal(units[1].priority_of("plants"), 4, "UI: снабженец получил растения 4")
+	t.equal(units[1].priority_of("cooking"), 3, "UI: снабженец получил готовку 3 (рецептов пока нет — просто не назначается)")
+	t.equal(units[2].priority_of("research"), 4, "UI: учёный получил исследования 4")
+	t.equal(units[2].priority_of("crafting"), 3, "UI: учёный получил ремесло 3")
+	t.equal(units[1].priority_of("research"), 0, "UI: роли различаются, а не дублируют друг друга")
+
+	# --- Панель создана свёрнутой; открытие и обновление — только чтение ---
+	var panel: ColonyManagementPanel = screen._colony_panel
+	t.check(panel != null, "панель управления колонией создана в GameScreen")
+	t.check(not panel.is_open() and not panel._body.visible, "по умолчанию панель свёрнута в кнопку под складом")
+	t.check(panel._header_btn.text.find("Колония") >= 0 and panel._header_btn.text.find("▸") >= 0, "свёрнутая кнопка подписана и показывает стрелку раскрытия")
+	var h0: int = session.state_hash()
+	panel.set_open(true)
+	screen._refresh_colonist_panel()
+	t.check(panel.is_open() and panel._body.visible, "клик раскрывает содержимое панели")
+	t.check(panel._header_btn.text.find("▾") >= 0, "стрелка показывает раскрытое состояние")
+	t.equal(session.state_hash(), h0, "открытие/обновление панели не меняет state_hash")
+	t.check(panel._production_box.visible and not panel._research_box.visible, "по умолчанию вкладка «Производство»")
+	t.check(panel._build_buttons.has("workshop") and panel._build_buttons.has("research_center"), "есть кнопки мастерской и исследовательского центра")
+	t.check(not (panel._build_buttons["workshop"] as Button).disabled, "кнопка мастерской доступна в своей колонии")
+	t.check(panel._empty_buildings_label.visible, "в пустой колонии показана подсказка об отсутствии производственных зданий")
+	t.check((panel._build_buttons["research_center"] as Button).tooltip_text.find("доски") >= 0 or (panel._build_buttons["research_center"] as Button).tooltip_text.find("Доски") >= 0, "подсказка центра упоминает доски в стоимости")
+
+	# --- Закладка мастерской: сигнал панели -> режим цели -> клетка -> команда BUILD ---
+	panel._on_build_pressed("workshop")
+	t.equal(screen._target_mode, "build_workshop", "кнопка мастерской включает режим выбора клетки")
+	t.equal(screen._target_label.text.find("Мастерская"), 0, "подсказка режима цели объясняет, что ставим мастерскую")
+	var queue_before: int = w.command_queue.count
+	t.equal(queue_before, 0, "до клика по карте команда ещё не отправлена")
+	var shop_cell: Vector2i = _free_build_cell(w, home)
+	t.check(shop_cell.x >= 0, "UI: найдена свободная клетка для мастерской")
+	screen._apply_target_cell("build_workshop", shop_cell, false)
+	t.equal(w.command_queue.count, queue_before + 1, "клик по клетке отправил BUILD в очередь")
+	session.step_ticks(data.input_delay())
+	var built: Dictionary = session.commands.last_result
+	t.equal(String(built.get("type", "")), Command.BUILD, "результат последней команды — BUILD")
+	t.check(bool(built.get("ok", false)), "BUILD мастерской принят")
+	var workshop: Building = w.get_building(int(built.get("building_id", 0)))
+	t.check(workshop != null and workshop.type_id == "workshop" and not workshop.complete, "мастерская заложена как стройплощадка")
+	t.equal(int(built.get("workers", -1)), 0, "панель заказывает здание без ручного назначения рабочих")
+	t.check(int(built.get("task_id", 0)) > 0 and w.work_tasks.has(int(built.get("task_id", 0))), "создана задача стройки для авто-работников")
+	screen._colony_panel.refresh(w, screen.sector_id)
+	t.check(panel._building_rows.has(workshop.id), "панель показывает новую мастерскую в списке зданий")
+	t.check(panel._feedback_label.text.find("Заложено") >= 0 and panel._feedback_label.text.find("Мастерская") >= 0, "панель подтверждает закладку мастерской")
+	_run(session, 2)
+	t.check(units[0].order_kind == Unit.ORDER_BUILD and units[0].order_task_id == w.get_building(int(built.get("building_id", 0))).id and units[0].auto_order, "строитель автоматически подключился к стройке из панели")
+
+	# --- Достраиваем и проверяем строки здания/рецептов ---
+	var guard: int = _wait_complete(session, workshop, 500)
+	t.check(workshop.complete, "мастерская из UI-заказа достроена автоматически (за %d тиков)" % guard)
+	_run(session, 3)
+	panel.refresh(w, screen.sector_id)
+	var row: Dictionary = panel._building_rows.get(workshop.id, {}) as Dictionary
+	t.check(not row.is_empty(), "строка мастерской осталась после завершения стройки")
+	if not row.is_empty():
+		var rtitle: Label = row.get("title") as Label
+		var rstatus: Label = row.get("status") as Label
+		var rbuttons: Dictionary = row.get("buttons", {}) as Dictionary
+		t.check(rtitle.text.find("Мастерская") >= 0 and rtitle.text.find("строится") < 0, "готовая мастерская подписана без «строится»")
+		t.check(rstatus.text != "", "статус здания читается из мира")
+		t.equal(rbuttons.size(), 4, "в мастерской доступны 4 кнопки рецептов")
+		t.check((rbuttons["planks"] as Button).button_pressed, "по умолчанию подсвечен рецепт «Доски»")
+		t.check(not (rbuttons["planks"] as Button).disabled and not (rbuttons["iron_ingot"] as Button).disabled, "доски и слитки доступны без технологий")
+		t.check((rbuttons["craft_iron_sword"] as Button).disabled and (rbuttons["craft_iron_armor"] as Button).disabled, "меч и броня заблокированы до кузнечного дела")
+		t.check((rbuttons["craft_iron_sword"] as Button).tooltip_text.find("Кузнечное дело") >= 0, "подсказка объясняет, какая технология нужна")
+
+	# --- Выбор рецепта: SET_RECIPE, состояние меняется только после input_delay ---
+	panel._on_recipe_pressed(workshop.id, "iron_ingot")
+	t.equal(workshop.recipe_id, "planks", "до исполнения команды рецепт в мире прежний")
+	session.step_ticks(data.input_delay())
+	t.check(bool(session.commands.last_result.get("ok", false)), "SET_RECIPE железных слитков принят")
+	t.equal(workshop.recipe_id, "iron_ingot", "клик по рецепту сменил рецепт мастерской")
+	panel.refresh(w, screen.sector_id)
+	t.check(panel._feedback_label.text.find("Рецепт выбран") >= 0 and panel._feedback_label.text.find("Железные слитки") >= 0, "панель подтверждает выбранный рецепт")
+	var row2: Dictionary = panel._building_rows[workshop.id] as Dictionary
+	var buttons2: Dictionary = row2.get("buttons", {}) as Dictionary
+	t.check((buttons2["iron_ingot"] as Button).button_pressed and not (buttons2["planks"] as Button).button_pressed, "подсветка рецептов обновилась по состоянию мира")
+
+	# --- Исследовательский центр из панели (сырьё добавлено, чтобы проверить именно UI-заказ) ---
+	home.add_stock("planks", 6.0)
+	home.add_stock("wood", 40.0)
+	home.add_stock("iron", 30.0)
+	panel._on_build_pressed("research_center")
+	t.equal(screen._target_mode, "build_research_center", "кнопка центра включает свой режим выбора клетки")
+	var center_cell: Vector2i = _free_build_cell(w, home)
+	screen._apply_target_cell("build_research_center", center_cell, false)
+	session.step_ticks(data.input_delay())
+	t.check(bool(session.commands.last_result.get("ok", false)), "BUILD исследовательского центра из панели принят")
+	var center: Building = w.get_building(int(session.commands.last_result.get("building_id", 0)))
+	t.check(center != null and center.type_id == "research_center", "исследовательский центр заложен")
+	panel.refresh(w, screen.sector_id)
+	t.check(panel._feedback_label.text.find("Исследовательский центр") >= 0, "панель сообщает о закладке центра")
+
+	# --- Вкладка «Наука»: заблокированные, доступные и активные технологии ---
+	panel._on_tab_pressed(ColonyManagementPanel.TAB_RESEARCH)
+	t.check(panel._research_box.visible and not panel._production_box.visible, "вкладка «Наука» показывает технологии")
+	t.equal(panel._tech_buttons.size(), data.tech_ids().size(), "на вкладке все технологии дерева")
+	var met: Button = panel._tech_buttons["metallurgy"] as Button
+	var forest: Button = panel._tech_buttons["forestry"] as Button
+	var smith: Button = panel._tech_buttons["blacksmithing"] as Button
+	t.check(not met.disabled and met.text.find("Исследовать: Металлургия") >= 0, "металлургия доступна для исследования")
+	t.check(met.text.find("40") >= 0 and met.text.find("20") >= 0, "кнопка показывает стоимость металлургии")
+	t.check(smith.disabled and smith.text.find("Нужна технология: Металлургия") >= 0, "кузнечное дело заблокировано до металлургии")
+	t.check(panel._research_stock_label.text.find("0.0") >= 0, "панель показывает запас очков исследований")
+
+	# Отказ: очков ещё нет.
+	panel._on_research_pressed("metallurgy")
+	session.step_ticks(data.input_delay())
+	t.equal(String(session.commands.last_result.get("reason", "")), "not enough research", "без 40 очков старт металлургии отклонён")
+	t.equal(w.active_research(1), "", "отклонённая команда не запускает исследование")
+	panel.refresh(w, screen.sector_id)
+	t.check(panel._feedback_label.text.find("Не выполнено") >= 0 and panel._feedback_label.text.find("очков исследований") >= 0, "панель объясняет нехватку очков исследований")
+	t.check(not met.disabled, "после отказа кнопка снова доступна")
+
+	# Успех: очки появились на складе — START_RESEARCH списывает стоимость и запускает прогресс.
+	home.add_stock("research", 40.0)
+	var research_before: float = home.stock_of("research")
+	panel._on_research_pressed("metallurgy")
+	t.equal(w.active_research(1), "", "до input_delay исследование ещё не начато")
+	session.step_ticks(data.input_delay())
+	t.check(bool(session.commands.last_result.get("ok", false)), "START_RESEARCH металлургии принят из панели")
+	t.equal(w.active_research(1), "metallurgy", "металлургия стала активной")
+	t.near(home.stock_of("research"), research_before - 40.0, 1e-3, "очки исследований списаны")
+	panel.refresh(w, screen.sector_id)
+	t.check(panel._feedback_label.text.find("Исследование начато") >= 0 and panel._feedback_label.text.find("Металлургия") >= 0, "панель подтверждает старт исследования")
+	t.check(met.disabled and met.text.find("изучается") >= 0, "активная технология показывает ход исследования")
+	t.check(smith.disabled and smith.text.find("Сначала завершите") >= 0, "вторая технология ждёт окончания активной")
+	t.check(forest.disabled and forest.text.find("Сначала завершите") >= 0, "другая доступная технология тоже заблокирована на время активной")
+
+	# Повторное чтение панели не пишет мир.
+	var h_read: int = session.state_hash()
+	panel.refresh(w, screen.sector_id)
+	panel.set_open(false)
+	panel.set_open(true)
+	t.equal(session.state_hash(), h_read, "обновление и сворачивание/раскрытие панели не меняют state_hash")
+
+	tree.root.remove_child(screen)
+	screen.queue_free()
+	await tree.process_frame
+	return t.finish()

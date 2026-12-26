@@ -429,6 +429,24 @@ func work_priorities_cfg() -> Dictionary:
 	return work_priorities
 
 
+## Этап C: роли быстрого старта (data/work_priorities.json -> quick_start).
+## Каждая роль: {"id", "title", "priorities": {work_type: 1..max}}. Пустой массив — ролей нет.
+func work_quick_start_profiles() -> Array:
+	var raw: Variant = work_priorities.get("quick_start", [])
+	if raw is Array:
+		return (raw as Array).duplicate(true)
+	return []
+
+
+## Роль быстрого старта для колониста с порядковым номером unit_index среди своих (0..N-1).
+## Роли повторяются по кругу; {} — ролей нет.
+func work_quick_start_profile(unit_index: int) -> Dictionary:
+	var profiles: Array = work_quick_start_profiles()
+	if profiles.is_empty():
+		return {}
+	return profiles[posmod(unit_index, profiles.size())] as Dictionary
+
+
 ## Список видов работ в порядке order (mining, construction, ...).
 func work_type_ids() -> Array[String]:
 	var out: Array[String] = []

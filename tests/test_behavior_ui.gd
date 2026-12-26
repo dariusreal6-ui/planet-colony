@@ -120,17 +120,18 @@ static func _test_panel_controls(tree: SceneTree) -> bool:
 	t.check(screen._colonist_edit_message.text.find("Не применено") >= 0, "отказ по навыку показан в панели")
 	t.check(screen._colonist_edit_message.text.find("навык ещё слишком низкий") >= 0, "отказ объясняет нехватку навыка")
 
-	# --- Быстрый старт: доступные работы с нулём получают 2, уже настроенные не перезаписываются ---
+	# --- Этап C: «Быстрый старт» применяет ролевой шаблон, доступ по навыку и уже заданные значения учитываются ---
 	screen._on_enable_available_priorities()
 	session.step_ticks(data.input_delay())
 	t.equal(u.priority_of("mining"), 3, "уже выставленный приоритет 3 сохранён")
-	for wt: String in ["construction", "cooking", "plants", "research", "clean"]:
-		t.equal(u.priority_of(wt), 2, "доступная работа %s получила приоритет 2" % wt)
-	for wt2: String in ["crafting", "animals", "medicine", "haul"]:
-		t.equal(u.priority_of(wt2), 0, "недоступная работа %s осталась выключенной" % wt2)
+	t.equal(u.priority_of("construction"), 4, "роль строителя: стройка получила наивысший приоритет 4")
+	t.equal(u.priority_of("research"), 2, "роль строителя: исследования получили приоритет 2")
+	for wt: String in ["cooking", "plants", "animals", "crafting", "medicine", "haul", "clean"]:
+		t.equal(u.priority_of(wt), 0, "работа %s вне ролевого шаблона осталась выключенной" % wt)
 	screen._refresh_colonist_panel()
-	t.check((screen._priority_buttons["plants"] as Array)[2].button_pressed, "кнопки показывают проставленные приоритеты")
-	t.check(screen._colonist_edit_message.text.find("приоритет 2") >= 0, "подтверждение последней команды видно")
+	t.check((screen._priority_buttons["construction"] as Array)[4].button_pressed, "кнопки показывают проставленные ролевые приоритеты")
+	t.check((screen._priority_buttons["research"] as Array)[2].button_pressed, "кнопка исследований подсвечена на 2")
+	t.check(screen._colonist_edit_message.text.find("«Исследования»: приоритет 2") >= 0, "подтверждение последней команды быстрого старта видно")
 
 	# --- Сброс всех приоритетов ---
 	screen._on_reset_priorities()
@@ -176,12 +177,12 @@ static func _test_real_game_quick_start(tree: SceneTree) -> bool:
 	t.check(not screen._priority_preset_btn.disabled, "кнопка быстрого старта доступна игроку")
 	screen._on_enable_available_priorities()
 	session.step_ticks(data.input_delay())
-	t.check(u.priority_of("mining") >= 1, "поселенец готов к авто-добыче")
-	t.check(u.priority_of("construction") >= 1, "поселенец готов помогать со стройкой")
-	t.check(u.priority_of("plants") >= 1, "поселенец готов работать на ферме")
-	t.check(u.priority_of("research") >= 1, "поселенец готов к исследованиям")
+	t.equal(u.priority_of("mining"), 2, "строитель: базовая добыча с приоритетом 2")
+	t.equal(u.priority_of("construction"), 4, "строитель: стройка важнее всего (4)")
+	t.equal(u.priority_of("crafting"), 3, "строитель: ремесло доступно со старта (3)")
+	t.equal(u.priority_of("research"), 2, "строитель: может подменить учёного на исследованиях (2)")
 	t.equal(u.priority_of("medicine"), 0, "медицина без навыка остаётся выключенной")
-	t.check(u.priority_of("clean") >= 1, "доступное разовое задание уборки включается для роста навыка")
+	t.equal(u.priority_of("clean"), 0, "уборка не входит в ролевой шаблон и остаётся выключенной")
 	tree.root.remove_child(screen)
 	screen.queue_free()
 	await tree.process_frame
