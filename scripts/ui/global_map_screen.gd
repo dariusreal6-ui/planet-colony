@@ -744,6 +744,18 @@ func _on_map_input(event: InputEvent) -> void:
 
 func _left_click(sid: int) -> void:
 	close_menu()
+	# Этап E: если в поселении выбраны колонисты, обычный клик по гексу карты —
+	# приказ автоматического путешествия в этот сектор (TRAVEL через порты).
+	if selection != null and not selection.is_empty() and sid != _back_sector:
+		var travelers: Array[int] = []
+		for uid: int in selection.selected:
+			var u: Unit = session.world.units.get(uid, null) as Unit
+			if u != null and u.is_colonist() and u.owner == LOCAL_PLAYER:
+				travelers.append(uid)
+		if not travelers.is_empty():
+			session.commands.enqueue(Command.make_travel(LOCAL_PLAYER, travelers, sid))
+			notice("Отряд отправлен в сектор %d автоматическим маршрутом" % (sid + 1))
+			return
 	select_sector(sid)
 	var is_double: bool = sid == _last_click_sector and (_now - _last_click_time) <= 0.4
 	_last_click_sector = sid
