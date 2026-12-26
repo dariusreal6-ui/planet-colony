@@ -247,7 +247,7 @@ func _travel_route(world: WorldState, u: Unit, from_sid: int, to_sid: int) -> Ar
 		var cur: int = queue[head]
 		head += 1
 		for nb: int in world.get_sector(cur).neighbors:
-			if prev.has(nb) or not _has_passable_port(world, cur, nb):
+			if prev.has(nb) or not _has_passable_port(world, cur, nb, u if cur == from_sid else null):
 				continue
 			prev[nb] = cur
 			if nb == to_sid:
@@ -260,7 +260,7 @@ func _travel_route(world: WorldState, u: Unit, from_sid: int, to_sid: int) -> Ar
 	return out
 
 
-func _has_passable_port(world: WorldState, sector_id: int, neighbor_id: int) -> bool:
+func _has_passable_port(world: WorldState, sector_id: int, neighbor_id: int, traveler: Unit = null) -> bool:
 	var sector: Sector = world.get_sector(sector_id)
 	if sector == null:
 		return false
@@ -273,6 +273,10 @@ func _has_passable_port(world: WorldState, sector_id: int, neighbor_id: int) -> 
 		var fc: SectorCell = sector.cell_at_vec(from)
 		var ac: SectorCell = sector.cell_at_vec(approach)
 		if fc != null and fc.passable and ac != null and ac.passable and SectorPortals.in_island(sector, approach):
+			if traveler != null and traveler.sector_id == sector_id:
+				var probe: Dictionary = Pathfinder.find_path_result(sector, traveler.cell, approach, _path_options())
+				if not bool(probe.get("found", false)):
+					continue
 			return true
 	return false
 
