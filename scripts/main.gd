@@ -111,6 +111,8 @@ func _show_game() -> void:
 	var host: ViewHost = ViewHost.new()
 	var fid: String = settings.faction if settings != null else "human"
 	host.setup(session, fid)
+	# Настройки (клавиши, режим отладки, масштаб окна) нужны до _ready(): виды берут их оттуда.
+	host.settings = settings
 	host.menu_requested.connect(_on_game_to_menu)
 	_screen_root.add_child(host)
 

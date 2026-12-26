@@ -1,6 +1,7 @@
 class_name SettingsScreen
 extends Control
-## Экран настроек: громкость, полноэкранный режим, ник, фракция по умолчанию.
+## Экран настроек: громкость, видео (полноэкранный режим и масштаб окна), ник и
+## фракция по умолчанию, режим отладки, настройки клавиш (действие -> клавиша).
 ## Работает с GameSettings: при изменении обновляет объект, по кнопке «Сохранить» —
 ## apply() + save_to(). Логика хранения в GameSettings, здесь только ввод.
 
@@ -8,6 +9,7 @@ signal back_pressed
 signal saved
 
 const SLIDER_STEP: float = 0.01
+const UI_SCALE_STEP: float = 0.05
 
 var settings: GameSettings = null
 var data: GameData = null
@@ -22,6 +24,13 @@ var _faction_ids: Array[String] = []
 var _faction_desc: Label = null
 var _faction_bonus: Label = null
 var _status: Label = null
+var _debug: CheckButton = null
+var _ui_scale: HSlider = null
+var _ui_scale_pct: Label = null
+var _key_buttons: Dictionary = {}
+var _key_status: Label = null
+## Действие, для которого сейчас ждём новую клавишу ("" — не ждём).
+var _capture_action: String = ""
 
 
 ## Вызывается до добавления в дерево: settings и data обязательны.
@@ -64,6 +73,19 @@ func _ready() -> void:
 	_fullscreen.text = "Полноэкранный режим"
 	_fullscreen.button_pressed = settings.fullscreen
 	root.add_child(_fullscreen)
+
+	_ui_scale = _add_ui_scale_slider(root, settings.ui_scale)
+
+	# --- Отладка ---
+	root.add_child(_section("Отладка"))
+	_debug = CheckButton.new()
+	_debug.text = "Показывать tick, seed и state_hash на HUD"
+	_debug.button_pressed = settings.debug_mode
+	root.add_child(_debug)
+	var debug_note: Label = UiTheme.label("Журнал решений и служебные числа видны только при включённой отладке.", 14, UiTheme.TEXT_DIM)
+	debug_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	debug_note.custom_minimum_size = Vector2(540, 0)
+	root.add_child(debug_note)
 
 	# --- Профиль ---
 	root.add_child(_section("Профиль"))
@@ -113,6 +135,25 @@ func _ready() -> void:
 		_faction_picker.select(idx)
 	_refresh_faction_text()
 
+	# --- Клавиши ---
+	root.add_child(_section("Настройки клавиш"))
+	for action: String in GameSettings.ACTIONS:
+		root.add_child(_build_key_row(action))
+	var key_note: Label = UiTheme.label("Нажмите на поле с клавишей, чтобы назначить новую (Esc — отмена).", 14, UiTheme.TEXT_DIM)
+	key_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	key_note.custom_minimum_size = Vector2(540, 0)
+	root.add_child(key_note)
+	_key_status = UiTheme.label("", 14, UiTheme.WARN)
+	root.add_child(_key_status)
+	var key_buttons: HBoxContainer = HBoxContainer.new()
+	key_buttons.alignment = BoxContainer.ALIGNMENT_END
+	var reset_btn: Button = UiTheme.button("Сбросить клавиши", 38)
+	reset_btn.custom_minimum_size = Vector2(220, 38)
+	reset_btn.pressed.connect(_on_reset_keys_pressed)
+	key_buttons.add_child(reset_btn)
+	root.add_child(key_buttons)
+	_refresh_key_buttons()
+
 	_status = UiTheme.label("", 14, UiTheme.TEXT_DIM)
 	root.add_child(_status)
 
@@ -159,6 +200,104 @@ func _add_slider(parent: Control, text: String, value: float) -> HSlider:
 	return s
 
 
+## Масштаб окна (интерфейса): 0.75..1.5 шагом 0.05, рядом — проценты.
+func _add_ui_scale_slider(parent: Control, value: float) -> HSlider:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var l: Label = UiTheme.label("Масштаб окна", 16, UiTheme.TEXT_DIM)
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var s: HSlider = HSlider.new()
+	s.min_value = GameSettings.UI_SCALE_MIN
+	s.max_value = GameSettings.UI_SCALE_MAX
+	s.step = UI_SCALE_STEP
+	s.value = clampf(value, GameSettings.UI_SCALE_MIN, GameSettings.UI_SCALE_MAX)
+	s.custom_minimum_size = Vector2(260, 24)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(s)
+	_ui_scale_pct = UiTheme.label("%d%%" % int(round(s.value * 100.0)), 16, UiTheme.TEXT)
+	_ui_scale_pct.custom_minimum_size = Vector2(56, 0)
+	row.add_child(_ui_scale_pct)
+	s.value_changed.connect(func(v: float) -> void: _ui_scale_pct.text = "%d%%" % int(round(v * 100.0)))
+	parent.add_child(row)
+	return s
+
+
+## Строка настройки клавиши: название действия и кнопка с текущей клавишей.
+func _build_key_row(action: String) -> Control:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var l: Label = UiTheme.label(String(GameSettings.ACTION_TITLES.get(action, action)), 16, UiTheme.TEXT_DIM)
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var b: Button = UiTheme.button("", 38)
+	b.custom_minimum_size = Vector2(220, 38)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func() -> void: _begin_capture(action))
+	row.add_child(b)
+	_key_buttons[action] = b
+	return row
+
+
+func _refresh_key_buttons() -> void:
+	for action: String in _key_buttons.keys():
+		var b: Button = _key_buttons[action] as Button
+		if b == null:
+			continue
+		b.text = "…" if action == _capture_action else GameSettings.key_label(settings.key_for(action))
+
+
+## Начать ожидание новой клавиши для действия.
+func _begin_capture(action: String) -> void:
+	_capture_action = action
+	_key_status.text = "Нажмите клавишу для «%s» (Esc — отмена)" % String(GameSettings.ACTION_TITLES.get(action, action))
+	_refresh_key_buttons()
+
+
+func _end_capture(message: String = "") -> void:
+	_capture_action = ""
+	_key_status.text = message
+	_refresh_key_buttons()
+
+
+func _input(event: InputEvent) -> void:
+	if _capture_action == "":
+		return
+	if not (event is InputEventKey):
+		return
+	var key: InputEventKey = event as InputEventKey
+	if not key.pressed or key.echo:
+		return
+	var code: int = int(key.keycode)
+	if code == KEY_ESCAPE:
+		_end_capture("Назначение клавиши отменено")
+		_consume_input()
+		return
+	var action: String = _capture_action
+	var action_title: String = String(GameSettings.ACTION_TITLES.get(action, action))
+	if settings.set_key(action, code):
+		_end_capture("Клавиша «%s» назначена на «%s»" % [GameSettings.key_label(code), action_title])
+		_consume_input()
+		return
+	var owner_action: String = ""
+	for other: String in GameSettings.ACTIONS:
+		if other != action and settings.key_for(other) == code:
+			owner_action = String(GameSettings.ACTION_TITLES.get(other, other))
+	_end_capture("Клавиша «%s» уже занята: %s" % [GameSettings.key_label(code), owner_action])
+	_consume_input()
+
+
+func _consume_input() -> void:
+	if is_inside_tree() and get_viewport() != null:
+		get_viewport().set_input_as_handled()
+
+
+func _on_reset_keys_pressed() -> void:
+	settings.reset_keys()
+	_end_capture("Клавиши сброшены по умолчанию")
+
+
 func _on_faction_selected(index: int) -> void:
 	if index >= 0 and index < _faction_ids.size():
 		settings.faction = _faction_ids[index]
@@ -181,13 +320,17 @@ func _sync_settings() -> void:
 	settings.music_volume = float(_music.value)
 	settings.sfx_volume = float(_sfx.value)
 	settings.fullscreen = _fullscreen.button_pressed
+	settings.ui_scale = clampf(float(_ui_scale.value), GameSettings.UI_SCALE_MIN, GameSettings.UI_SCALE_MAX)
+	settings.debug_mode = _debug.button_pressed
 	settings.nickname = _nickname.text
 
 
 func _on_save_pressed() -> void:
+	_capture_action = ""
 	_sync_settings()
 	settings.apply()
 	settings.save_to()
+	_refresh_key_buttons()
 	_nickname.text = settings.nickname
 	_status.text = "Сохранено"
 	saved.emit()

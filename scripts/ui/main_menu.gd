@@ -3,11 +3,17 @@ extends Control
 ## Главное меню: одиночная игра, кооператив, настройки, выход.
 ## Только отображает кнопки и сообщает наружу (сигналы), что выбрал игрок.
 ## Никакой логики мира здесь нет — решения принимает корневой скрипт main.gd.
+## Визуал: три спрайта — фон-планета и полоса гексов (MenuBackground),
+## логотип (assets/menu/logo.png) по центру сверху.
 
 signal single_player_pressed
 signal coop_pressed
 signal settings_pressed
 signal quit_pressed
+
+const LOGO_PATH: String = "res://assets/menu/logo.png"
+## Высота логотипа в пикселях: подобранa под окно 1280x720, как на референсе.
+const LOGO_HEIGHT: float = 300.0
 
 
 func _ready() -> void:
@@ -22,16 +28,19 @@ func _ready() -> void:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	center.add_child(box)
 
-	var title: Label = UiTheme.label("PLANET COLONY", 64, UiTheme.TEXT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
+	# --- Логотип (спрайт) ---
+	if not _add_logo(box):
+		# Запасной вариант, если картинки нет в проекте.
+		var title: Label = UiTheme.label("PLANET COLONY", 64, UiTheme.TEXT)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(title)
 
-	var subtitle: Label = UiTheme.label("Кооперативная RTS о колониях на одной планете", 18, UiTheme.TEXT_DIM)
+	var subtitle: Label = UiTheme.label("Кооперативная RTS о колониях на одной планете", 16, UiTheme.TEXT_DIM)
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(subtitle)
 
 	var spacer: Control = Control.new()
-	spacer.custom_minimum_size = Vector2(0, 28)
+	spacer.custom_minimum_size = Vector2(0, 18)
 	box.add_child(spacer)
 
 	var single_btn: Button = _menu_button("Одиночная игра")
@@ -57,8 +66,30 @@ func _ready() -> void:
 	add_child(version)
 
 
+## Логотип из assets/menu/logo.png по центру сверху. false — картинки нет.
+func _add_logo(parent: Control) -> bool:
+	if not ResourceLoader.exists(LOGO_PATH):
+		return false
+	var res: Resource = load(LOGO_PATH)
+	if not (res is Texture2D):
+		return false
+	var tex: Texture2D = res as Texture2D
+	var rect: TextureRect = TextureRect.new()
+	rect.texture = tex
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var src: Vector2 = tex.get_size()
+	var k: float = LOGO_HEIGHT / maxf(1.0, src.y)
+	var w: float = src.x * k
+	rect.custom_minimum_size = Vector2(ceil(w), LOGO_HEIGHT)
+	rect.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	parent.add_child(rect)
+	return true
+
+
 func _menu_button(text: String) -> Button:
-	var b: Button = UiTheme.button(text, 52)
-	b.custom_minimum_size = Vector2(340, 52)
+	var b: Button = UiTheme.button(text, 46)
+	b.custom_minimum_size = Vector2(340, 46)
 	b.add_theme_font_size_override("font_size", 20)
 	return b
