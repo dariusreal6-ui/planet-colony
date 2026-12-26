@@ -202,6 +202,8 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_set_priority(command)
 	if t == Command.SET_SCHEDULE:
 		return _do_set_schedule(command)
+	if t == Command.SET_WEEKLY_BLOCK:
+		return _do_set_weekly_block(command)
 	return {"ok": false, "reason": "unknown command: " + t}
 
 
@@ -1125,6 +1127,35 @@ func _do_set_schedule(command: Command) -> Dictionary:
 			return {"ok": false, "reason": "sleep_below_min: %d < %d" % [sleep_after, min_sleep]}
 	u.set_schedule_block(day_kind, hour, block)
 	return {"ok": true, "reason": "", "unit_id": u.id, "day_kind": day_kind, "hour": hour, "block": block}
+
+
+## Этап D: блок недельного графика для конкретного дня недели (0=Пн..days-1).
+func _do_set_weekly_block(command: Command) -> Dictionary:
+	var u: Unit = _command_colonist(command)
+	if u == null:
+		return {"ok": false, "reason": "no such colonist"}
+	if u.owner != command.player:
+		return {"ok": false, "reason": "not_owner"}
+	var days: int = maxi(1, data.days_per_week())
+	var day_index: int = int(command.params.get("week_day", -1))
+	if day_index < 0 or day_index >= days:
+		return {"ok": false, "reason": "bad_week_day: %d (нужно 0..%d)" % [day_index, days - 1]}
+	var hour: int = int(command.params.get("hour", -1))
+	if hour < 0 or hour >= data.schedule_hours_per_day():
+		return {"ok": false, "reason": "bad_hour: %d (нужно 0..%d)" % [hour, data.schedule_hours_per_day() - 1]}
+	var block: String = String(command.params.get("block", ""))
+	if not data.has_schedule_block(block):
+		return {"ok": false, "reason": "unknown block: " + block}
+	var current: String = u.weekly_block_at(day_index, hour, data)
+	if current == "":
+		return {"ok": false, "reason": "no schedule data"}
+	if block != Unit.BLOCK_SLEEP and current == Unit.BLOCK_SLEEP:
+		var after: int = u.weekly_hours(day_index, Unit.BLOCK_SLEEP, data) - 1
+		var minimum: int = data.min_sleep_hours_per_day()
+		if after < minimum:
+			return {"ok": false, "reason": "sleep_below_min: %d < %d" % [after, minimum]}
+	var changed: bool = u.set_weekly_block(day_index, hour, block, data)
+	return {"ok": true, "reason": "", "unit_id": u.id, "week_day": day_index, "hour": hour, "block": block, "changed": changed}
 
 
 # ---------------------------------------------------------------- Этап 6: query_actions (меню ПКМ)

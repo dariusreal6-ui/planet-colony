@@ -102,6 +102,10 @@ var age: int = 0
 ## Расписание: day_kind ("weekday"/"weekend") -> массив блоков по часам суток (24).
 ## Часы суток: hour_of_day = (tick % ticks_per_day) / (ticks_per_day / 24), без float-дробей.
 var schedule: Dictionary = {}
+## Этап D: недельный график. day_index (0..6) -> массив из 24 блоков.
+## Пустой словарь — используются шаблоны schedule (будни/выходные). День из weekly_schedule
+## переопределяет шаблон и повторяется каждую неделю.
+var weekly_schedule: Dictionary = {}
 ## Приоритеты работ: work_type (data/work_priorities.json) -> int (0 — выключено, 1..max).
 var priorities: Dictionary = {}
 ## Этап B: true — приказ поставлен системой поведения (ScheduleSystem), а не игроком.
@@ -350,6 +354,53 @@ func set_schedule_block(day_kind: String, hour: int, block: String) -> bool:
 	return true
 
 
+## Этап D: эффективный блок для дня недели day_index (0 = понедельник) и часа hour.
+## Сначала ищем переопределение в weekly_schedule, иначе — шаблон вида дня.
+func weekly_block_at(day_index: int, hour: int, data: GameData) -> String:
+	var days: int = maxi(1, data.days_per_week())
+	var key: String = str(posmod(day_index, days))
+	var raw: Variant = weekly_schedule.get(key, null)
+	if raw is Array and hour >= 0 and hour < (raw as Array).size():
+		var b: String = String((raw as Array)[hour])
+		if b != "":
+			return b
+	var kind: String = data.day_kind_for_weekday(posmod(day_index, days))
+	return schedule_block_at(kind, hour)
+
+
+## Этап D: эффективный блок на текущем тике мира (день недели + час из world.tick).
+func block_at_tick(tick: int, data: GameData) -> String:
+	return weekly_block_at(weekday_index(tick, data), hour_of_day(tick, data), data)
+
+
+## Этап D: изменить блок конкретного дня недели. Материализует 24 часа дня из шаблона,
+## если день ещё не переопределён. Возвращает true, если значение изменилось.
+func set_weekly_block(day_index: int, hour: int, block: String, data: GameData) -> bool:
+	var days: int = maxi(1, data.days_per_week())
+	if day_index < 0 or day_index >= days or hour < 0 or hour >= data.schedule_hours_per_day():
+		return false
+	var key: String = str(day_index)
+	if not weekly_schedule.has(key):
+		var arr: Array = []
+		for h: int in range(data.schedule_hours_per_day()):
+			arr.append(weekly_block_at(day_index, h, data))
+		weekly_schedule[key] = arr
+	var list: Array = weekly_schedule[key] as Array
+	if String(list[hour]) == block:
+		return false
+	list[hour] = block
+	return true
+
+
+## Этап D: сколько часов блока block в конкретном дне недели с учётом переопределения.
+func weekly_hours(day_index: int, block: String, data: GameData) -> int:
+	var n: int = 0
+	for h: int in range(data.schedule_hours_per_day()):
+		if weekly_block_at(day_index, h, data) == block:
+			n += 1
+	return n
+
+
 ## Сколько часов блока block в шаблоне вида дня.
 func schedule_hours(day_kind: String, block: String) -> int:
 	var arr: Variant = schedule.get(day_kind, null)
@@ -401,6 +452,7 @@ func to_dict() -> Dictionary:
 		"gender": gender,
 		"age": age,
 		"schedule": schedule.duplicate(true),
+		"weekly_schedule": weekly_schedule.duplicate(true),
 		"priorities": priorities.duplicate(true),
 		"order_kind": order_kind,
 		"order_cell": [order_cell.x, order_cell.y],
@@ -432,6 +484,7 @@ func from_dict(d: Dictionary) -> void:
 	gender = String(d.get("gender", ""))
 	age = int(d.get("age", 0))
 	schedule = (d.get("schedule", {}) as Dictionary).duplicate(true)
+	weekly_schedule = (d.get("weekly_schedule", {}) as Dictionary).duplicate(true)
 	priorities = (d.get("priorities", {}) as Dictionary).duplicate(true)
 	order_kind = String(d.get("order_kind", ""))
 	var oc: Array = d.get("order_cell", [-1, -1]) as Array

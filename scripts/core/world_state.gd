@@ -595,12 +595,12 @@ func player_state_hash(player_id: int) -> int:
 		var xp: Dictionary = {}
 		for k: Variant in u.skill_xp.keys():
 			xp[String(k)] = float(u.skill_xp[k])
-		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s prof=%s sched=%s prio=%s auto=%d" % [
+		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d" % [
 			u.id, u.sector_id, u.cell.x, u.cell.y, u.owner, u.hp, u.satiety,
 			canonical(sk), canonical(xp), canonical(u.equipment), u.order_kind,
 			"%d:%d" % [u.order_cell.x, u.order_cell.y], 1 if u.in_combat else 0,
 			u.order_job, u.order_skill,
-			"%s|%s|%d" % [u.name, u.gender, u.age], canonical(u.schedule), canonical(u.priorities),
+			"%s|%s|%d" % [u.name, u.gender, u.age], canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities),
 			1 if u.auto_order else 0])
 	for sp: Stockpile in stockpiles_of(player_id):
 		lines.append("stockpile %d colony=%d %s" % [sp.id, sp.colony_id, canonical(sp.stock)])
@@ -644,8 +644,8 @@ func state_hash() -> int:
 		var u: Unit = units[key]
 		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f type=%s" % [
 			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.type_id])
-		lines.append("unit_extra %d prof=%s|%s|%d sched=%s prio=%s" % [
-			u.id, u.name, u.gender, u.age, canonical(u.schedule), canonical(u.priorities)])
+		lines.append("unit_extra %d prof=%s|%s|%d sched=%s week=%s prio=%s" % [
+			u.id, u.name, u.gender, u.age, canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities)])
 	for key: Variant in work_tasks.keys():
 		var t: WorkTask = world_task(key)
 		if t != null:

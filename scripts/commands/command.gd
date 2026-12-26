@@ -50,6 +50,8 @@ const SET_PRIORITY: String = "set_priority"
 const SET_SCHEDULE: String = "set_schedule"
 ## Этап D: ПКМ по своей недостроенной постройке — назначить выбранных колонистов на её задачу.
 const ASSIGN_BUILD: String = "assign_build"
+## Этап D: переопределить блок недельного графика для дня week_day (0=Пн..6=Вс), hour.
+const SET_WEEKLY_BLOCK: String = "set_weekly_block"
 
 ## Типы целей команды (target_type) для проверки авторитета (раздел 2.3).
 const TARGET_UNIT: String = "unit"
@@ -197,6 +199,20 @@ static func make_assign_build(player_id: int, units: Array, building_id: int) ->
 	c.target_id = building_id
 	c.target_type = TARGET_BUILDING
 	c.params["building_id"] = building_id
+	return c
+
+
+static func make_set_weekly_block(player_id: int, unit_id: int, week_day: int, hour: int, block: String) -> Command:
+	var c: Command = Command.new()
+	c.type = SET_WEEKLY_BLOCK
+	c.player = player_id
+	c.unit_ids = _to_ids([unit_id])
+	c.target_id = unit_id
+	c.target_type = TARGET_UNIT
+	c.params["unit_id"] = unit_id
+	c.params["week_day"] = week_day
+	c.params["hour"] = hour
+	c.params["block"] = block
 	return c
 
 

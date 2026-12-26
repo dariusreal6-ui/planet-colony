@@ -144,6 +144,8 @@ var _editor_unit_id: int = 0
 var _schedule_day_kind: String = Unit.DAY_KIND_WEEKDAY
 var _schedule_brush: String = Unit.BLOCK_WORK
 var _schedule_day_buttons: Dictionary = {}  # day_kind -> Button
+var _weekly_day_buttons: Array[Button] = []
+var _schedule_week_day: int = -1  # -1 — шаблон будней/выходных, 0..6 — конкретный день недели
 var _schedule_brush_buttons: Dictionary = {}  # block -> Button
 var _schedule_hour_buttons: Array[Button] = []
 var _schedule_hint: Label = null
@@ -567,6 +569,18 @@ func _build_schedule_editor() -> VBoxContainer:
 		day_row.add_child(db)
 		_schedule_day_buttons[kind] = db
 	box.add_child(day_row)
+	# Этап D: переопределение любого дня недели; такие дни повторяются каждую неделю.
+	var week_row: HBoxContainer = HBoxContainer.new()
+	week_row.add_theme_constant_override("separation", 3)
+	var week_names: Array[String] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+	for wd: int in range(7):
+		var wb: Button = _compact_button(week_names[wd], 36.0, 25.0, 10)
+		wb.toggle_mode = true
+		wb.tooltip_text = "Настроить отдельный день недели (%s). Он будет повторяться каждую неделю." % week_names[wd]
+		wb.pressed.connect(_on_weekly_day_selected.bind(wd))
+		week_row.add_child(wb)
+		_weekly_day_buttons.append(wb)
+	box.add_child(week_row)
 
 	var pal_title: Label = UiTheme.label("Блок для установки:", 12, UiTheme.TEXT_DIM)
 	box.add_child(pal_title)
@@ -728,6 +742,7 @@ func _on_colonist_tab_pressed(mode: String) -> void:
 	_colonist_mode = mode
 	if mode == COLONIST_MODE_SCHEDULE and data != null and session != null:
 		_schedule_day_kind = Unit.day_kind_at(session.world.tick, data)
+		_schedule_week_day = -1
 	_refresh_colonist_editor(_panel_unit())
 
 
@@ -750,6 +765,14 @@ func _on_schedule_day_selected(day_kind: String) -> void:
 	if data == null or data.day_kind_entry(day_kind).is_empty():
 		return
 	_schedule_day_kind = day_kind
+	_schedule_week_day = -1
+	_refresh_colonist_editor(_panel_unit())
+
+
+func _on_weekly_day_selected(week_day: int) -> void:
+	if week_day < 0 or week_day > 6:
+		return
+	_schedule_week_day = week_day
 	_refresh_colonist_editor(_panel_unit())
 
 
@@ -767,7 +790,10 @@ func _on_schedule_hour_pressed(hour: int) -> void:
 	var u: Unit = _panel_unit()
 	if u == null:
 		return
-	session.commands.enqueue(Command.make_set_schedule(LOCAL_PLAYER, u.id, _schedule_day_kind, hour, _schedule_brush))
+	if _schedule_week_day >= 0:
+		session.commands.enqueue(Command.make_set_weekly_block(LOCAL_PLAYER, u.id, _schedule_week_day, hour, _schedule_brush))
+	else:
+		session.commands.enqueue(Command.make_set_schedule(LOCAL_PLAYER, u.id, _schedule_day_kind, hour, _schedule_brush))
 
 
 ## Клик по числу приоритета: только команда SET_PRIORITY.
@@ -1050,7 +1076,9 @@ func _refresh_colonist_editor(u: Unit) -> void:
 func _refresh_schedule_editor(u: Unit) -> void:
 	for kind: Variant in _schedule_day_buttons.keys():
 		var db: Button = _schedule_day_buttons[kind] as Button
-		db.button_pressed = String(kind) == _schedule_day_kind
+		db.button_pressed = _schedule_week_day < 0 and String(kind) == _schedule_day_kind
+	for wd: int in range(_weekly_day_buttons.size()):
+		_weekly_day_buttons[wd].button_pressed = wd == _schedule_week_day
 	for block_id: Variant in _schedule_brush_buttons.keys():
 		var pb: Button = _schedule_brush_buttons[block_id] as Button
 		var is_brush: bool = String(block_id) == _schedule_brush
@@ -1059,7 +1087,9 @@ func _refresh_schedule_editor(u: Unit) -> void:
 	var editable: bool = u != null and u.owner == LOCAL_PLAYER
 	for hour: int in range(_schedule_hour_buttons.size()):
 		var hb: Button = _schedule_hour_buttons[hour]
-		var block: String = u.schedule_block_at(_schedule_day_kind, hour) if u != null else ""
+		var block: String = ""
+		if u != null:
+			block = u.weekly_block_at(_schedule_week_day, hour, data) if _schedule_week_day >= 0 else u.schedule_block_at(_schedule_day_kind, hour)
 		hb.text = "%02d" % hour
 		hb.disabled = not editable or block == ""
 		hb.button_pressed = false
@@ -1129,12 +1159,17 @@ func _refresh_edit_message(u: Unit) -> void:
 	if int(r.get("unit_id", -1)) != u.id:
 		return
 	var typ: String = String(r.get("type", ""))
-	if typ != Command.SET_SCHEDULE and typ != Command.SET_PRIORITY:
+	if typ != Command.SET_SCHEDULE and typ != Command.SET_WEEKLY_BLOCK and typ != Command.SET_PRIORITY:
 		return
 	var ok: bool = bool(r.get("ok", false))
 	if ok:
 		_colonist_edit_message.add_theme_color_override("font_color", UiTheme.ACCENT)
-		if typ == Command.SET_SCHEDULE:
+		if typ == Command.SET_WEEKLY_BLOCK:
+			var names: Array[String] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+			var wd: int = clampi(int(r.get("week_day", 0)), 0, 6)
+			_colonist_edit_message.text = "Сохранено повторением: %s, %02d:00 — %s." % [
+				names[wd], int(r.get("hour", 0)), data.schedule_block_title(String(r.get("block", "")))]
+		elif typ == Command.SET_SCHEDULE:
 			var kind: String = String(r.get("day_kind", ""))
 			var hour: int = int(r.get("hour", 0))
 			var block: String = String(r.get("block", ""))

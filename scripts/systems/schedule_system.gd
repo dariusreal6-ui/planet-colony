@@ -52,9 +52,7 @@ func tick(world: WorldState, _dt: float) -> void:
 
 ## Один колонист за тик. dt не нужен: решение о блоке принимается по целому часу суток.
 func _tick_unit(world: WorldState, u: Unit) -> void:
-	var hour: int = Unit.hour_of_day(world.tick, _data)
-	var day_kind: String = Unit.day_kind_at(world.tick, _data)
-	var block: String = u.schedule_block_at(day_kind, hour)
+	var block: String = u.block_at_tick(world.tick, _data)
 	if block == "":
 		return  # у колониста нет расписания — не вмешиваемся
 	if u.auto_order:

@@ -12,6 +12,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_real_economic_chain() and ok
 	ok = _test_research_requires_assigned_work() and ok
 	ok = _test_map_sector_occupants() and ok
+	ok = _test_weekly_schedule() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -334,7 +335,39 @@ static func _test_map_sector_occupants() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 5. UI панели управления
+# ---------------------------------------------------------------- 5. Этап D: недельный повторяющийся график
+
+static func _test_weekly_schedule() -> bool:
+	var t: MiniTest = MiniTest.new("Этап D: недельный график — переопределённый день повторяется каждую неделю")
+	var data: GameData = GameData.get_instance()
+	var tpd: int = data.ticks_per_day()
+	var session: GameSession = TestStage5._flat_session()
+	var w: WorldState = session.world
+	TestStage5._give_colony(w)
+	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(3, 3), {"mining": 1})
+	t.equal(u.weekly_block_at(2, 10, data), Unit.BLOCK_WORK, "по умолчанию среда 10:00 берёт шаблон будней (работа)")
+	t.check(u.weekly_schedule.is_empty(), "до переопределения недельный слой пуст — обратная совместимость")
+	var r: Dictionary = session.commands.execute(Command.make_set_weekly_block(1, u.id, 2, 10, Unit.BLOCK_REST))
+	t.check(bool(r.get("ok", false)) and bool(r.get("changed", false)), "SET_WEEKLY_BLOCK для среды 10:00 принят")
+	t.equal(u.weekly_block_at(2, 10, data), Unit.BLOCK_REST, "среда 10:00 стала отдыхом")
+	t.equal(u.schedule_block_at(Unit.DAY_KIND_WEEKDAY, 10), Unit.BLOCK_WORK, "общий шаблон будней не изменён")
+	t.equal(u.weekly_block_at(2, 11, data), Unit.BLOCK_WORK, "соседний час среды остался рабочим")
+	t.equal(u.weekly_block_at(3, 10, data), Unit.BLOCK_WORK, "четверг 10:00 не затронут")
+	t.equal(u.weekly_block_at(9, 10, data), Unit.BLOCK_REST, "следующая среда (день 9) повторяет переопределение")
+	var wed_tick: int = tpd * 2 + TestBehavior._hour_tick(data, 10)
+	t.equal(u.block_at_tick(wed_tick, data), Unit.BLOCK_REST, "поведение по тику читает недельное переопределение")
+	var bad_day: Dictionary = session.commands.execute(Command.make_set_weekly_block(1, u.id, 8, 10, Unit.BLOCK_REST))
+	t.check(not bool(bad_day.get("ok", true)) and String(bad_day.get("reason", "")).begins_with("bad_week_day"), "день вне 0..6 отклоняется с причиной")
+	var copy: Unit = Unit.new()
+	copy.from_dict(u.to_dict())
+	t.equal(copy.weekly_block_at(2, 10, data), Unit.BLOCK_REST, "недельный график сохраняется в to_dict/from_dict")
+	var h0: int = w.state_hash()
+	session.commands.execute(Command.make_set_weekly_block(1, u.id, 2, 10, Unit.BLOCK_FREE))
+	t.check(w.state_hash() != h0, "изменение недельного графика входит в state_hash")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 6. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
