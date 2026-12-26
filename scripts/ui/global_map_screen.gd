@@ -452,9 +452,12 @@ func _draw_map() -> void:
 			gs.draw_texture_rect(VisualAssets.shadow_texture(48, 18), Rect2(center + Vector2(-22.0, 8.0), Vector2(44, 16)), false)
 			var mk: Texture2D = VisualAssets.marker_texture(col)
 			gs.draw_texture_rect(mk, Rect2(center - Vector2(18, 18), Vector2(36, 36)), false)
-			gs.draw_string(font, Vector2(center.x - 110.0, center.y + maxf(26.0, s * 0.55)),
+			gs.draw_string(font, Vector2(center.x - 110.0, center.y + maxf(46.0, s * 0.68)),
 				colony.name if colony.name != "" else "Поселение %d" % colony.id, HORIZONTAL_ALIGNMENT_CENTER,
 				220.0, 13, Color("#ffe8a3"))
+		# --- Этап D: на гексе видны колонисты (цветные точки фракций) и постройки (квадраты) ---
+		if known:
+			_draw_sector_occupants(gs, center, sec, w, colony)
 
 		# --- Подписи сектора: номер по центру гекса (раньше стоял в углу
 		# габаритного квадрата и «выпадал» из шестиугольника) ---
@@ -485,6 +488,9 @@ func _draw_hover_tip(gs: Control, planet: Planet, view: Rect2) -> void:
 		var fid: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
 		lines.append("%s: %s (население %d)" % [String(data.faction_title(fid)),
 			colony.name if colony.name != "" else "поселение", colony.population])
+	if w.is_sector_known(LOCAL_PLAYER, sec.id):
+		var summary: Dictionary = sector_summary(w, sec.id)
+		lines.append("Колонистов: %d   •   построек: %d (готово %d)" % [int(summary["units"]), int(summary["buildings"]), int(summary["complete"])])
 	var font: Font = ThemeDB.fallback_font
 	var width: float = 0.0
 	for ln: String in lines:
@@ -496,6 +502,68 @@ func _draw_hover_tip(gs: Control, planet: Planet, view: Rect2) -> void:
 	gs.draw_rect(box, UiTheme.PANEL_BORDER, false, 1.0)
 	for i: int in range(lines.size()):
 		gs.draw_string(font, box.position + Vector2(9.0, 18.0 + 18.0 * float(i)), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.TEXT)
+
+
+## Этап D: сводка населения и построек сектора для глобальной карты и подсказки.
+func sector_summary(world: WorldState, sector_id: int) -> Dictionary:
+	var units: Array[Unit] = world.units_in_sector(sector_id)
+	var colony: Colony = world.colony_in_sector(sector_id)
+	var total: int = 0
+	var complete: int = 0
+	if colony != null:
+		for b: Building in colony.buildings:
+			if b == null:
+				continue
+			total += 1
+			if b.complete:
+				complete += 1
+	return {"units": units.size(), "buildings": total, "complete": complete, "colony": colony != null}
+
+
+## Этап D: компактные пиктограммы состава гекса под маркером поселения.
+## Точки — колонисты (цвет фракции владельца), квадраты — постройки (янтарные готовые, серые стройки).
+func _draw_sector_occupants(gs: Control, center: Vector2, sec: Sector, w: WorldState, colony: Colony) -> void:
+	var units: Array[Unit] = w.units_in_sector(sec.id)
+	var built: int = 0
+	var sites: int = 0
+	if colony != null:
+		for b: Building in colony.buildings:
+			if b == null:
+				continue
+			if b.complete:
+				built += 1
+			else:
+				sites += 1
+	if units.is_empty() and built == 0 and sites == 0:
+		return
+	var shown_u: int = mini(units.size(), 8)
+	var shown_b: int = mini(built, 8)
+	var shown_s: int = mini(sites, maxi(0, 8 - shown_b))
+	var extra: int = maxi(0, units.size() - shown_u) + maxi(0, built + sites - shown_b - shown_s)
+	var dot_w: float = 9.0
+	var sq_w: float = 11.0
+	var width: float = 12.0 + float(shown_u) * dot_w + float(shown_b + shown_s) * sq_w
+	if extra > 0:
+		width += 22.0
+	var y: float = center.y + 15.0
+	var rect: Rect2 = Rect2(center.x - width * 0.5, y, width, 18.0)
+	gs.draw_rect(rect, Color(UiTheme.INK, 0.78))
+	gs.draw_rect(rect, Color(UiTheme.PANEL_BORDER, 0.7), false, 1.0)
+	var cursor: float = rect.position.x + 7.0
+	for i: int in range(shown_u):
+		var u: Unit = units[i]
+		var fid: String = VisualAssets.faction_for_owner(w, u.owner, faction_id)
+		gs.draw_circle(Vector2(cursor + 2.5, y + 9.0), 3.4, data.faction_color(fid))
+		gs.draw_arc(Vector2(cursor + 2.5, y + 9.0), 3.4, 0.0, TAU, 12, Color(1, 1, 1, 0.55), 1.0, true)
+		cursor += dot_w
+	for j: int in range(shown_b):
+		gs.draw_rect(Rect2(cursor + 1.0, y + 5.5, 6.5, 7.0), Color("#ffd98a"))
+		cursor += sq_w
+	for k: int in range(shown_s):
+		gs.draw_rect(Rect2(cursor + 1.0, y + 5.5, 6.5, 7.0), Color("#8d98a8"))
+		cursor += sq_w
+	if extra > 0:
+		gs.draw_string(ThemeDB.fallback_font, Vector2(cursor - 1.0, y + 13.0), "+%d" % extra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.TEXT)
 
 
 # ---------------------------------------------------------------- Ввод

@@ -11,6 +11,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_economy_data() and ok
 	ok = _test_real_economic_chain() and ok
 	ok = _test_research_requires_assigned_work() and ok
+	ok = _test_map_sector_occupants() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -279,7 +280,42 @@ static func _test_research_requires_assigned_work() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 4. UI панели управления
+# ---------------------------------------------------------------- 4. Этап D: состав гекса на глобальной карте
+
+static func _test_map_sector_occupants() -> bool:
+	var t: MiniTest = MiniTest.new("Этап D: глобальная карта — колонисты и постройки в гексе")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = GameSession.new(data.default_seed(), data, [])
+	var w: WorldState = session.world
+	var home: Colony = w.colonies_of(1)[0]
+	var map_screen: GlobalMapScreen = GlobalMapScreen.new()
+	var summary: Dictionary = map_screen.sector_summary(w, home.sector_id)
+	t.equal(int(summary["units"]), 3, "в стартовом гексе карта видит троих колонистов")
+	t.equal(int(summary["buildings"]), 0, "построек на старте нет")
+	t.check(bool(summary["colony"]), "гекс со стартовым поселением помечен")
+	var ready_cell: Vector2i = TestEconomy._free_build_cell(w, home)
+	w.add_building(home, "house", home.sector_id, ready_cell, 0.0)
+	var site_cell: Vector2i = home.cell + Vector2i(-1, -1)
+	var site_sec: Sector = w.get_sector(home.sector_id)
+	if w.colony_at(home.sector_id, site_cell) != null or not site_sec.cell_at_vec(site_cell).is_free():
+		site_cell = home.cell + Vector2i(1, 1)
+	w.add_building(home, "farm", home.sector_id, site_cell, 12.0)
+	summary = map_screen.sector_summary(w, home.sector_id)
+	t.equal(int(summary["buildings"]), 2, "карта считает все постройки сектора")
+	t.equal(int(summary["complete"]), 1, "готовые и строящиеся постройки различаются")
+	var empty_sector: int = -1
+	for sec: Sector in w.planet.sectors:
+		if sec.id != home.sector_id and w.units_in_sector(sec.id).is_empty() and w.colony_in_sector(sec.id) == null:
+			empty_sector = sec.id
+			break
+	if empty_sector >= 0:
+		var empty: Dictionary = map_screen.sector_summary(w, empty_sector)
+		t.check(int(empty["units"]) == 0 and int(empty["buildings"]) == 0 and not bool(empty["colony"]), "пустой гекс не получает ложных маркеров")
+	map_screen.free()
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 5. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
