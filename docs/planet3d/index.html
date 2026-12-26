@@ -26,24 +26,48 @@
   #legend{position:fixed;left:16px;bottom:16px;padding:9px 12px;display:flex;gap:12px;flex-wrap:wrap;pointer-events:none;max-width:min(560px,calc(100vw - 32px))}
   #legend span{display:flex;align-items:center;gap:6px;font:600 10.5px/1 Manrope,sans-serif;color:var(--ink-dim);letter-spacing:.03em}
   #legend i{width:10px;height:10px;border-radius:3px;border:1px solid rgba(255,255,255,.25)}
-  #hints{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);padding:8px 14px;display:flex;gap:14px;white-space:nowrap;pointer-events:none}
+  #hints{position:fixed;right:16px;bottom:16px;padding:8px 14px;display:flex;gap:14px;white-space:nowrap;pointer-events:none}
   #hints span{font:600 11px/1 Manrope,sans-serif;color:var(--ink-dim)}
   #hints b{color:var(--ink);font-weight:700}
-  #toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%) translateY(8px);
+  #toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%) translateY(8px);
     padding:9px 16px;font:700 12px/1 Manrope,sans-serif;color:#101d29;background:var(--accent);
     border-radius:9px;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;white-space:nowrap}
   #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
   #fallback{display:none;position:fixed;inset:0;align-items:center;justify-content:center;padding:24px;text-align:center;
     background:#0d1a26;color:var(--ink);font:600 14px/1.6 Manrope,sans-serif}
-  @media (max-width:640px){ #legend{display:none} }
+  @media (max-width:640px){ #legend,#hints{display:none} }
+  #panel{position:fixed;top:16px;right:16px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:150px}
+  #panel .res{display:flex;align-items:center;gap:8px;font:700 12px/1 Manrope,sans-serif}
+  #panel .res i{width:10px;height:10px;border-radius:3px;border:1px solid rgba(255,255,255,.25)}
+  #panel .res b{min-width:44px;color:var(--ink)}
+  #panel .res span{color:var(--ink-dim);font-weight:600;font-size:10.5px;letter-spacing:.03em}
+  #orders{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:6px;padding:8px}
+  #orders button{font:700 11.5px/1 Manrope,sans-serif;color:var(--ink-dim);background:transparent;border:1px solid var(--line);border-radius:7px;padding:8px 10px;cursor:pointer;letter-spacing:.02em}
+  #orders button kbd{opacity:.65;margin-left:5px;font:600 10px/1 Manrope,sans-serif}
+  #orders button:hover{color:var(--ink);border-color:rgba(233,223,198,.4)}
+  #orders button.on{color:#101d29;background:var(--accent);border-color:var(--accent)}
+  #orders button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   @media (prefers-reduced-motion:reduce){ #toast{transition:none} }
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
-<div id="title" class="chip"><h1>PLANET COLONY</h1><p>Сектор 0 · сид 20261225 · истинный 3D · Three.js</p></div>
+<div id="title" class="chip"><h1>PLANET COLONY</h1><p>Сектор 0 · сид 20261225 · ресурсы · здания · приказы</p></div>
 <div id="legend" class="chip"></div>
-<div id="hints" class="chip"><span><b>ЛКМ</b> — послать колонистов</span><span><b>перетаскивание</b> — камера</span><span><b>колесо</b> — масштаб</span></div>
+<div id="panel" class="chip">
+    <div class="res"><i style="background:#b08d5f"></i><b id="r_wood">0</b><span>дерево</span></div>
+    <div class="res"><i style="background:#9aa0aa"></i><b id="r_iron">0</b><span>железо</span></div>
+    <div class="res"><i style="background:#c9b23c"></i><b id="r_food">0</b><span>еда</span></div>
+    <div class="res"><i style="background:#5b84c4"></i><b id="r_pop">0/6</b><span>колонисты</span></div>
+  </div>
+  <div id="orders" class="chip">
+    <button data-m="move" class="on" type="button">Идти<kbd>W</kbd></button>
+    <button data-m="gather" type="button">Добыча<kbd>Q</kbd></button>
+    <button data-m="build_house" type="button">Дом<kbd>D</kbd></button>
+    <button data-m="build_farm" type="button">Ферма<kbd>F</kbd></button>
+    <button data-m="stop" type="button">Стоп<kbd>S</kbd></button>
+  </div>
+  <div id="hints" class="chip"><span><b>ЛКМ</b> — приказ выделенному (иначе всем)</span><span><b>ПКМ</b> — идти</span><span><b>перетаскивание</b> — камера</span></div>
 <div id="toast"></div>
 <div id="fallback">Не удалось запустить WebGL — включите аппаратное ускорение или откройте страницу в другом браузере.</div>
 <script>console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated with r150+, and will be removed with r160. Please use ES Modules or alternatives: https://threejs.org/docs/index.html#manual/en/introduction/Installation' );
@@ -286,6 +310,7 @@ const colonists = [];
 function spawnColonist(x, y){
   const g = makeColonistMesh();
   g.scale.setScalar(1.55);
+  g.userData.colonist = true;
   const p = cellTop(x, y);
   g.position.copy(p);
   scene.add(g);
@@ -296,6 +321,7 @@ function spawnColonist(x, y){
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
     if (passable(x, y) && map[y][x].k !== 'forest') land.push({ x: x, y: y, d: Math.abs(x - (W >> 1)) + Math.abs(y - (H >> 1)) });
   land.sort(function(a, b){ return a.d - b.d; });
+  land.shift(); // ближайшая к центру клетка — под колонию
   const picks = [0, 2, 5, 9, 14, 20];
   for (const i of picks) if (land[i]) spawnColonist(land[i].x, land[i].y);
 })();
@@ -328,12 +354,12 @@ function updateColonist(c, dt, now){
     c.g.position.set(c.fx + (c.tx - c.fx) * s, c.fy + (c.ty - c.fy) * s, c.fz + (c.tz - c.fz) * s);
     if (!RM) c.g.position.y += Math.abs(Math.sin(now * 0.012 + c.phase)) * 0.03;
   } else if (!RM){
-    c.g.scale.y = 1 + Math.sin(now * 0.0015 + c.phase) * 0.02;
+    c.g.scale.y = 1.55 + Math.sin(now * 0.0015 + c.phase) * 0.03;
   }
 }
 if (!RM){
   setInterval(function(){
-    const idle = colonists.filter(function(c){ return !c.path.length; });
+    const idle = colonists.filter(function(c){ return !c.path.length && !c.task; });
     if (!idle.length) return;
     const c = idle[Math.floor(Math.random() * idle.length)];
     const cand = [];
@@ -369,21 +395,7 @@ function toast(msg){
   clearTimeout(toastTimer);
   toastTimer = setTimeout(function(){ toastEl.classList.remove('on'); }, 2600);
 }
-function pick(cx, cy){
-  ndc.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1);
-  ray.setFromCamera(ndc, cam);
-  const hits = ray.intersectObjects(colMeshes, false);
-  if (!hits.length){ toast('Мимо острова'); return; }
-  const cell = hits[0].object.userData.cell;
-  if (!passable(cell.x, cell.y)){
-    toast('Там ' + TERR[map[cell.y][cell.x].k].label.toLowerCase() + ' — колонисты не пройдут');
-    return;
-  }
-  let sent = 0;
-  for (const c of colonists) if (sendTo(c, cell.x, cell.y)) sent++;
-  showRing(cell.x, cell.y);
-  toast(sent ? ('Колонисты идут: ' + sent + ' → (' + cell.x + ', ' + cell.y + ')') : 'Путь заблокирован');
-}
+function pick(cx, cy, btn){ /* заменён ниже, блок механики */ }
 let down = null, movedDist = 0;
 canvas.addEventListener('pointerdown', function(e){
   down = { x: e.clientX, y: e.clientY, az: az, el: elev };
@@ -400,7 +412,7 @@ canvas.addEventListener('pointermove', function(e){
 });
 canvas.addEventListener('pointerup', function(e){
   canvas.classList.remove('drag');
-  if (down && movedDist < 6) pick(e.clientX, e.clientY);
+  if (down && movedDist < 6) pick(e.clientX, e.clientY, e.button);
   down = null;
 });
 canvas.addEventListener('wheel', function(e){
@@ -430,6 +442,7 @@ function tick(){
   const now = performance.now();
   placeCam();
   for (const c of colonists) updateColonist(c, dt, now);
+  tickMech(dt, now);
   if (ring && ring.visible){
     ringT += dt;
     const k = Math.min(ringT / 0.6, 1);
@@ -439,9 +452,251 @@ function tick(){
   }
   renderer.render(scene, cam);
 }
+// === Механика: ресурсы, здания, приказы (стоимости из data/buildings.json) ===
+const S = { wood: 30, iron: 8, food: 15 };
+const RES_TITLE = { wood: 'древесина', iron: 'железо', food: 'еда' };
+const BUILD = {
+  house: { title: 'Дом', cost: { wood: 20, iron: 5 }, work: 15, housing: 4 },
+  farm: { title: 'Ферма', cost: { wood: 15 }, work: 12 }
+};
+const BUILT_SEC = 0.2; // 1 ед. работы = 0.2 с
+let housing = 6;
+let pendingBuild = null;
+const builtAt = new Set();
+const farms = [];
+let mode = 'move';
+let selC = null;
+let popT = 0, uiT = 0;
+
+function issue(c, task){ c.task = task; c.path = []; }
+function actorsNow(){ return selC ? [selC] : colonists.slice(); }
+function moveActors(list, cell){
+  let sent = 0;
+  for (const c of list){ c.task = null; if (sendTo(c, cell.x, cell.y)) sent++; }
+  showRing(cell.x, cell.y);
+  toast(sent ? ('Идут: ' + sent + ' → (' + cell.x + ', ' + cell.y + ')') : 'Путь заблокирован');
+}
+function startGather(c, x, y){
+  const p = bfs(c.x, c.y, x, y);
+  if (p === null) return false;
+  issue(c, { kind: 'gather', tx: x, ty: y, res: (map[y][x].r || 'wood'), phase: 'go', t: 0, carry: 0 });
+  c.path = p;
+  if (p.length) startSeg(c); else c.task.phase = 'work';
+  return true;
+}
+function tryPlaceBuild(kind, cell, list){
+  const key = cell.x + ',' + cell.y;
+  if (builtAt.has(key)){ toast('Здесь уже постройка'); return; }
+  const cd = map[cell.y][cell.x];
+  if (cd.r && cd.a > 0){ toast('Сначала добудьте ресурс на клетке'); return; }
+  const same = pendingBuild && pendingBuild.x === cell.x && pendingBuild.y === cell.y && pendingBuild.kind === kind;
+  if (!same){
+    if (pendingBuild){ toast('Уже строится: ' + BUILD[pendingBuild.kind].title); return; }
+    const cost = BUILD[kind].cost;
+    for (const r in cost) if (S[r] < cost[r]){ toast('Не хватает: ' + RES_TITLE[r] + ' (' + Math.floor(S[r]) + '/' + cost[r] + ')'); return; }
+    for (const r in cost) S[r] -= cost[r];
+    const ghost = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.3 }));
+    ghost.position.copy(cellTop(cell.x, cell.y)); ghost.position.y += 0.2;
+    pendingBuild = { kind: kind, x: cell.x, y: cell.y, workLeft: BUILD[kind].work * BUILT_SEC, mesh: ghost };
+    scene.add(ghost);
+  }
+  const w = list[0];
+  if (w) issue(w, { kind: kind, tx: cell.x, ty: cell.y, phase: 'go', t: 0 });
+  showRing(cell.x, cell.y);
+  toast(BUILD[kind].title + ': ' + BUILD[kind].work + ' ед. работы' + (w ? '' : ' — некому строить'));
+}
+function updateTask(c, dt, now){
+  const T = c.task;
+  if (!T) return;
+  if (T.phase === 'go'){
+    if (!c.path.length){
+      if (c.x === T.tx && c.y === T.ty){ T.phase = 'work'; T.t = 0; }
+      else c.task = null;
+    }
+    return;
+  }
+  if (T.phase === 'work'){
+    if (T.kind === 'gather'){
+      T.t += dt;
+      if (T.t >= 2.5){
+        T.t = 0;
+        const cd = map[T.ty][T.tx];
+        const take = Math.min(8, Math.max(cd.a, 0));
+        if (take <= 0){ toast('Жила опустошена'); c.task = null; return; }
+        cd.a -= take; T.carry = take;
+        const p = bfs(c.x, c.y, colony.x, colony.y);
+        if (p === null){ c.task = null; return; }
+        c.path = p; T.phase = 'return';
+        if (p.length) startSeg(c); else { S[T.res] += T.carry; T.carry = 0; c.task = null; }
+      }
+      return;
+    }
+    if (!pendingBuild){ c.task = null; return; }
+    pendingBuild.workLeft -= dt;
+    if (pendingBuild.workLeft <= 0){
+      const b = BUILD[T.kind];
+      scene.remove(pendingBuild.mesh);
+      scene.add(T.kind === 'house' ? houseMesh(cellTop(pendingBuild.x, pendingBuild.y)) : farmMesh(cellTop(pendingBuild.x, pendingBuild.y)));
+      builtAt.add(pendingBuild.x + ',' + pendingBuild.y);
+      if (b.housing) housing += b.housing;
+      if (T.kind === 'farm') farms.push({ x: pendingBuild.x, y: pendingBuild.y, t: 0 });
+      toast(T.kind === 'house' ? 'Дом построен: +' + b.housing + ' жилья' : 'Ферма построена: +2 еды / 4 с');
+      pendingBuild = null;
+      c.task = null;
+    }
+    return;
+  }
+  if (T.phase === 'return'){
+    if (!c.path.length){
+      S[T.res] += T.carry; T.carry = 0;
+      const cd = map[T.ty][T.tx];
+      if (cd.a > 0){
+        const p = bfs(c.x, c.y, T.tx, T.ty);
+        if (p !== null){ c.path = p; T.phase = 'go'; if (p.length) startSeg(c); return; }
+      }
+      c.task = null;
+    }
+  }
+}
+// --- Постройки ---
+function houseMesh(top){
+  const g = new THREE.Group();
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.32, 0.55), propMat(0xb08d5f));
+  wall.position.y = 0.16; wall.castShadow = true;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.3, 4), propMat(0x9d4b34, true));
+  roof.position.y = 0.47; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+  g.add(wall); g.add(roof); g.position.copy(top); return g;
+}
+function farmMesh(top){
+  const g = new THREE.Group();
+  const soil = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.06, 0.8), propMat(0x8a6b3f));
+  soil.position.y = 0.03;
+  const crop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.12, 0.66), propMat(0xc9b23c, true));
+  crop.position.y = 0.12; crop.castShadow = true;
+  g.add(soil); g.add(crop); g.position.copy(top); return g;
+}
+function colonyMesh(top){
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 0.95), propMat(0x9a7b52));
+  base.position.y = 0.25; base.castShadow = true;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.45, 4), propMat(0x8c4630, true));
+  roof.position.y = 0.72; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 6), propMat(0x5d4326));
+  pole.position.set(0.4, 0.9, 0.4);
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.02), propMat(0xd9a43c));
+  flag.position.set(0.51, 1.02, 0.4);
+  g.add(base); g.add(roof); g.add(pole); g.add(flag); g.position.copy(top); return g;
+}
+// Колония — ближайшая к центру «равнина» (та самая клетка снята со спавна колонистов)
+let colony = null;
+(function(){
+  let best = null, bd = 1e9;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){
+    if (!passable(x, y) || map[y][x].k !== 'land') continue;
+    const d = Math.abs(x - W / 2) + Math.abs(y - H / 2);
+    if (d < bd){ bd = d; best = { x: x, y: y }; }
+  }
+  colony = best;
+  if (colony){
+    builtAt.add(colony.x + ',' + colony.y);
+    scene.add(colonyMesh(cellTop(colony.x, colony.y)));
+  }
+})();
+// --- Кольцо выделения ---
+const selRing = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.5, 24), new THREE.MeshBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }));
+selRing.rotation.x = -Math.PI / 2; selRing.visible = false; scene.add(selRing);
+// --- Приказы: кнопки + горячие клавиши (зеркало COMMAND_GRID) ---
+const ORDER_KEYS = { KeyW: 'move', KeyQ: 'gather', KeyS: 'stop', KeyD: 'build_house', KeyF: 'build_farm' };
+function setMode(m){
+  if (m === 'stop'){
+    for (const c of actorsNow()){ c.path = []; c.task = null; }
+    toast('Стоп: текущие задания отменены');
+    return;
+  }
+  mode = m;
+  document.querySelectorAll('#orders button').forEach(function(b){ b.classList.toggle('on', b.dataset.m === m); });
+}
+document.querySelectorAll('#orders button').forEach(function(b){
+  b.addEventListener('click', function(){ setMode(b.dataset.m); });
+});
+addEventListener('keydown', function(e){
+  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  const m = ORDER_KEYS[e.code];
+  if (m){ setMode(m); e.preventDefault(); }
+});
+canvas.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+// --- Экран обновления механики ---
+const elWood = document.getElementById('r_wood'), elIron = document.getElementById('r_iron'),
+      elFood = document.getElementById('r_food'), elPop = document.getElementById('r_pop');
+function tickMech(dt, now){
+  for (const f of farms){ f.t += dt; if (f.t >= 4){ f.t -= 4; S.food += 2; } }
+  popT += dt;
+  if (popT >= 6){
+    popT = 0;
+    if (colony && colonists.length < housing && S.food >= 10){
+      S.food -= 10;
+      spawnColonist(colony.x, colony.y);
+      toast('Новый колонист: −10 еды, население ' + colonists.length + '/' + housing);
+    }
+  }
+  if (pendingBuild) pendingBuild.mesh.material.opacity = 0.22 + 0.14 * Math.sin(now * 0.006);
+  if (selC && colonists.indexOf(selC) >= 0){
+    selRing.position.set(selC.g.position.x, selC.g.position.y + 0.02, selC.g.position.z);
+    selRing.visible = true;
+  } else { selRing.visible = false; selC = null; }
+  uiT += dt;
+  if (uiT >= 0.3){
+    uiT = 0;
+    elWood.textContent = Math.floor(S.wood);
+    elIron.textContent = Math.floor(S.iron);
+    elFood.textContent = Math.floor(S.food);
+    elPop.textContent = colonists.length + '/' + housing;
+  }
+}
+// --- Новый pick: выделение колониста + контекстные приказы ---
+function pickReal(cx, cy, btn){
+  ndc.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, cam);
+  if (btn !== 2){
+    const hu = ray.intersectObjects(colonists.map(function(c){ return c.g; }), true);
+    if (hu.length){
+      let g = hu[0].object;
+      while (g && !g.userData.colonist) g = g.parent;
+      const c = g ? colonists.find(function(cc){ return cc.g === g; }) : null;
+      if (c){
+        selC = (selC === c) ? null : c;
+        toast(selC ? 'Выделен колонист — приказы будут только ему' : 'Выделение снято');
+        return;
+      }
+    }
+  }
+  const hits = ray.intersectObjects(colMeshes, false);
+  if (!hits.length){ toast('Мимо острова'); return; }
+  const cell = hits[0].object.userData.cell;
+  if (!passable(cell.x, cell.y)){
+    toast('Там ' + TERR[map[cell.y][cell.x].k].label.toLowerCase() + ' — колонисты не пройдут');
+    return;
+  }
+  const list = actorsNow();
+  if (btn === 2 || mode === 'move'){ moveActors(list, cell); return; }
+  if (mode === 'gather'){
+    const cd = map[cell.y][cell.x];
+    if (cd.r && cd.a > 0){
+      let sent = 0;
+      for (const c of list) if (startGather(c, cell.x, cell.y)) sent++;
+      showRing(cell.x, cell.y);
+      toast(sent ? ('Добыча (' + (RES_TITLE[cd.r] || cd.r) + '): колонистов ' + sent) : 'Никто не назначен');
+    } else moveActors(list, cell);
+    return;
+  }
+  if (mode === 'build_house' || mode === 'build_farm'){
+    tryPlaceBuild(mode === 'build_house' ? 'house' : 'farm', cell, list);
+  }
+}
+pick = pickReal;
 placeCam();
 tick();
-toast('Кликните по гексу — колонисты построят маршрут и пойдут');
+toast('Клик по колонисту — выделить; выберите приказ (W/Q/D/F) и укажите гекс');
 }
 })();
 </script>
