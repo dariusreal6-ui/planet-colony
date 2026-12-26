@@ -271,6 +271,9 @@ func _refresh_production(world: WorldState) -> void:
 		title_lbl.text = title_text
 		status_lbl.text = _building_status_text(b)
 		status_lbl.add_theme_color_override("font_color", UiTheme.WARN if (not b.complete or b.idle_reason != "") else UiTheme.TEXT_DIM)
+		var workers_lbl: Label = row.get("workers") as Label
+		if workers_lbl != null:
+			workers_lbl.text = _building_workers_text(world, b)
 		var current: String = _effective_recipe(b)
 		for rid: Variant in buttons.keys():
 			var rb: Button = buttons[rid] as Button
@@ -296,6 +299,10 @@ func _rebuild_building_rows(wanted: Array[Building]) -> void:
 		status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		status_lbl.custom_minimum_size = Vector2(INNER_W, 0)
 		holder.add_child(status_lbl)
+		var workers_lbl: Label = UiTheme.label("", 11, UiTheme.ACCENT)
+		workers_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		workers_lbl.custom_minimum_size = Vector2(INNER_W, 0)
+		holder.add_child(workers_lbl)
 		var grid: GridContainer = GridContainer.new()
 		grid.columns = 2
 		grid.add_theme_constant_override("h_separation", 4)
@@ -315,7 +322,25 @@ func _rebuild_building_rows(wanted: Array[Building]) -> void:
 		dis.pressed.connect(_on_dismantle_pressed.bind(b.id))
 		holder.add_child(dis)
 		_buildings_box.add_child(holder)
-		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "buttons": buttons, "dismantle": dis}
+		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "workers": workers_lbl, "buttons": buttons, "dismantle": dis}
+
+
+## Этап R: ячейки работников здания — кто физически находится внутри и какую роль выполняет.
+func _building_workers_text(world: WorldState, b: Building) -> String:
+	if not b.complete:
+		return "Работники: стройплощадка закрыта до завершения"
+	var sec: Sector = world.get_sector(b.sector_id)
+	var c: SectorCell = sec.cell_at_vec(b.cell) if sec != null else null
+	var names: Array[String] = []
+	if c != null:
+		for uid: int in c.unit_ids:
+			var u: Unit = world.units.get(uid, null) as Unit
+			if u == null or not u.is_colonist():
+				continue
+			if (u.order_kind == Unit.ORDER_MINE or u.order_kind == Unit.ORDER_PRODUCE or u.order_kind == Unit.ORDER_HAUL) and u.order_task_id == b.id:
+				var role: String = "шахтёр" if (u.order_kind == Unit.ORDER_MINE or u.order_kind == Unit.ORDER_HAUL) else "работник"
+				names.append("%s (%s)" % [u.name if u.name != "" else "колонист", role])
+	return "Работники %d/%d: %s" % [names.size(), b.worker_slots, ", ".join(names) if not names.is_empty() else "— свободно"]
 
 
 func _effective_recipe(b: Building) -> String:

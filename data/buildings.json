@@ -6,7 +6,9 @@
     "radius": 4,
     "provides": {"housing": 4},
     "requires_tech": "",
-    "requires": {"skill": "construction", "min_level": 1}
+    "requires": {"skill": "construction", "min_level": 1},
+    "worker_slots": 1,
+    "storage_slots": 0
   },
   "farm": {
     "title": "Ферма",
@@ -17,7 +19,9 @@
     "requires_tech": "",
     "requires": {"skill": "construction", "min_level": 1},
     "work_requires": {"skill": "plants", "min_level": 1},
-    "default_recipe": "grow_food"
+    "default_recipe": "grow_food",
+    "worker_slots": 2,
+    "storage_slots": 2
   },
   "workshop": {
     "title": "Мастерская",
@@ -29,7 +33,9 @@
     "requires": {"skill": "construction", "min_level": 1},
     "work_requires": {"skill": "crafting", "min_level": 1},
     "default_recipe": "planks",
-    "description": "Мастерская: доски, железные слитки, а после кузнечного дела — меч и броня. По умолчанию делает доски."
+    "description": "Мастерская: доски, железные слитки, а после кузнечного дела — меч и броня. По умолчанию делает доски.",
+    "worker_slots": 3,
+    "storage_slots": 3
   },
   "research_center": {
     "title": "Исследовательский центр",
@@ -41,7 +47,9 @@
     "requires": {"skill": "construction", "min_level": 1},
     "work_requires": {"skill": "intellectual", "min_level": 1},
     "default_recipe": "research_report",
-    "research_rate": 0.5
+    "research_rate": 0.5,
+    "worker_slots": 3,
+    "storage_slots": 2
   },
   "mine": {
     "title": "Рудник",

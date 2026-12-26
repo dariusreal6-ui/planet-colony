@@ -303,6 +303,8 @@ func _operational_mine(world: WorldState, u: Unit) -> Building:
 		var b: Building = world.buildings[key] as Building
 		if b == null or b.type_id != "mine" or not b.complete or b.exhausted or b.sector_id != u.sector_id:
 			continue
+		if _assigned_workers(world, b) >= b.worker_slots:
+			continue
 		var colony: Colony = world.get_colony(b.colony_id)
 		if colony == null or colony.owner != u.owner:
 			continue
@@ -483,6 +485,8 @@ func _production_candidate(world: WorldState, u: Unit, work_type: String, work_e
 		var b: Building = world.buildings[key] as Building
 		if b == null or not b.complete or b.sector_id != u.sector_id:
 			continue
+		if _assigned_workers(world, b) >= b.worker_slots:
+			continue
 		var colony: Colony = world.get_colony(b.colony_id)
 		if colony == null or colony.owner != u.owner:
 			continue
@@ -500,6 +504,18 @@ func _production_candidate(world: WorldState, u: Unit, work_type: String, work_e
 			continue
 		return b
 	return null
+
+
+## Этап R: сколько колонистов уже назначено на здание (лимит worker_slots из данных).
+func _assigned_workers(world: WorldState, b: Building) -> int:
+	var n: int = 0
+	for key: Variant in world.units.keys():
+		var u: Unit = world.units[key] as Unit
+		if u == null or u.order_task_id != b.id:
+			continue
+		if u.order_kind == Unit.ORDER_MINE or u.order_kind == Unit.ORDER_HAUL or u.order_kind == Unit.ORDER_PRODUCE:
+			n += 1
+	return n
 
 
 func _worker_meets_recipe(u: Unit, building: Building, recipe: Dictionary) -> bool:

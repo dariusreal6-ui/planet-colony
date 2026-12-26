@@ -20,3 +20,8 @@ var idle_reason: String = ""
 var recipe_progress: float = 0.0
 ## Этап R: добывающее здание (рудник) исчерпало конечный запас гекса.
 var exhausted: bool = false
+## Этап R: вместимость рабочих мест и ячеек склада (из buildings.json, может расти от технологий).
+var worker_slots: int = 1
+var storage_slots: int = 1
+## Ресурсы, лежащие непосредственно в здании: res_id -> количество.
+var storage: Dictionary = {}

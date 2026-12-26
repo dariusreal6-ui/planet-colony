@@ -235,6 +235,9 @@ func add_building(colony: Colony, type_id: String, sector_id: int, cell: Vector2
 	b.cell = cell
 	b.work_required = maxf(work_required, 0.0)
 	b.complete = b.work_required <= 0.0
+	var be: Dictionary = GameData.get_instance().building_entry(type_id)
+	b.worker_slots = maxi(1, int(be.get("worker_slots", 1)))
+	b.storage_slots = maxi(0, int(be.get("storage_slots", 1)))
 	buildings[b.id] = b
 	colony.buildings.append(b)
 	return b
