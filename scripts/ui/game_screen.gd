@@ -49,6 +49,8 @@ const COMMAND_SHORT: Dictionary = {
 const COLONIST_MODE_OVERVIEW: String = "overview"
 const COLONIST_MODE_SCHEDULE: String = "schedule"
 const COLONIST_MODE_WORK: String = "work"
+## Этап D: вкладка навыков (только чтение состояния).
+const COLONIST_MODE_SKILLS: String = "skills"
 ## Внутренняя ширина содержимого панели колониста (пиксели).
 const COLONIST_INNER_W: float = 276.0
 
@@ -149,6 +151,9 @@ var _priority_buttons: Dictionary = {}  # work_type -> Array[Button] (0..max)
 var _priority_labels: Dictionary = {}  # work_type -> Label
 var _priority_preset_btn: Button = null
 var _priority_reset_btn: Button = null
+## Этап D: вкладка «Навыки».
+var _colonist_skills_editor: VBoxContainer = null
+var _skill_rows: Dictionary = {}  # skill_id -> {"bar": ProgressBar, "level": Label}
 ## Этап C: правая панель производства и исследований (только команды в мир).
 var _colony_panel: ColonyManagementPanel = null
 ## Отладочный лог решений на экране (виден только при settings.debug_mode).
@@ -459,16 +464,18 @@ func _build_colonist_panel() -> Control:
 	_colonist_tabs = HBoxContainer.new()
 	_colonist_tabs.add_theme_constant_override("separation", 4)
 	col.add_child(_colonist_tabs)
-	for mode: String in [COLONIST_MODE_OVERVIEW, COLONIST_MODE_SCHEDULE, COLONIST_MODE_WORK]:
+	for mode: String in [COLONIST_MODE_OVERVIEW, COLONIST_MODE_SCHEDULE, COLONIST_MODE_WORK, COLONIST_MODE_SKILLS]:
 		var titles: Dictionary = {
 			COLONIST_MODE_OVERVIEW: "Обзор",
 			COLONIST_MODE_SCHEDULE: "График",
 			COLONIST_MODE_WORK: "Работы",
+			COLONIST_MODE_SKILLS: "Навыки",
 		}
-		var tab: Button = _compact_button(String(titles[mode]), 88.0, 27.0, 12)
+		var tab: Button = _compact_button(String(titles[mode]), 65.0, 27.0, 11)
 		tab.toggle_mode = true
 		tab.tooltip_text = "Расписание дня колониста" if mode == COLONIST_MODE_SCHEDULE else (
-			"Приоритеты работ колониста" if mode == COLONIST_MODE_WORK else "Сводка о колонисте")
+			"Приоритеты работ колониста" if mode == COLONIST_MODE_WORK else (
+			"Навыки и опыт колониста" if mode == COLONIST_MODE_SKILLS else "Сводка о колонисте"))
 		tab.pressed.connect(_on_colonist_tab_pressed.bind(mode))
 		_colonist_tabs.add_child(tab)
 		_colonist_tab_buttons[mode] = tab
@@ -477,6 +484,8 @@ func _build_colonist_panel() -> Control:
 	col.add_child(_colonist_schedule_editor)
 	_colonist_work_editor = _build_work_editor()
 	col.add_child(_colonist_work_editor)
+	_colonist_skills_editor = _build_skills_editor()
+	col.add_child(_colonist_skills_editor)
 
 	_colonist_edit_message = UiTheme.label("", 12, UiTheme.TEXT_DIM)
 	_colonist_edit_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -642,6 +651,73 @@ func _build_work_editor() -> VBoxContainer:
 	return box
 
 
+## Этап D: вкладка «Навыки» — 12 навыков RimWorld: уровень, полоса опыта до следующего уровня.
+func _build_skills_editor() -> VBoxContainer:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	box.visible = false
+	var header: Label = UiTheme.label("Навыки: уровень 0–%d, опыт до следующего уровня" % data.skill_max_level("mining"), 12, UiTheme.TEXT_DIM)
+	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	box.add_child(header)
+	for skill_id: String in ["shooting", "melee", "construction", "mining", "cooking", "plants", "animals", "crafting", "artistic", "medicine", "social", "intellectual"]:
+		var entry: Dictionary = data.skill_entry(skill_id)
+		if entry.is_empty():
+			continue
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 5)
+		var title: Label = UiTheme.label(String(entry.get("title", skill_id)), 12, UiTheme.TEXT)
+		title.custom_minimum_size = Vector2(132.0, 22)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.tooltip_text = String(entry.get("description", ""))
+		row.add_child(title)
+		var bar: ProgressBar = ProgressBar.new()
+		bar.min_value = 0.0
+		bar.max_value = 1.0
+		bar.step = 0.0
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(70.0, 10.0)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(bar)
+		var lvl: Label = UiTheme.label("0", 12, UiTheme.ACCENT)
+		lvl.custom_minimum_size = Vector2(48.0, 22)
+		lvl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(lvl)
+		box.add_child(row)
+		_skill_rows[skill_id] = {"bar": bar, "level": lvl, "title": title}
+	return box
+
+
+## Обновить навыки выбранного колониста. Только чтение Unit.skills/skill_xp.
+func _refresh_skills_editor(u: Unit) -> void:
+	for skill_id: Variant in _skill_rows.keys():
+		var sid: String = String(skill_id)
+		var row: Dictionary = _skill_rows[skill_id] as Dictionary
+		var bar: ProgressBar = row.get("bar") as ProgressBar
+		var lvl: Label = row.get("level") as Label
+		var title: Label = row.get("title") as Label
+		var level: int = u.skill_level(sid) if u != null else 0
+		var max_level: int = data.skill_max_level(sid)
+		var xp: float = u.skill_xp_of(sid) if u != null else 0.0
+		var need: float = data.skill_xp_to_next(sid, level) if level < max_level else 0.0
+		var frac: float = clampf(xp / need, 0.0, 1.0) if need > 0.0 else 0.0
+		bar.value = frac
+		bar.tooltip_text = "Опыт: %.1f / %.1f" % [xp, need] if need > 0.0 else "Максимальный уровень"
+		if u == null:
+			lvl.text = "—"
+			bar.modulate = Color(1, 1, 1, 0.35)
+		elif level >= max_level:
+			lvl.text = "ур. %d MAX" % level
+			lvl.add_theme_color_override("font_color", UiTheme.ACCENT)
+			bar.modulate = Color(1, 1, 1, 1)
+		else:
+			lvl.text = "ур. %d  %.0f%%" % [level, frac * 100.0]
+			lvl.add_theme_color_override("font_color", UiTheme.ACCENT if level > 0 else UiTheme.TEXT_DIM)
+			bar.modulate = Color(1, 1, 1, 1)
+		title.add_theme_color_override("font_color", UiTheme.TEXT if level > 0 else UiTheme.TEXT_DIM)
+
+
 # ---------------------------------------------------------------- Этап B: действия вкладок
 
 func _on_colonist_tab_pressed(mode: String) -> void:
@@ -662,6 +738,7 @@ func _apply_colonist_mode_visibility() -> void:
 	_colonist_overview.visible = _colonist_mode == COLONIST_MODE_OVERVIEW
 	_colonist_schedule_editor.visible = _colonist_mode == COLONIST_MODE_SCHEDULE
 	_colonist_work_editor.visible = _colonist_mode == COLONIST_MODE_WORK
+	_colonist_skills_editor.visible = _colonist_mode == COLONIST_MODE_SKILLS
 	for mode: Variant in _colonist_tab_buttons.keys():
 		var tab: Button = _colonist_tab_buttons[mode] as Button
 		tab.button_pressed = String(mode) == _colonist_mode
@@ -955,6 +1032,7 @@ func _refresh_colonist_editor(u: Unit) -> void:
 		return
 	_refresh_schedule_editor(u)
 	_refresh_work_editor(u)
+	_refresh_skills_editor(u)
 	_refresh_edit_message(u)
 	_apply_colonist_mode_visibility()
 
@@ -1944,7 +2022,26 @@ func _smart_right_click(cell: Vector2i) -> void:
 	if sector == null:
 		return
 	var c: SectorCell = sector.cell_at_vec(cell)
-	if c != null and c.resource != "":
+	if c == null:
+		return
+	# Этап D: ПКМ по своему зданию — осмысленный приказ, а не движение в занятую клетку.
+	if c.occupant_kind == "building":
+		var b: Building = session.world.get_building(c.occupant_id)
+		if b != null:
+			var owner_colony: Colony = session.world.get_colony(b.colony_id)
+			if owner_colony == null or owner_colony.owner != LOCAL_PLAYER:
+				return
+			if not b.complete:
+				session.commands.enqueue(Command.make_assign_build(LOCAL_PLAYER, selection.selected, b.id))
+				return
+			var rid: String = b.recipe_id
+			if rid == "":
+				rid = String(data.building_entry(b.type_id).get("default_recipe", ""))
+			if rid != "":
+				# Готовое производственное здание: выбранные работники начинают текущий рецепт.
+				session.commands.enqueue(Command.make_set_recipe(LOCAL_PLAYER, b.id, rid, selection.selected))
+				return
+	if c.resource != "":
 		_issue_gather(cell, false)
 	else:
 		_issue_move(selection.selected, cell, "move", false)

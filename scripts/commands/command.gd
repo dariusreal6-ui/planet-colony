@@ -48,6 +48,8 @@ const EXPLORE: String = "explore"
 ## SET_SCHEDULE — блок расписания (sleep/work/rest/free) в час hour для вида дня day_kind.
 const SET_PRIORITY: String = "set_priority"
 const SET_SCHEDULE: String = "set_schedule"
+## Этап D: ПКМ по своей недостроенной постройке — назначить выбранных колонистов на её задачу.
+const ASSIGN_BUILD: String = "assign_build"
 
 ## Типы целей команды (target_type) для проверки авторитета (раздел 2.3).
 const TARGET_UNIT: String = "unit"
@@ -183,6 +185,18 @@ static func make_build(player_id: int, colony_id: int, type_id: String, cell: Ve
 	c.target_cell = cell
 	c.params["colony_id"] = colony_id
 	c.params["type_id"] = type_id
+	return c
+
+
+## Присоединить выбранных колонистов к уже существующей стройке (ПКМ по зданию).
+static func make_assign_build(player_id: int, units: Array, building_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = ASSIGN_BUILD
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_id = building_id
+	c.target_type = TARGET_BUILDING
+	c.params["building_id"] = building_id
 	return c
 
 

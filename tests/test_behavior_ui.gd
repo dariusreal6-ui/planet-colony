@@ -30,7 +30,7 @@ static func _test_panel_controls(tree: SceneTree) -> bool:
 
 	# --- Состав панели ---
 	t.check(screen._colonist_panel != null, "панель колониста создана")
-	t.equal(screen._colonist_tab_buttons.size(), 3, "три вкладки: Обзор, График, Работы")
+	t.equal(screen._colonist_tab_buttons.size(), 4, "четыре вкладки: Обзор, График, Работы, Навыки")
 	t.equal(screen._colonist_mode, GameScreen.COLONIST_MODE_OVERVIEW, "по умолчанию открыт обзор")
 	t.check(screen._colonist_overview.visible and not screen._colonist_schedule_editor.visible and not screen._colonist_work_editor.visible, "в обзоре редакторы скрыты")
 	t.equal(screen._schedule_hour_buttons.size(), 24, "в графике 24 часовые кнопки")
@@ -145,11 +145,34 @@ static func _test_panel_controls(tree: SceneTree) -> bool:
 	t.check((screen._priority_buttons["mining"] as Array)[0].button_pressed, "после сброса подсвечен 0")
 	t.check(screen._colonist_edit_message.text.find("выключено") >= 0, "панель сообщает о выключении")
 
+	# --- Этап D: вкладка «Навыки» — уровни, опыт и прогресс, только чтение мира ---
+	screen._on_colonist_tab_pressed(GameScreen.COLONIST_MODE_SKILLS)
+	t.check(screen._colonist_skills_editor.visible and not screen._colonist_overview.visible and not screen._colonist_work_editor.visible and not screen._colonist_schedule_editor.visible, "вкладка «Навыки» показывает список навыков вместо других редакторов")
+	t.equal(screen._skill_rows.size(), 12, "в списке все 12 навыков RimWorld")
+	t.check((screen._colonist_tab_buttons[GameScreen.COLONIST_MODE_SKILLS] as Button).button_pressed, "вкладка «Навыки» подсвечена")
+	var mining_row: Dictionary = screen._skill_rows["mining"] as Dictionary
+	var mining_bar: ProgressBar = mining_row["bar"] as ProgressBar
+	var mining_lvl: Label = mining_row["level"] as Label
+	var mining_title: Label = mining_row["title"] as Label
+	t.equal(mining_title.text, "Горное дело", "строка навыка использует название из skills.json")
+	t.check(mining_lvl.text.find("ур. 1") >= 0, "уровень горного дела показан из Unit.skills")
+	t.near(mining_bar.value, 0.0, 1e-6, "без опыта полоса прогресса пуста")
+	var crafting_lvl: Label = (screen._skill_rows["crafting"] as Dictionary)["level"] as Label
+	t.check(crafting_lvl.text.find("ур. 0") >= 0, "нулевой навык ремесла честно показан как ур. 0")
+	u.add_skill_xp("mining", 40.0, data)
+	screen._refresh_colonist_panel()
+	t.check(mining_bar.value > 0.0 and mining_bar.value < 1.0, "накопленный опыт отображается долей полосы")
+	t.check(mining_lvl.text.find("%") >= 0, "подпись уровня показывает процент до следующего")
+	var h_skills: int = session.state_hash()
+	screen._refresh_colonist_panel()
+	screen._on_colonist_tab_pressed(GameScreen.COLONIST_MODE_SKILLS)
+	t.equal(session.state_hash(), h_skills, "обновление и переключение вкладки навыков не меняют state_hash")
+
 	# --- Снятие выделения возвращает обзор ---
 	screen.selection.clear()
 	screen._refresh_colonist_panel()
 	t.equal(screen._colonist_mode, GameScreen.COLONIST_MODE_OVERVIEW, "без выделения панель возвращается к обзору")
-	t.check(screen._colonist_overview.visible and not screen._colonist_work_editor.visible, "редактор скрыт, обзор снова видим")
+	t.check(screen._colonist_overview.visible and not screen._colonist_work_editor.visible and not screen._colonist_skills_editor.visible, "редакторы скрыты, обзор снова видим")
 	t.equal(screen._colonist_name.text, "не выбран", "заголовок снова «не выбран»")
 
 	tree.root.remove_child(screen)
@@ -183,6 +206,12 @@ static func _test_real_game_quick_start(tree: SceneTree) -> bool:
 	t.equal(u.priority_of("research"), 2, "строитель: может подменить учёного на исследованиях (2)")
 	t.equal(u.priority_of("medicine"), 0, "медицина без навыка остаётся выключенной")
 	t.equal(u.priority_of("clean"), 0, "уборка не входит в ролевой шаблон и остаётся выключенной")
+	screen._on_colonist_tab_pressed(GameScreen.COLONIST_MODE_SKILLS)
+	t.check(((screen._skill_rows["crafting"] as Dictionary)["level"] as Label).text.find("ур. 1") >= 0, "в настоящей партии стартовый crafting 1 виден во вкладке «Навыки»")
+	screen._refresh_colonist_panel()
+	var h_skill_game: int = session.state_hash()
+	screen._refresh_colonist_panel()
+	t.equal(session.state_hash(), h_skill_game, "вкладка навыков в настоящей партии только читает состояние")
 	tree.root.remove_child(screen)
 	screen.queue_free()
 	await tree.process_frame

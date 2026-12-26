@@ -354,6 +354,15 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.check(panel._feedback_label.text.find("Заложено") >= 0 and panel._feedback_label.text.find("Мастерская") >= 0, "панель подтверждает закладку мастерской")
 	_run(session, 2)
 	t.check(units[0].order_kind == Unit.ORDER_BUILD and units[0].order_task_id == w.get_building(int(built.get("building_id", 0))).id and units[0].auto_order, "строитель автоматически подключился к стройке из панели")
+	# Этап D: ПКМ по недостроенному своему зданию назначает выбранного колониста строить.
+	screen.selection.select_units([units[1].id])
+	screen._smart_right_click(workshop.cell)
+	t.equal(w.command_queue.count, 1, "ПКМ по стройплощадке ставит ASSIGN_BUILD в очередь")
+	session.step_ticks(data.input_delay())
+	t.equal(String(session.commands.last_result.get("type", "")), Command.ASSIGN_BUILD, "ПКМ по зданию отправил команду назначения на стройку")
+	t.check(bool(session.commands.last_result.get("ok", false)), "ASSIGN_BUILD принят для колониста с навыком стройки")
+	t.check(units[1].order_kind == Unit.ORDER_BUILD and units[1].order_task_id == int(built.get("task_id", 0)), "выбранный колонист получил приказ строить именно это здание")
+	t.check(not units[1].auto_order, "назначение по ПКМ — ручной приказ игрока")
 
 	# --- Достраиваем и проверяем строки здания/рецептов ---
 	var guard: int = _wait_complete(session, workshop, 500)
@@ -373,6 +382,13 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 		t.check(not (rbuttons["planks"] as Button).disabled and not (rbuttons["iron_ingot"] as Button).disabled, "доски и слитки доступны без технологий")
 		t.check((rbuttons["craft_iron_sword"] as Button).disabled and (rbuttons["craft_iron_armor"] as Button).disabled, "меч и броня заблокированы до кузнечного дела")
 		t.check((rbuttons["craft_iron_sword"] as Button).tooltip_text.find("Кузнечное дело") >= 0, "подсказка объясняет, какая технология нужна")
+	# Этап D: ПКМ по готовой мастерской назначает выбранного ремесленника на её рецепт.
+	screen.selection.select_units([units[2].id])
+	screen._smart_right_click(workshop.cell)
+	session.step_ticks(data.input_delay())
+	t.equal(String(session.commands.last_result.get("type", "")), Command.SET_RECIPE, "ПКМ по готовому производственному зданию отправляет SET_RECIPE")
+	t.check(bool(session.commands.last_result.get("ok", false)) and int(session.commands.last_result.get("workers", 0)) >= 1, "выбранный ремесленник назначен работать у мастерской")
+	t.check(units[2].order_kind == Unit.ORDER_PRODUCE and units[2].order_task_id == workshop.id, "колонист получил приказ производить в этой мастерской")
 
 	# --- Выбор рецепта: SET_RECIPE, состояние меняется только после input_delay ---
 	panel._on_recipe_pressed(workshop.id, "iron_ingot")

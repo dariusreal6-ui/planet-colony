@@ -156,6 +156,8 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_patrol(command)
 	if t == Command.BUILD:
 		return _do_build(command)
+	if t == Command.ASSIGN_BUILD:
+		return _do_assign_build(command)
 	if t == Command.GATHER:
 		return _do_gather(command)
 	if t == Command.RESEARCH:
@@ -447,6 +449,30 @@ func _do_build(command: Command) -> Dictionary:
 		building.recipe_id = default_recipe
 	var task: WorkTask = world.add_work_task(WorkTask.CONSTRUCT, colony.id, cell, float(entry.get("work", 0.0)), building, colony.sector_id, command.player)
 	var assigned: int = _assign_workers(command.unit_ids, task, cell, entry)
+	return {"ok": true, "reason": "", "building_id": building.id, "task_id": task.id, "workers": assigned}
+
+
+## Этап D: назначить выбранных колонистов на существующую незавершённую стройку.
+## Используется умным ПКМ по зданию; оплата не требуется — задача уже создана и оплачена.
+func _do_assign_build(command: Command) -> Dictionary:
+	var building: Building = world.get_building(int(command.params.get("building_id", command.target_id)))
+	if building == null:
+		return {"ok": false, "reason": "no building"}
+	if building.complete:
+		return {"ok": false, "reason": "already built"}
+	var task: WorkTask = null
+	for key: Variant in world.work_tasks.keys():
+		var tw: WorkTask = world.work_tasks[key] as WorkTask
+		if tw != null and tw.kind == WorkTask.CONSTRUCT and tw.building == building:
+			task = tw
+			break
+	if task == null:
+		return {"ok": false, "reason": "no build task"}
+	var entry: Dictionary = data.building_entry(building.type_id)
+	var assigned: int = _assign_workers(command.unit_ids, task, task.cell, entry)
+	if assigned == 0:
+		var why: String = _workers_failure(command.unit_ids, entry)
+		return {"ok": false, "reason": why if why != "" else "no suitable worker"}
 	return {"ok": true, "reason": "", "building_id": building.id, "task_id": task.id, "workers": assigned}
 
 
