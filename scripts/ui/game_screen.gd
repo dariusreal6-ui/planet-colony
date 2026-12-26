@@ -18,6 +18,8 @@ extends Control
 signal menu_requested
 
 const CELL_SIZE: int = 32
+## Изометрия вида поселения: вертикальное сжатие гексов (объём «плато», как в референсе).
+const ISO_Y: float = 0.58
 ## Масштаб спрайтов ресурсов: крупнее гекса, но без сильных наложений на соседей.
 const RESOURCE_SCALE: float = 1.45
 const HUD_HEIGHT: int = 54
@@ -702,14 +704,14 @@ func _sector_origin() -> Vector2:
 func _cell_center(sector: Sector, cell: Vector2i) -> Vector2:
 	var s: float = _cell_px()
 	var origin: Vector2 = _sector_origin() - _sector_px_size(sector) * 0.5
-	return origin + _hex_offset(cell.x, cell.y, s) + Vector2(s * sqrt(3.0) * 0.5, s)
+	return origin + _hex_offset(cell.x, cell.y, s) + Vector2(s * sqrt(3.0) * 0.5, s * ISO_Y)
 
 
 func _unit_screen_pos(sector: Sector, u: Unit) -> Vector2:
 	var s: float = _cell_px()
 	var origin: Vector2 = _sector_origin() - _sector_px_size(sector) * 0.5
 	var rp: Vector2 = u.render_pos if u.render_pos != Vector2.ZERO else Vector2(u.cell.x, u.cell.y)
-	return origin + _hex_offset_f(rp.x, rp.y, s) + Vector2(s * sqrt(3.0) * 0.5, s)
+	return origin + _hex_offset_f(rp.x, rp.y, s) + Vector2(s * sqrt(3.0) * 0.5, s * ISO_Y)
 
 
 ## Сохранить текущее положение камеры в слот (Ctrl + F-клавиша).
@@ -750,20 +752,28 @@ func _center_on_selection() -> void:
 ## Гекс-раскладка клеток сектора (odd-r offset, pointy-top) — та же геометрия, что
 ## HexGrid на глобальной карте. Центр клетки (x, y) при радиусе гекса s.
 static func _hex_offset(x: int, y: int, s: float) -> Vector2:
-	return Vector2(s * sqrt(3.0) * (float(x) + 0.5 * float(y & 1)), s * 1.5 * float(y))
+	return Vector2(s * sqrt(3.0) * (float(x) + 0.5 * float(y & 1)), s * 1.5 * float(y) * ISO_Y)
 
 
 ## Непрерывный вариант для дробных render_pos: сдвиг нечётных строк «размывается»
 ## косинусом, поэтому движение между строками не телепортирует по горизонтали.
 static func _hex_offset_f(x: float, y: float, s: float) -> Vector2:
 	var shift: float = 0.25 * (1.0 - cos(PI * y))
-	return Vector2(s * sqrt(3.0) * (x + shift), s * 1.5 * y)
+	return Vector2(s * sqrt(3.0) * (x + shift), s * 1.5 * y * ISO_Y)
 
 
 ## Габарит сектора в пикселях при гекс-раскладке (для камеры и фона ночи).
 func _sector_px_size(sector: Sector) -> Vector2:
 	var s: float = _cell_px()
-	return Vector2(s * sqrt(3.0) * (float(sector.width) + 0.5), s * (1.5 * float(sector.height - 1) + 2.0))
+	return Vector2(s * sqrt(3.0) * (float(sector.width) + 0.5), s * (1.5 * float(sector.height - 1) + 2.0) * ISO_Y)
+
+
+## Сжатие полигона по вертикали до изометрии (точки HexGrid — в «плоском» пространстве).
+static func _iso_pts(pts: PackedVector2Array) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for pt: Vector2 in pts:
+		out.append(Vector2(pt.x, pt.y * ISO_Y))
+	return out
 
 
 ## Замкнутый контур гекса для draw_polyline (в Godot 4 полилиния не замыкается сама).
@@ -813,10 +823,10 @@ func _draw_grid() -> void:
 
 	# --- 1) Тайлы-гексы: текстурированные (шум, детали рельефа, мягкие края) —
 	# сетка не читается как шахматная доска ---
-	# Усадка 0.985: края плиток не налезают друг на друга (linear-фильтр соседа
-	# не срезает мягкий край — ступенчатых швов нет), между гексами мягкая тень.
-	var hex_w: float = float(VisualAssets.HEX_TEX_W) * (2.0 * px / float(VisualAssets.HEX_TEX_H)) * 0.985
-	var hex_h: float = 2.0 * px * 0.985
+	# Точный размер: контурная кромка запечена в текстуре, соседние гексы
+	# сходятся одной общей линией шва (без пустот, как в референсе).
+	var hex_w: float = float(VisualAssets.HEX_TEX_W) * (2.0 * px / float(VisualAssets.HEX_TEX_H))
+	var hex_h: float = 2.0 * px * ISO_Y
 	for y: int in range(sector.height):
 		for x: int in range(sector.width):
 			if not _in_island(sector, x, y):
@@ -824,7 +834,7 @@ func _draw_grid() -> void:
 			var c: SectorCell = sector.cell_at(x, y)
 			if c == null:
 				continue
-			var hex_center: Vector2 = origin + _hex_offset(x, y, px) + Vector2(px * sqrt(3.0) * 0.5, px)
+			var hex_center: Vector2 = origin + _hex_offset(x, y, px) + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y)
 			var rect: Rect2 = Rect2(hex_center - Vector2(hex_w, hex_h) * 0.5, Vector2(hex_w, hex_h))
 			if not view.intersects(rect.grow(2.0)):
 				continue
@@ -870,6 +880,32 @@ func _draw_grid() -> void:
 			var b2: Vector2 = origin + _hex_offset(best.x, best.y, px) + Vector2(px * sqrt(3.0) * 0.5, px)
 			gs.draw_polyline(PackedVector2Array([a, b2]), Color("#274a66", 0.9), 5.0, true)
 			gs.draw_polyline(PackedVector2Array([a, b2]), Color("#8fb6d4", 0.95), 2.5, true)
+
+	# --- 1c) Изометрический объём: «скальные» боковые грани у клеток, чьи южные
+	# соседи вне острова — край плато с тёплой подсветкой верхней кромки (референс).
+	var depth: float = px * 0.62
+	for y5: int in range(sector.height):
+		for x5: int in range(sector.width):
+			if not _in_island(sector, x5, y5):
+				continue
+			if y5 + 1 >= sector.height:
+				continue
+			var cc5: Vector2 = origin + _hex_offset(x5, y5, px) + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y)
+			var right_missing: bool = not _in_island(sector, x5 + (1 if (y5 & 1) == 1 else 0), y5 + 1)
+			var left_missing: bool = not _in_island(sector, x5 - (0 if (y5 & 1) == 1 else 1), y5 + 1)
+			if not right_missing and not left_missing:
+				continue
+			var v_r: Vector2 = cc5 + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y * 0.5)
+			var v_l: Vector2 = cc5 + Vector2(-px * sqrt(3.0) * 0.5, px * ISO_Y * 0.5)
+			var v_b: Vector2 = cc5 + Vector2(0.0, px * ISO_Y)
+			if right_missing:
+				gs.draw_colored_polygon(PackedVector2Array([v_r, v_b, v_b + Vector2(0, depth), v_r + Vector2(0, depth)]), Color("#5d4732"))
+				gs.draw_colored_polygon(PackedVector2Array([v_r + Vector2(0, depth * 0.55), v_b + Vector2(0, depth * 0.55), v_b + Vector2(0, depth), v_r + Vector2(0, depth)]), Color("#3c2d1e"))
+				gs.draw_polyline(PackedVector2Array([v_r + Vector2(0, 1.0), v_b + Vector2(0, 1.0)]), Color("#d8c49a"), 1.5, true)
+			if left_missing:
+				gs.draw_colored_polygon(PackedVector2Array([v_l, v_b, v_b + Vector2(0, depth), v_l + Vector2(0, depth)]), Color("#4a3826"))
+				gs.draw_colored_polygon(PackedVector2Array([v_l + Vector2(0, depth * 0.55), v_b + Vector2(0, depth * 0.55), v_b + Vector2(0, depth), v_l + Vector2(0, depth)]), Color("#2e2316"))
+				gs.draw_polyline(PackedVector2Array([v_l + Vector2(0, 1.0), v_b + Vector2(0, 1.0)]), Color("#d8c49a"), 1.5, true)
 
 	# --- 2) Объекты с тенью: ресурсы (дерево/руда), здания, поселения ---
 	var shadow: Texture2D = VisualAssets.shadow_texture(64, 24)
@@ -939,8 +975,8 @@ func _draw_grid() -> void:
 			for x4: int in range(sector.width):
 				if not _in_island(sector, x4, y4):
 					continue
-				var nc_center: Vector2 = origin + _hex_offset(x4, y4, px) + Vector2(px * sqrt(3.0) * 0.5, px)
-				gs.draw_colored_polygon(HexGrid.polygon(nc_center, px * 0.99), Color(nc.r, nc.g, nc.b, dark * night_f))
+				var nc_center: Vector2 = origin + _hex_offset(x4, y4, px) + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y)
+				gs.draw_colored_polygon(_iso_pts(HexGrid.polygon(nc_center, px * 0.99)), Color(nc.r, nc.g, nc.b, dark * night_f))
 
 	# --- 5) Юниты: спрайт колониста (одежда фракции, волосы, экипировка, кадры ходьбы) + тень ---
 	var uids: Array = w.units.keys()
@@ -1000,8 +1036,8 @@ func _draw_grid() -> void:
 
 	# --- 7) Наложения: выделенная клетка, рамка, подсказка ---
 	if _selected.x >= 0:
-		var sel_center: Vector2 = origin + _hex_offset(_selected.x, _selected.y, px) + Vector2(px * sqrt(3.0) * 0.5, px)
-		gs.draw_polyline(_hex_outline_local(HexGrid.polygon(sel_center, px * 1.02)), Color.WHITE, 2.0, true)
+		var sel_center: Vector2 = origin + _hex_offset(_selected.x, _selected.y, px) + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y)
+		gs.draw_polyline(_hex_outline_local(_iso_pts(HexGrid.polygon(sel_center, px * 1.02))), Color.WHITE, 2.0, true)
 	if _dragging:
 		var a: Vector2 = Vector2(minf(_drag_start.x, _drag_now.x), minf(_drag_start.y, _drag_now.y))
 		var b: Vector2 = Vector2(maxf(_drag_start.x, _drag_now.x), maxf(_drag_start.y, _drag_now.y))
@@ -1126,7 +1162,9 @@ func _screen_to_cell(pos: Vector2) -> Vector2i:
 		return Vector2i(-1, -1)
 	var s: float = _cell_px()
 	var origin: Vector2 = _sector_origin() - _sector_px_size(sector) * 0.5
-	var local: Vector2 = pos - origin - Vector2(s * sqrt(3.0) * 0.5, s)
+	var local: Vector2 = pos - origin - Vector2(s * sqrt(3.0) * 0.5, s * ISO_Y)
+	# Изометрия: сначала снимаем вертикальное сжатие, затем гекс-геометрия.
+	local.y /= ISO_Y
 	# Точное обратное преобразование той же гекс-геометрии, что и в отрисовке.
 	var cell: Vector2i = HexGrid.axial_to_offset(HexGrid.from_pixel(local, s))
 	if cell.x < 0 or cell.y < 0 or cell.x >= sector.width or cell.y >= sector.height:
