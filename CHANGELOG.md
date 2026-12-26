@@ -1,6 +1,17 @@
 # CHANGELOG — Planet Colony
 ## Не выпущено после v0.7.0-alpha.13
 
+- **Графика, тени, погода, туман и облака (агент env-visuals):** новый `scripts/ui/world_atmosphere.gd`.
+  Исправлены тени в GL Compatibility (`_cam.far=120` — PSSM-каскады больше не растянуты на тысячи
+  юнитов): мягкие тени от зданий, деревьев и колонистов; свет и ambient по времени суток.
+  Погода из `GameCalendar`: дождь (560 штрихов), снег (340 хлопьев), плотный туман с клочьями,
+  ясный свет; плавные переходы. Environment fog; 9 low-poly облачных кластеров плавно появляются
+  при отдалении (`zoom` 15.5→23.5, максимум ~26). В `GameSettings` добавлены
+  `graphics_shadow_quality` (Выкл/Низкое/Среднее/Высокое, по умолчанию Среднее),
+  `graphics_weather_effects`, `graphics_fog`, `graphics_clouds` (вкл) с сохранением в settings.cfg;
+  в `SettingsScreen` — секция «Графика». Скриншоты: `docs/screenshots/colony_shadows.png`,
+  `colony_zoom_clouds.png`, `colony_weather_rain.png`, `colony_weather_snow.png`,
+  `colony_weather_fog.png`, `graphics_settings.png`. Полный прогон 81 набор, 1431 проверка, 0 провалов.
 - **Уголь:** новый конечный ресурс `data/resources.json → coal` (cell_max 36, холмы/горы,
   density 0.03, добыча mining 1, цвет тёмный). Рудник принимает уголь наравне с железом/металлами,
   `GatherSystem`/`ScheduleSystem` добывают и доставляют его в физическом грузе до 5; подписи

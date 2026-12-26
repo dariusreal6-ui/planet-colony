@@ -9,6 +9,13 @@ const DEFAULT_PATH: String = "user://settings.cfg"
 ## Масштаб интерфейса (окно): 1.0 — обычный, 0.75..1.5.
 const UI_SCALE_MIN: float = 0.75
 const UI_SCALE_MAX: float = 1.5
+## Графика 3D-вида поселения: качество теней (0 — выкл, 1 — низкое, 2 — среднее, 3 — высокое).
+const GRAPHICS_SHADOW_OFF: int = 0
+const GRAPHICS_SHADOW_LOW: int = 1
+const GRAPHICS_SHADOW_MEDIUM: int = 2
+const GRAPHICS_SHADOW_HIGH: int = 3
+const GRAPHICS_SHADOW_MAX: int = 3
+const GRAPHICS_SHADOW_TITLES: Array[String] = ["Выкл", "Низкое", "Среднее", "Высокое"]
 ## Действия, для которых можно переназначить клавишу (настройки клавиш).
 const ACTIONS: Array[String] = ["pause", "speed_up", "speed_down", "toggle_view", "menu"]
 ## Значения клавиш по умолчанию: действие -> код клавиши (Key).
@@ -39,6 +46,13 @@ var debug_mode: bool = false
 var ui_scale: float = 1.0
 ## Подсказки управления внизу глобальной карты (можно скрыть).
 var show_map_hints: bool = true
+## Графика 3D-вида поселения (только отображение, на симуляцию не влияет):
+## качество мягких теней, частицы погоды (дождь/снег/туман), туман Environment,
+## облака, проявляющиеся при отдалении камеры.
+var graphics_shadow_quality: int = GRAPHICS_SHADOW_MEDIUM
+var graphics_weather_effects: bool = true
+var graphics_fog: bool = true
+var graphics_clouds: bool = true
 ## Переназначенные клавиши: действие -> код клавиши (нет записи — значение по умолчанию).
 var keys: Dictionary = {}
 
@@ -56,6 +70,10 @@ func load_from(path: String = DEFAULT_PATH) -> void:
 	faction = String(cfg.get_value("profile", "faction", faction))
 	debug_mode = bool(cfg.get_value("game", "debug_mode", debug_mode))
 	show_map_hints = bool(cfg.get_value("game", "show_map_hints", show_map_hints))
+	graphics_shadow_quality = int(cfg.get_value("graphics", "shadow_quality", graphics_shadow_quality))
+	graphics_weather_effects = bool(cfg.get_value("graphics", "weather_effects", graphics_weather_effects))
+	graphics_fog = bool(cfg.get_value("graphics", "fog", graphics_fog))
+	graphics_clouds = bool(cfg.get_value("graphics", "clouds", graphics_clouds))
 	keys.clear()
 	for action: String in ACTIONS:
 		var stored: int = int(cfg.get_value("controls", action, 0))
@@ -75,6 +93,10 @@ func save_to(path: String = DEFAULT_PATH) -> void:
 	cfg.set_value("profile", "faction", faction)
 	cfg.set_value("game", "debug_mode", debug_mode)
 	cfg.set_value("game", "show_map_hints", show_map_hints)
+	cfg.set_value("graphics", "shadow_quality", graphics_shadow_quality)
+	cfg.set_value("graphics", "weather_effects", graphics_weather_effects)
+	cfg.set_value("graphics", "fog", graphics_fog)
+	cfg.set_value("graphics", "clouds", graphics_clouds)
 	for action: String in ACTIONS:
 		cfg.set_value("controls", action, key_for(action))
 	cfg.save(path)
@@ -87,6 +109,7 @@ func sanitize() -> void:
 	sfx_volume = clampf(sfx_volume, 0.0, 1.0)
 	ui_scale = clampf(ui_scale, UI_SCALE_MIN, UI_SCALE_MAX)
 	nickname = sanitize_nickname(nickname)
+	graphics_shadow_quality = clampi(graphics_shadow_quality, GRAPHICS_SHADOW_OFF, GRAPHICS_SHADOW_MAX)
 	# Клавиши: только известные действия, код клавиши > 0, без повторов.
 	var clean: Dictionary = {}
 	var used: Array[int] = []

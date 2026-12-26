@@ -1,0 +1,453 @@
+extends Node3D
+## Визуальная атмосфера 3D-вида поселения (только отображение, симуляцию не трогает):
+##  * свет и мягкие тени по времени суток (GameCalendar: день/ночь, рассвет-закат);
+##  * погода из календаря: дождь/снег частицами, туман плотнее + плывущие клочья;
+##  * Environment: цвет неба, ambient, экспоненциальный туман (GL Compatibility);
+##  * слой облаков над островом, плавно проявляющийся при отдалении камеры.
+## Настройки графики читаются из GameSettings (тени/погода/туман/облака).
+
+## С какого и до какого масштаба камеры (ortho size = zoom, больше — дальше)
+## облака проявляются. При обычном приближении (13.5) их нет.
+const CLOUD_ZOOM_START: float = 15.5
+const CLOUD_ZOOM_FULL: float = 23.5
+const CLOUD_SEED: int = 9173
+const MIST_ALPHA: float = 0.15
+
+var _env: Environment = null
+var _sun: DirectionalLight3D = null
+var _cam: Camera3D = null
+var _fx_root: Node3D = null
+var _cloud_root: Node3D = null
+var _cloud_mat: StandardMaterial3D = null
+var _cloud_clusters: Array[Dictionary] = []
+var _rain: CPUParticles3D = null
+var _snow: CPUParticles3D = null
+var _mist_root: Node3D = null
+var _mist_mat: StandardMaterial3D = null
+var _mist_nodes: Array[Dictionary] = []
+
+var _center: Vector3 = Vector3.ZERO
+var _radius: float = 10.0
+## Эффективный радиус видимой области (остров + соседи велики; облака/осадки
+## раскладываем по видимой части, иначе они уезжают за кадр и редеют).
+var _spread_radius: float = 16.0
+var _built_for_radius: float = -1.0
+var _world_ready: bool = false
+var _time: float = 0.0
+
+## Текущее сглаженное состояние (плавные переходы погоды/суток/облаков).
+var _cur_sun_energy: float = 1.55
+var _cur_sun_color: Color = Color("ffd9a3")
+var _cur_ambient_energy: float = 0.95
+var _cur_ambient_color: Color = Color(0.78, 0.82, 0.9)
+var _cur_fog_density: float = 0.0055
+var _cur_fog_color: Color = Color("13283b")
+var _cur_bg_color: Color = Color("0d1a26")
+var _cur_cloud_t: float = 0.0
+var _cur_mist_alpha: float = 0.0
+var _applied_shadow_q: int = -1
+var _first_apply: bool = true
+var _weather_id: String = ""
+
+
+## Ссылки на уже созданные ColonyView3D Environment/свет/камеру.
+func setup(env: Environment, sun: DirectionalLight3D, cam: Camera3D) -> void:
+	_env = env
+	_sun = sun
+	_cam = cam
+
+
+## Центр и радиус острова (в мировых координатах вида) — для облаков и осадков.
+func set_world(center: Vector3, radius: float) -> void:
+	_center = Vector3(center.x, 0.0, center.z)
+	_radius = maxf(radius, 4.0)
+	_spread_radius = clampf(_radius * 0.55, 10.0, 24.0)
+	_ensure_fx()
+	_fx_root.position = _center
+	if not _world_ready or absf(_built_for_radius - _radius) > _radius * 0.25:
+		_clear_fx()
+		_build_clouds()
+		_build_mist()
+		_build_particles()
+		_built_for_radius = _radius
+		_world_ready = true
+
+
+func _ensure_fx() -> void:
+	if _fx_root != null:
+		return
+	_fx_root = Node3D.new()
+	_fx_root.name = "AtmosphereFX"
+	add_child(_fx_root)
+
+
+func _clear_fx() -> void:
+	_cloud_clusters.clear()
+	_mist_nodes.clear()
+	if _cloud_root != null:
+		_cloud_root.queue_free()
+		_cloud_root = null
+	if _mist_root != null:
+		_mist_root.queue_free()
+		_mist_root = null
+	if _rain != null:
+		_rain.queue_free()
+		_rain = null
+	if _snow != null:
+		_snow.queue_free()
+		_snow = null
+
+
+## Пресет погоды: свет, ambient, туман, фон и оттенок облаков.
+static func weather_preset(weather_id: String) -> Dictionary:
+	match weather_id:
+		"rain":
+			return {
+				"sun_energy": 0.72, "sun_color": Color("a9b8c8"),
+				"ambient_energy": 0.74, "ambient_color": Color(0.62, 0.68, 0.78),
+				"fog_density": 0.012, "fog_color": Color("34424f"), "bg_color": Color("1b2732"),
+				"cloud_color": Color(0.66, 0.72, 0.80), "cloud_alpha": 0.78,
+			}
+		"snow":
+			return {
+				"sun_energy": 0.96, "sun_color": Color("dbe8ff"),
+				"ambient_energy": 0.92, "ambient_color": Color(0.74, 0.80, 0.92),
+				"fog_density": 0.010, "fog_color": Color("5b6d7e"), "bg_color": Color("3f4e5e"),
+				"cloud_color": Color(0.92, 0.95, 1.0), "cloud_alpha": 0.82,
+			}
+		"fog":
+			return {
+				"sun_energy": 0.82, "sun_color": Color("e6e0d2"),
+				"ambient_energy": 0.84, "ambient_color": Color(0.74, 0.78, 0.82),
+				"fog_density": 0.0135, "fog_color": Color("b2c3cd"), "bg_color": Color("8499a8"),
+				"cloud_color": Color(0.86, 0.89, 0.92), "cloud_alpha": 0.55,
+			}
+		_:
+			return {
+				"sun_energy": 1.55, "sun_color": Color("ffd9a3"),
+				"ambient_energy": 0.95, "ambient_color": Color(0.78, 0.82, 0.90),
+				"fog_density": 0.0055, "fog_color": Color("13283b"), "bg_color": Color("0d1a26"),
+				"cloud_color": Color(0.95, 0.97, 1.0), "cloud_alpha": 0.62,
+			}
+
+
+## Итоговые цели с учётом ночи (0..1) и рассвета/заката (0..1).
+static func blended_targets(weather_id: String, night: float, dusk: float) -> Dictionary:
+	var t: Dictionary = weather_preset(weather_id)
+	var n: float = clampf(night, 0.0, 1.0)
+	var d: float = clampf(dusk, 0.0, 1.0)
+	var sun_e: float = float(t["sun_energy"])
+	var sun_c: Color = t["sun_color"]
+	var amb_e: float = float(t["ambient_energy"])
+	var amb_c: Color = t["ambient_color"]
+	var fog_c: Color = t["fog_color"]
+	var bg_c: Color = t["bg_color"]
+	var cloud_c: Color = t["cloud_color"]
+	# Ночь: луна вместо солнца, холодный ambient, тёмная дымка.
+	sun_e = lerpf(sun_e, sun_e * 0.22, n)
+	sun_c = sun_c.lerp(Color(0.52, 0.64, 0.98), n)
+	amb_e = lerpf(amb_e, 0.52, n)
+	amb_c = amb_c.lerp(Color(0.46, 0.56, 0.86), n)
+	fog_c = fog_c.lerp(Color(0.045, 0.07, 0.13), n)
+	bg_c = bg_c.lerp(Color(0.035, 0.06, 0.10), n)
+	cloud_c = cloud_c.lerp(Color(0.32, 0.38, 0.52), n * 0.8)
+	# Рассвет/закат: тёплый мягкий свет.
+	sun_c = sun_c.lerp(Color(1.0, 0.68, 0.47), d * 0.7)
+	sun_e *= lerpf(1.0, 0.82, d)
+	amb_c = amb_c.lerp(Color(0.86, 0.74, 0.68), d * 0.55)
+	return {
+		"sun_energy": maxf(sun_e, 0.05), "sun_color": sun_c,
+		"ambient_energy": amb_e, "ambient_color": amb_c,
+		"fog_density": float(t["fog_density"]), "fog_color": fog_c, "bg_color": bg_c,
+		"cloud_color": cloud_c, "cloud_alpha": float(t["cloud_alpha"]),
+	}
+
+
+## Доля проявления облаков по масштабу камеры: 0 — близко, 1 — максимально далеко.
+static func cloud_factor(zoom: float) -> float:
+	return smoothstep(CLOUD_ZOOM_START, CLOUD_ZOOM_FULL, zoom)
+
+
+## Главный вызов из ColonyView3D.sync_units: cal — GameCalendar.info(...), gs — GameSettings.
+func update(delta: float, cal: Dictionary, zoom: float, gs) -> void:
+	if _env == null or _sun == null:
+		return
+	_time += delta
+	var wid: String = "clear"
+	var night: float = 0.0
+	var dusk: float = 0.0
+	if not cal.is_empty():
+		wid = String(cal.get("weather_id", "clear"))
+		night = GameCalendar.night_factor(cal)
+		var share: float = clampf(float(cal.get("light_share", 0.6)), 0.05, 0.95)
+		var frac: float = float(cal.get("frac", 0.0))
+		if frac < 0.07:
+			dusk = 1.0 - frac / 0.07
+		elif frac > share - 0.07 and frac < share:
+			dusk = 1.0 - (share - frac) / 0.07
+	_weather_id = wid
+	var shadow_q: int = GameSettings.GRAPHICS_SHADOW_MEDIUM
+	var weather_on: bool = true
+	var fog_on: bool = true
+	var clouds_on: bool = true
+	if gs != null:
+		shadow_q = int(gs.graphics_shadow_quality)
+		weather_on = bool(gs.graphics_weather_effects)
+		fog_on = bool(gs.graphics_fog)
+		clouds_on = bool(gs.graphics_clouds)
+
+	# --- Тени: качество (выкл/низкое/среднее/высокое) ---
+	if shadow_q != _applied_shadow_q:
+		_apply_shadows(shadow_q)
+
+	var tgt: Dictionary = blended_targets(wid, night, dusk)
+	var k: float = 1.0 if _first_apply else clampf(1.0 - exp(-delta * 2.6), 0.0, 1.0)
+	_cur_sun_energy = lerpf(_cur_sun_energy, float(tgt["sun_energy"]), k)
+	_cur_sun_color = _cur_sun_color.lerp(tgt["sun_color"] as Color, k)
+	_cur_ambient_energy = lerpf(_cur_ambient_energy, float(tgt["ambient_energy"]), k)
+	_cur_ambient_color = _cur_ambient_color.lerp(tgt["ambient_color"] as Color, k)
+	_cur_fog_density = lerpf(_cur_fog_density, float(tgt["fog_density"]) if fog_on else 0.0, k)
+	_cur_fog_color = _cur_fog_color.lerp(tgt["fog_color"] as Color, k)
+	_cur_bg_color = _cur_bg_color.lerp(tgt["bg_color"] as Color, k)
+
+	_sun.light_energy = _cur_sun_energy
+	_sun.light_color = _cur_sun_color
+	_env.ambient_light_energy = _cur_ambient_energy
+	_env.ambient_light_color = _cur_ambient_color
+	_env.background_color = _cur_bg_color
+	_env.fog_enabled = _cur_fog_density > 0.0002
+	_env.fog_density = _cur_fog_density
+	_env.fog_light_color = _cur_fog_color
+	_env.fog_light_energy = 1.0
+
+	# --- Погодные частицы ---
+	var rain_on: bool = weather_on and wid == "rain"
+	var snow_on: bool = weather_on and wid == "snow"
+	if _rain != null:
+		_rain.visible = rain_on
+	if _snow != null:
+		_snow.visible = snow_on
+	var mist_target: float = MIST_ALPHA if (weather_on and wid == "fog") else 0.0
+	_cur_mist_alpha = lerpf(_cur_mist_alpha, mist_target, k)
+	if _mist_mat != null:
+		var mc: Color = _mist_mat.albedo_color
+		mc.a = _cur_mist_alpha
+		_mist_mat.albedo_color = mc
+	if _mist_root != null:
+		_mist_root.visible = _cur_mist_alpha > 0.004
+		if _mist_root.visible:
+			for m: Dictionary in _mist_nodes:
+				var n: Node3D = m.get("node") as Node3D
+				if n == null or not is_instance_valid(n):
+					continue
+				var base: Vector3 = m.get("base", Vector3.ZERO) as Vector3
+				var ph: float = float(m.get("phase", 0.0))
+				n.position = base + Vector3(sin(_time * 0.11 + ph) * 1.4, sin(_time * 0.3 + ph) * 0.12, cos(_time * 0.09 + ph) * 1.0)
+
+	# --- Облака: плавно по мере отдаления камеры ---
+	var cloud_t: float = cloud_factor(zoom) if clouds_on else 0.0
+	_cur_cloud_t = lerpf(_cur_cloud_t, cloud_t, k)
+	if _cloud_mat != null and _cloud_root != null:
+		var cc: Color = tgt["cloud_color"] as Color
+		var ca: float = _cur_cloud_t * float(tgt["cloud_alpha"])
+		_cloud_mat.albedo_color = Color(cc.r, cc.g, cc.b, ca)
+		_cloud_root.visible = _cur_cloud_t > 0.01
+		if _cloud_root.visible:
+			_cloud_root.position = Vector3(sin(_time * 0.035) * 1.1, 0.0, cos(_time * 0.028) * 0.7)
+			for cl: Dictionary in _cloud_clusters:
+				var cn: Node3D = cl.get("node") as Node3D
+				if cn == null or not is_instance_valid(cn):
+					continue
+				var ph2: float = float(cl.get("phase", 0.0))
+				cn.position = Vector3(
+					float(cl.get("x", 0.0)) + sin(_time * 0.05 + ph2) * 0.6,
+					float(cl.get("y", 0.0)) + sin(_time * 0.22 + ph2) * 0.12,
+					float(cl.get("z", 0.0)))
+	_first_apply = false
+
+
+## Применить качество теней: 0 — выкл, 1 — 1 каскад, 2 — 2 каскада, 3 — 4 каскада.
+func _apply_shadows(q: int) -> void:
+	_applied_shadow_q = clampi(q, GameSettings.GRAPHICS_SHADOW_OFF, GameSettings.GRAPHICS_SHADOW_MAX)
+	if _sun == null:
+		return
+	if _applied_shadow_q <= GameSettings.GRAPHICS_SHADOW_OFF:
+		_sun.shadow_enabled = false
+		return
+	_sun.shadow_enabled = true
+	if _applied_shadow_q == GameSettings.GRAPHICS_SHADOW_LOW:
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	elif _applied_shadow_q == GameSettings.GRAPHICS_SHADOW_MEDIUM:
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	else:
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+
+
+# ---------------------------------------------------------------- Сборка эффектов
+
+func _build_clouds() -> void:
+	_cloud_mat = StandardMaterial3D.new()
+	_cloud_mat.albedo_color = Color(0.95, 0.97, 1.0, 0.0)
+	_cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_cloud_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	_cloud_mat.roughness = 1.0
+	_cloud_mat.metallic = 0.0
+	_cloud_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	_cloud_mat.disable_receive_shadows = true
+	_cloud_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_cloud_mat.emission_enabled = true
+	_cloud_mat.emission = Color(0.55, 0.62, 0.72)
+	_cloud_mat.emission_energy_multiplier = 0.2
+	_cloud_root = Node3D.new()
+	_cloud_root.name = "Clouds"
+	_cloud_root.visible = false
+	_fx_root.add_child(_cloud_root)
+	var rng: DetRng = DetRng.new(WorldState.fnv1a_32("atmosphere|clouds|%d" % CLOUD_SEED))
+	var n_clusters: int = 9
+	for i: int in range(n_clusters):
+		var ang: float = TAU * float(i) / float(n_clusters) + 0.35 + (rng.randf() - 0.5) * 0.24
+		var rad: float = _spread_radius * (0.72 + 0.5 * rng.randf())
+		var hy: float = 5.0 + rng.randf() * 2.6
+		var cluster: Node3D = Node3D.new()
+		cluster.position = Vector3(cos(ang) * rad, hy, sin(ang) * rad)
+		_cloud_root.add_child(cluster)
+		var puffs: int = 5 + int(rng.randf() * 2.99)
+		var span: float = 1.8 + rng.randf() * 1.2
+		for j: int in range(puffs):
+			var pm: SphereMesh = SphereMesh.new()
+			pm.radius = 1.0
+			pm.height = 0.66
+			pm.radial_segments = 12
+			pm.rings = 5
+			var puff: MeshInstance3D = MeshInstance3D.new()
+			puff.mesh = pm
+			puff.material_override = _cloud_mat
+			puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var pr: float = 1.0 + rng.randf() * 1.2
+			puff.position = Vector3((rng.randf() - 0.5) * 2.0 * span, (rng.randf() - 0.5) * 0.5, (rng.randf() - 0.5) * 1.5 * span)
+			puff.scale = Vector3(pr, pr * (0.6 + rng.randf() * 0.25), pr)
+			cluster.add_child(puff)
+		_cloud_clusters.append({
+			"node": cluster, "x": cluster.position.x, "y": cluster.position.y,
+			"z": cluster.position.z, "phase": rng.randf() * TAU,
+		})
+
+
+func _build_mist() -> void:
+	_mist_mat = StandardMaterial3D.new()
+	_mist_mat.albedo_color = Color(0.86, 0.90, 0.94, 0.0)
+	_mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mist_mat.disable_receive_shadows = true
+	_mist_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mist_root = Node3D.new()
+	_mist_root.name = "Mist"
+	_mist_root.visible = false
+	_fx_root.add_child(_mist_root)
+	var rng: DetRng = DetRng.new(WorldState.fnv1a_32("atmosphere|mist|%d" % CLOUD_SEED))
+	for i: int in range(11):
+		var pm: SphereMesh = SphereMesh.new()
+		pm.radius = 1.0
+		pm.height = 1.0
+		pm.radial_segments = 12
+		pm.rings = 5
+		var puff: MeshInstance3D = MeshInstance3D.new()
+		puff.mesh = pm
+		puff.material_override = _mist_mat
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ang: float = TAU * float(i) / 11.0 + rng.randf() * 0.5
+		var rad: float = _spread_radius * (0.1 + 0.9 * rng.randf())
+		var base: Vector3 = Vector3(cos(ang) * rad, 1.0 + rng.randf() * 1.4, sin(ang) * rad)
+		var pr: float = 2.0 + rng.randf() * 1.8
+		puff.position = base
+		puff.scale = Vector3(pr, pr * 0.27, pr * (0.8 + rng.randf() * 0.4))
+		_mist_root.add_child(puff)
+		_mist_nodes.append({"node": puff, "base": base, "phase": rng.randf() * TAU})
+
+
+func _build_particles() -> void:
+	var reach: float = _spread_radius + 5.0
+	# --- Дождь: тонкие полупрозрачные штрихи, летят вниз с наклоном. ---
+	var rain_mat: StandardMaterial3D = StandardMaterial3D.new()
+	rain_mat.albedo_color = Color(0.72, 0.85, 1.0, 0.62)
+	rain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rain_mat.disable_receive_shadows = true
+	var rain_mesh: BoxMesh = BoxMesh.new()
+	rain_mesh.size = Vector3(0.034, 0.62, 0.034)
+	rain_mesh.material = rain_mat
+	_rain = CPUParticles3D.new()
+	_rain.name = "Rain"
+	_rain.amount = 560
+	_rain.lifetime = 0.85
+	_rain.preprocess = 0.8
+	_rain.local_coords = true
+	_rain.mesh = rain_mesh
+	_rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_rain.emission_box_extents = Vector3(reach, 0.4, reach)
+	_rain.position = Vector3(0.0, 9.5, 0.0)
+	_rain.direction = Vector3(0.14, -1.0, 0.06)
+	_rain.spread = 5.0
+	_rain.gravity = Vector3(2.5, -15.0, 1.0)
+	_rain.initial_velocity_min = 11.0
+	_rain.initial_velocity_max = 16.0
+	_rain.scale_amount_min = 0.7
+	_rain.scale_amount_max = 1.3
+	_rain.particle_flag_align_y = true
+	_rain.visible = false
+	_fx_root.add_child(_rain)
+
+	# --- Снег: мелкие белые хлопья, медленно кружатся и падают. ---
+	var snow_mat: StandardMaterial3D = StandardMaterial3D.new()
+	snow_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.9)
+	snow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	snow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	snow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	snow_mat.disable_receive_shadows = true
+	var snow_mesh: SphereMesh = SphereMesh.new()
+	snow_mesh.radius = 0.06
+	snow_mesh.height = 0.12
+	snow_mesh.radial_segments = 6
+	snow_mesh.rings = 3
+	snow_mesh.material = snow_mat
+	_snow = CPUParticles3D.new()
+	_snow.name = "Snow"
+	_snow.amount = 340
+	_snow.lifetime = 6.5
+	_snow.preprocess = 5.0
+	_snow.local_coords = true
+	_snow.mesh = snow_mesh
+	_snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_snow.emission_box_extents = Vector3(reach, 0.4, reach)
+	_snow.position = Vector3(0.0, 8.8, 0.0)
+	_snow.direction = Vector3(0.2, -1.0, 0.1)
+	_snow.spread = 22.0
+	_snow.gravity = Vector3(0.5, -0.45, 0.25)
+	_snow.initial_velocity_min = 0.7
+	_snow.initial_velocity_max = 1.7
+	_snow.damping_min = 0.05
+	_snow.damping_max = 0.15
+	_snow.scale_amount_min = 0.5
+	_snow.scale_amount_max = 1.2
+	_snow.visible = false
+	_fx_root.add_child(_snow)
+
+
+## Короткая сводка для проверок/отладки (не влияет на рендер).
+func debug_state() -> Dictionary:
+	return {
+		"weather": _weather_id,
+		"sun_energy": _cur_sun_energy,
+		"fog_density": _cur_fog_density,
+		"cloud_t": _cur_cloud_t,
+		"mist_alpha": _cur_mist_alpha,
+		"shadow_quality": _applied_shadow_q,
+		"rain_visible": _rain != null and _rain.visible,
+		"snow_visible": _snow != null and _snow.visible,
+		"clouds_visible": _cloud_root != null and _cloud_root.visible,
+		"cloud_clusters": _cloud_clusters.size(),
+	}

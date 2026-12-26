@@ -14,8 +14,17 @@ const CAP_RADIUS: float = 1.035
 ## через preload, а не на глобальное имя класса: так вид работает и без перескана
 ## кэша class_name (headless-тесты, свежий клон).
 const ColonyArt = preload("res://scripts/ui/colony_models.gd")
+## Атмосфера вида: свет/тени по суткам, погода (дождь/снег/туман), облака при отдалении.
+const WorldAtmosphereScript = preload("res://scripts/ui/world_atmosphere.gd")
 
 var _cam: Camera3D = null
+var _env: Environment = null
+var _sun: DirectionalLight3D = null
+var _atmosphere = null
+## Радиус острова в мировых координатах вида (для облаков/осадков).
+var _island_radius: float = 10.0
+## Экран-владелец (только чтобы читать его GameSettings; мир не трогаем).
+var _screen_ref = null
 var _terrain_root: Node3D = null
 var _struct_root: Node3D = null
 var _unit_root: Node3D = null
@@ -68,6 +77,7 @@ func _ready() -> void:
 	env.ambient_light_energy = 0.95
 	env_node.environment = env
 	add_child(env_node)
+	_env = env
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52.0, -30.0, 0.0)
 	sun.light_energy = 1.55
@@ -76,6 +86,7 @@ func _ready() -> void:
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.5
 	add_child(sun)
+	_sun = sun
 	var sea := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(500.0, 500.0)
@@ -83,7 +94,7 @@ func _ready() -> void:
 	var sea_mat := StandardMaterial3D.new()
 	sea_mat.albedo_color = Color("11263b")
 	sea_mat.roughness = 0.42
-	sea_mat.metalness = 0.06
+	sea_mat.metallic = 0.06
 	sea.material_override = sea_mat
 	sea.position.y = -0.14
 	add_child(sea)
@@ -96,8 +107,18 @@ func _ready() -> void:
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.size = _zoom
+	# ВАЖНО (GL Compatibility): для ортографической камеры PSSM берёт за максимум
+	# теней z_far камеры, а не directional_shadow_max_distance. При стандартном
+	# far=4000 первый каскад растягивается на сотни юнитов, тень становится
+	# грубой и маленькие объекты (деревья, колонисты) её не дают. far=120
+	# покрывает остров с запасом и даёт мягкие читаемые тени от зданий/юнитов/деревьев.
+	_cam.far = 120.0
 	_cam.current = true
 	add_child(_cam)
+	_atmosphere = WorldAtmosphereScript.new()
+	_atmosphere.name = "WorldAtmosphere"
+	add_child(_atmosphere)
+	_atmosphere.setup(env, sun, _cam)
 	_unit_mat = StandardMaterial3D.new()
 	_unit_mat.albedo_color = Color("3f6fae")
 	_unit_mat.roughness = 0.6
@@ -209,6 +230,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 				n_island += 1
 	_mid = (acc / float(maxi(n_island, 1)))
 	_mid.y = 0.0
+	_island_radius = 0.0
 	for y: int in range(sector.height):
 		for x: int in range(sector.width):
 			if not _in_island(sector, x, y):
@@ -216,7 +238,9 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 			var c: SectorCell = sector.cell_at(x, y)
 			if c == null:
 				continue
-			_add_column(x, y, c, _world_of(float(x), float(y)) - _mid, data)
+			var cw: Vector3 = _world_of(float(x), float(y)) - _mid
+			_island_radius = maxf(_island_radius, Vector2(cw.x, cw.z).length())
+			_add_column(x, y, c, cw, data)
 	# Этап F: единый рендер соседних гексов в мировых координатах.
 	# Смещение центра соседа = (hex_pos соседа - hex_pos текущего) * SPAN, в пикселях гекс-сетки.
 	for nb_id: int in sector.neighbors:
@@ -232,8 +256,12 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 				var nc: SectorCell = nb.cell_at(nx, ny)
 				if nc == null:
 					continue
-				_add_column(nx, ny, nc, _world_of(float(nx), float(ny)) - _mid + shift, data)
+				var nw: Vector3 = _world_of(float(nx), float(ny)) - _mid + shift
+				_island_radius = maxf(_island_radius, Vector2(nw.x, nw.z).length())
+				_add_column(nx, ny, nc, nw, data)
 	_place_camera()
+	if _atmosphere != null:
+		_atmosphere.set_world(_mid, _island_radius)
 	_struct_sig = Vector3i(-1, -1, -1)
 	_sync_structures(session.world, sid)
 
@@ -253,7 +281,7 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 			_water_mat.albedo_color = Color(0.17, 0.36, 0.56, 0.88)
 			_water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			_water_mat.roughness = 0.22
-		_water_mat.metalness = 0.05
+		_water_mat.metallic = 0.05
 		mi.material_override = _water_mat
 	else:
 		if _side_mat == null:
@@ -365,7 +393,7 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float) -> void:
 		nm.height = 0.22
 		var nmat := StandardMaterial3D.new()
 		nmat.albedo_color = Color("d9a43c")
-		nmat.metalness = 0.55
+		nmat.metallic = 0.55
 		nmat.roughness = 0.35
 		nugget.material_override = nmat
 		nugget.mesh = nm
@@ -579,8 +607,24 @@ func _make_unit_node() -> Node3D:
 	ColonyArt.populate_colonist(g, "settler", 0, {})
 	return g
 
+## Погода/свет/облака: только отображение (читает календарь, тик и GameSettings,
+## в WorldState ничего не пишет). Вызывается каждый кадр из sync_units.
+func _update_atmosphere(delta: float) -> void:
+	if _atmosphere == null:
+		return
+	var cal: Dictionary = {}
+	if _world_ref != null and _built_data != null:
+		var world_seed: int = _world_ref.planet.seed_value if _world_ref.planet != null else 0
+		cal = GameCalendar.info(_built_data, world_seed, _world_ref.tick)
+	var gs: GameSettings = null
+	if _screen_ref != null and is_instance_valid(_screen_ref):
+		gs = _screen_ref.settings
+	_atmosphere.update(delta, cal, _zoom, gs)
+
+
 func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: float = 0.016) -> void:
 	_world_ref = world
+	_screen_ref = screen
 	if _built_sid != sid:
 		rebuild(screen.session, sid, screen.data)
 	var sector: Sector = world.get_sector(sid)
@@ -591,6 +635,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 	# стоящий в руднике или у ратуши, сразу получает визуальный сдвиг ко входу.
 	_sync_structures(world, sid)
 	_animate_structures()
+	_update_atmosphere(delta)
 	var seen: Dictionary = {}
 	for uid: int in world.units:
 		var u: Unit = world.units[uid] as Unit

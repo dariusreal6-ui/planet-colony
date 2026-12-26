@@ -29,6 +29,11 @@ var _debug: CheckButton = null
 var _hints: CheckButton = null
 var _ui_scale: HSlider = null
 var _ui_scale_pct: Label = null
+## Графика 3D-вида поселения: качество теней, погода, туман, облака.
+var _shadow_quality: OptionButton = null
+var _weather_effects: CheckButton = null
+var _fog: CheckButton = null
+var _clouds: CheckButton = null
 var _key_buttons: Dictionary = {}
 var _key_status: Label = null
 ## Действие, для которого сейчас ждём новую клавишу ("" — не ждём).
@@ -91,6 +96,38 @@ func _ready() -> void:
 	root.add_child(_fullscreen)
 
 	_ui_scale = _add_ui_scale_slider(root, settings.ui_scale)
+
+	# --- Графика (3D-вид поселения) ---
+	root.add_child(_section("Графика"))
+	var shadow_row: HBoxContainer = HBoxContainer.new()
+	shadow_row.add_theme_constant_override("separation", 12)
+	var shadow_label: Label = UiTheme.label("Качество теней", 16, UiTheme.TEXT_DIM)
+	shadow_label.custom_minimum_size = Vector2(200, 0)
+	shadow_row.add_child(shadow_label)
+	_shadow_quality = OptionButton.new()
+	_shadow_quality.custom_minimum_size = Vector2(260, 0)
+	for shadow_title: String in GameSettings.GRAPHICS_SHADOW_TITLES:
+		_shadow_quality.add_item(shadow_title)
+	_shadow_quality.select(clampi(settings.graphics_shadow_quality, GameSettings.GRAPHICS_SHADOW_OFF, GameSettings.GRAPHICS_SHADOW_MAX))
+	shadow_row.add_child(_shadow_quality)
+	root.add_child(shadow_row)
+
+	_weather_effects = CheckButton.new()
+	_weather_effects.text = "Погодные эффекты: дождь, снег, туман"
+	_weather_effects.button_pressed = settings.graphics_weather_effects
+	root.add_child(_weather_effects)
+	_fog = CheckButton.new()
+	_fog.text = "Туман и дымка над островом"
+	_fog.button_pressed = settings.graphics_fog
+	root.add_child(_fog)
+	_clouds = CheckButton.new()
+	_clouds.text = "Облака при отдалении камеры"
+	_clouds.button_pressed = settings.graphics_clouds
+	root.add_child(_clouds)
+	var graphics_note: Label = UiTheme.label("Тени и облака — только в 3D-виде поселения; качество теней влияет на плавность. Погода берётся из календаря.", 14, UiTheme.TEXT_DIM)
+	graphics_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	graphics_note.custom_minimum_size = Vector2(540, 0)
+	root.add_child(graphics_note)
 
 	# --- Интерфейс ---
 	root.add_child(_section("Интерфейс"))
@@ -353,6 +390,14 @@ func _sync_settings() -> void:
 	settings.debug_mode = _debug.button_pressed
 	settings.show_map_hints = _hints.button_pressed
 	settings.nickname = _nickname.text
+	if _shadow_quality != null:
+		settings.graphics_shadow_quality = clampi(_shadow_quality.selected, GameSettings.GRAPHICS_SHADOW_OFF, GameSettings.GRAPHICS_SHADOW_MAX)
+	if _weather_effects != null:
+		settings.graphics_weather_effects = _weather_effects.button_pressed
+	if _fog != null:
+		settings.graphics_fog = _fog.button_pressed
+	if _clouds != null:
+		settings.graphics_clouds = _clouds.button_pressed
 
 
 func _on_apply_pressed() -> void:
