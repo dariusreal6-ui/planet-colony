@@ -22,6 +22,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_mine_placement() and ok
 	ok = _test_mine_extraction() and ok
 	ok = _test_dismantle_building() and ok
+	ok = _test_world_gen_settings() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -779,7 +780,41 @@ static func _test_dismantle_building() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 15. UI панели управления
+# ---------------------------------------------------------------- 15. R: настройки процедурной генерации
+
+static func _test_world_gen_settings() -> bool:
+	var t: MiniTest = MiniTest.new("Генерация мира: WorldGenSettings — параметры, границы, сериализация")
+	var s: WorldGenSettings = WorldGenSettings.defaults()
+	t.check(s.validate().is_empty(), "настройки по умолчанию корректны")
+	t.equal(s.max_resource_types_per_sector, 2, "по умолчанию не более 2 типов ресурсов на сектор")
+	t.equal(s.resource_hexes_per_sector, 4, "по умолчанию 4 ресурсных гекса на сектор")
+	t.near(s.forest_cluster, 0.55, 1e-6, "кучность леса по умолчанию 0.55")
+	var custom: WorldGenSettings = WorldGenSettings.from_dict({
+		"world_seed": 77, "resource_hexes_per_sector": 7, "resource_amount_min": 0.2,
+		"resource_amount_max": 0.8, "max_resource_types_per_sector": 1,
+		"forest_frequency": 1.6, "forest_cluster": 0.9,
+	})
+	t.equal(custom.world_seed, 77, "seed читается из словаря")
+	t.equal(custom.resource_hexes_per_sector, 7, "число ресурсных гексов читается")
+	t.near(custom.resource_amount_max, 0.8, 1e-6, "максимальный запас читается")
+	t.equal(custom.max_resource_types_per_sector, 1, "лимит типов на сектор читается")
+	var back: WorldGenSettings = WorldGenSettings.from_dict(custom.to_dict())
+	t.check(back.to_dict() == custom.to_dict(), "to_dict/from_dict — полный обратный круг")
+	var bad: WorldGenSettings = WorldGenSettings.from_dict({
+		"resource_hexes_per_sector": 99, "resource_amount_min": 2.0, "resource_amount_max": 0.1,
+		"max_resource_types_per_sector": 0, "forest_frequency": -5.0, "forest_cluster": 4.0,
+	})
+	bad.clamp_values()
+	t.check(bad.validate().is_empty(), "clamp_values приводит дикие значения в допустимые границы")
+	t.check(bad.resource_hexes_per_sector <= 12 and bad.max_resource_types_per_sector >= 1, "числовые лимиты применены")
+	t.check(bad.resource_amount_max >= bad.resource_amount_min, "max запаса не меньше min после clamp")
+	var raw: WorldGenSettings = WorldGenSettings.defaults()
+	raw.forest_frequency = -1.0
+	t.check(not raw.validate().is_empty(), "validate сообщает о некорректной частоте леса")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 16. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
