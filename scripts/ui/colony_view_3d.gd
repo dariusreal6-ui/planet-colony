@@ -24,6 +24,8 @@ var _sel_rings: Array[MeshInstance3D] = []
 var _build_ghost: Node3D = null
 var _ghost_key: String = ""
 var _building_ring: MeshInstance3D = null
+## Этап R: плавающие подписи прогресса 1–100% над зданиями (building_id -> Label3D).
+var _progress_labels: Dictionary = {}
 ## Этап R: стартовый масштаб крупнее — гексы колонии занимают больше экрана.
 var _zoom: float = 13.5
 var _az: float = 0.7853982
@@ -395,8 +397,10 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 					n_exhausted += 1
 	var sig := Vector3i(n_colonies, n_buildings, n_exhausted)
 	if sig == _struct_sig:
+		_update_progress_labels(world)
 		return
 	_struct_sig = sig
+	_progress_labels.clear()
 	for c: Node in _struct_root.get_children():
 		c.queue_free()
 	for cid2: int in world.colonies:
@@ -418,6 +422,54 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			if b.exhausted:
 				_tint_exhausted(bm)
 			_struct_root.add_child(bm)
+			var lbl: Label3D = Label3D.new()
+			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			lbl.no_depth_test = true
+			lbl.font_size = 42
+			lbl.pixel_size = 0.0042
+			lbl.outline_size = 12
+			lbl.outline_modulate = Color("14202c")
+			lbl.modulate = Color("ffe28a")
+			lbl.position = Vector3(bw.x, _column_h(cs, b.cell.x, b.cell.y, _built_data) * STEP + 0.95, bw.z)
+			_struct_root.add_child(lbl)
+			_progress_labels[b.id] = lbl
+	_update_progress_labels(world)
+
+
+## Этап R: текст и видимость шкал 1–100% над зданиями.
+func _update_progress_labels(world: WorldState) -> void:
+	for key: Variant in _progress_labels.keys():
+		var lbl: Label3D = _progress_labels[key] as Label3D
+		if lbl == null or not is_instance_valid(lbl):
+			continue
+		var b: Building = world.get_building(int(key))
+		if b == null:
+			lbl.visible = false
+			continue
+		if not b.complete:
+			var pct_c: int = clampi(int(round(b.work_done / maxf(b.work_required, 0.001) * 100.0)), 1, 100)
+			lbl.visible = true
+			lbl.text = "Стройка %d%%" % pct_c
+			lbl.modulate = Color("9fe3ff")
+		elif b.exhausted:
+			lbl.visible = true
+			lbl.text = "Истощён"
+			lbl.modulate = Color("b8a898")
+		elif b.type_id == "mine":
+			var pct_m: int = clampi(int(round(clampf(b.recipe_progress, 0.0, 0.999) * 100.0)), 1, 100)
+			lbl.visible = true
+			lbl.text = "Добыча %d%%" % pct_m
+			lbl.modulate = Color("ffd36b")
+		else:
+			var recipe: Dictionary = _built_data.recipe_entry(b.recipe_id) if _built_data != null else {}
+			if b.complete and not recipe.is_empty() and b.recipe_progress > 0.0:
+				var need: float = maxf(float(recipe.get("time", 1.0)), 0.001)
+				var pct_p: int = clampi(int(round(b.recipe_progress / need * 100.0)), 1, 100)
+				lbl.visible = true
+				lbl.text = "%d%%" % pct_p
+				lbl.modulate = Color("b8f59a")
+			else:
+				lbl.visible = false
 
 
 ## Этап F: смещение локального мира соседнего сектора относительно текущего вида.
