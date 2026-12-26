@@ -564,6 +564,31 @@ func _draw_sector_occupants(gs: Control, center: Vector2, sec: Sector, w: WorldS
 		cursor += sq_w
 	if extra > 0:
 		gs.draw_string(ThemeDB.fallback_font, Vector2(cursor - 1.0, y + 13.0), "+%d" % extra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.TEXT)
+	# Этап D: «живые» маркеры движения внутри гекса. Карта перерисовывается каждый кадр,
+	# а точка следует за дробным Unit.render_pos (сглаженным движением симуляции).
+	var sector_ref: Sector = w.get_sector(sec.id)
+	if sector_ref != null:
+		for u: Unit in units:
+			var p: Vector2 = map_unit_point(center, sector_ref, u, _hex_radius())
+			var fcol: Color = data.faction_color(VisualAssets.faction_for_owner(w, u.owner, faction_id))
+			gs.draw_circle(p, 5.2, Color(UiTheme.INK, 0.9))
+			gs.draw_circle(p, 4.0, fcol)
+			gs.draw_arc(p, 4.0, 0.0, TAU, 14, Color(1, 1, 1, 0.85), 1.2, true)
+			if w.units.size() <= 12 or u.owner == LOCAL_PLAYER:
+				gs.draw_string(ThemeDB.fallback_font, p + Vector2(-4.0, -7.0), str(u.id), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.8))
+
+
+## Этап D: позиция движущегося маркера колониста на глобальном гексе.
+## render_pos — дробные координаты клетки внутри сектора; масштабируем их в эллипс гекса.
+func map_unit_point(center: Vector2, sec: Sector, u: Unit, s: float) -> Vector2:
+	var max_x: float = float(maxi(1, sec.width - 1))
+	var max_y: float = float(maxi(1, sec.height - 1))
+	var rp: Vector2 = u.render_pos
+	if rp == Vector2.ZERO and u.cell != Vector2i.ZERO:
+		rp = Vector2(u.cell.x, u.cell.y)
+	var nx: float = clampf(rp.x / max_x, 0.0, 1.0) * 2.0 - 1.0
+	var ny: float = clampf(rp.y / max_y, 0.0, 1.0) * 2.0 - 1.0
+	return center + Vector2(nx * s * 0.48, s * 0.08 + ny * s * 0.34)
 
 
 # ---------------------------------------------------------------- Ввод

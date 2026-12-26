@@ -331,6 +331,14 @@ static func _test_map_sector_occupants() -> bool:
 	if empty_sector >= 0:
 		var empty: Dictionary = map_screen.sector_summary(w, empty_sector)
 		t.check(int(empty["units"]) == 0 and int(empty["buildings"]) == 0 and not bool(empty["colony"]), "пустой гекс не получает ложных маркеров")
+	# Этап D: маркер колониста на глобальной карте следует за дробным render_pos.
+	var mover: Unit = w.units_of(1)[0]
+	mover.render_pos = Vector2(1.0, 2.0)
+	var p_start: Vector2 = map_screen.map_unit_point(Vector2(100.0, 100.0), w.get_sector(mover.sector_id), mover, 50.0)
+	mover.render_pos = Vector2(10.0, 12.0)
+	var p_next: Vector2 = map_screen.map_unit_point(Vector2(100.0, 100.0), w.get_sector(mover.sector_id), mover, 50.0)
+	t.check(p_start.distance_to(p_next) > 10.0, "точка колониста на карте смещается вслед за его перемещением по сектору")
+	t.check(p_start.x < 100.0 and p_next.x > 100.0 and p_next.y > p_start.y, "направление смещения точки соответствует направлению движения")
 	map_screen.free()
 	return t.finish()
 
