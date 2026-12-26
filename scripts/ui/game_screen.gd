@@ -250,16 +250,18 @@ func _ready() -> void:
 	res_chip.offset_bottom = 8.0
 	add_child(res_chip)
 
-	var res_row: HBoxContainer = HBoxContainer.new()
-	res_row.add_theme_constant_override("separation", 10)
+	# Две строки: сектор сверху, дата/погода/склад снизу — не наезжаем на кнопки времени слева.
+	var res_row: VBoxContainer = VBoxContainer.new()
+	res_row.add_theme_constant_override("separation", 2)
 	res_chip.add_child(res_row)
 
 	_sector_label = UiTheme.label("", 15, UiTheme.ACCENT)
 	res_row.add_child(_sector_label)
 
 	_hud_label = UiTheme.label("", 15, UiTheme.TEXT)
-	_hud_label.clip_text = false
-	_hud_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_label.clip_text = true
+	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_hud_label.custom_minimum_size = Vector2(520, 0)
 	res_row.add_child(_hud_label)
 
 	# --- Сетка приказов: один ряд по нижнему центру ---
@@ -328,8 +330,8 @@ func _ready() -> void:
 	_hint.anchor_bottom = 1.0
 	_hint.offset_left = 8.0
 	_hint.offset_right = -8.0
-	_hint.offset_top = -88.0
-	_hint.offset_bottom = -70.0
+	_hint.offset_top = -106.0
+	_hint.offset_bottom = -88.0
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hint.clip_text = true

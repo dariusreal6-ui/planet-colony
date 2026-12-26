@@ -5,7 +5,7 @@ extends RefCounted
 ## Вся случайность — через DetRng (никаких глобальных randf()/randi()).
 
 
-static func generate(p_seed: int, data: GameData) -> Planet:
+static func generate(p_seed: int, data: GameData, settings: WorldGenSettings = null) -> Planet:
 	var planet: Planet = Planet.new()
 	planet.seed_value = p_seed
 	var count: int = data.sector_count()
@@ -72,7 +72,7 @@ static func generate(p_seed: int, data: GameData) -> Planet:
 
 	# 3) Клетки каждого сектора (свой поток ГПСЧ на сектор).
 	for s: Sector in planet.sectors:
-		_fill_sector(s, rng.fork(s.id + 1), data)
+		_fill_sector(s, rng.fork(s.id + 1), data, settings)
 
 	# 4) Точка столицы на карте столичного сектора.
 	_place_capital(planet, rng.fork(9001))
@@ -144,13 +144,18 @@ static func _pick_capital_sector(planet: Planet, rng: DetRng) -> int:
 
 
 ## Рельеф, высоты, проходимость, точки ресурсов сектора.
-static func _fill_sector(sector: Sector, rng: DetRng, data: GameData) -> void:
+static func _fill_sector(sector: Sector, rng: DetRng, data: GameData, settings: WorldGenSettings = null) -> void:
 	var gen: Dictionary = data.config.get("generation", {}) as Dictionary
 	var water_level: float = float(gen.get("water_level", 0.26))
 	var hill_level: float = float(gen.get("hill_level", 0.56))
 	var mountain_level: float = float(gen.get("mountain_level", 0.74))
 	var noise_scale: float = float(gen.get("noise_scale", 0.16))
 	var forest_threshold: float = float(gen.get("forest_noise_threshold", 0.58))
+	var forest_sampling: float = 1.7
+	if settings != null:
+		# Чаще леса — ниже порог; кучнее — крупнее пятна (реже шум).
+		forest_threshold = clampf(forest_threshold - (settings.forest_frequency - 1.0) * 0.12, 0.18, 0.86)
+		forest_sampling = lerpf(2.8, 0.8, settings.forest_cluster)
 
 	# Шум рельефа и шум лесов — свои для каждого сектора.
 	var elevation_noise: ValueNoise = ValueNoise.new(rng.next_u32())
@@ -169,7 +174,7 @@ static func _fill_sector(sector: Sector, rng: DetRng, data: GameData) -> void:
 			elif e < water_level + 0.06:
 				c.terrain = "lowland"
 			elif e < hill_level:
-				var f: float = forest_noise.fbm(offset.x + float(x) * noise_scale * 1.7, offset.y + float(y) * noise_scale * 1.7, 2)
+				var f: float = forest_noise.fbm(offset.x + float(x) * noise_scale * forest_sampling, offset.y + float(y) * noise_scale * forest_sampling, 2)
 				c.terrain = "forest" if f > forest_threshold else "land"
 			elif e < mountain_level:
 				c.terrain = "hills"
@@ -185,6 +190,11 @@ static func _fill_sector(sector: Sector, rng: DetRng, data: GameData) -> void:
 	var weight_chances: Array = res_cfg.get("weight_chances", [0.85, 0.15]) as Array
 	var stock_min: float = float(gen.get("start_stock_min", 0.5))
 	var stock_max: float = float(gen.get("start_stock_max", 1.0))
+	if settings != null:
+		stock_min = settings.resource_amount_min
+		stock_max = settings.resource_amount_max
+	var placed_cells: int = 0
+	var placed_types: Dictionary = {}
 
 	for c: SectorCell in sector.cells:
 		if not c.passable:
@@ -194,6 +204,13 @@ static func _fill_sector(sector: Sector, rng: DetRng, data: GameData) -> void:
 			var allowed: Array = entry.get("terrain", []) as Array
 			if not allowed.has(c.terrain):
 				continue
+			if settings != null:
+				if placed_cells >= settings.resource_hexes_per_sector:
+					break
+				if not placed_types.has(res_id) and placed_types.size() >= settings.max_resource_types_per_sector:
+					continue
+				if sector.is_capital and res_id != "wood" and res_id != "iron":
+					continue
 			var density: float = float(entry.get("density", 0.0))
 			var mult: float = data.biome_resource_multiplier(sector.biome, res_id)
 			if rng.chance(density * mult):
@@ -201,6 +218,8 @@ static func _fill_sector(sector: Sector, rng: DetRng, data: GameData) -> void:
 				c.max_amount = float(entry.get("cell_max", 10.0))
 				c.amount = c.max_amount * lerpf(stock_min, stock_max, rng.randf())
 				c.weight = float(weight_values[rng.pick_weighted(weight_chances)])
+				placed_cells += 1
+				placed_types[res_id] = true
 				break  # одна точка ресурса на клетку
 
 	# В столичном секторе гарантируем стартовое дерево и железо.

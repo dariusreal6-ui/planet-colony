@@ -10,6 +10,10 @@ const STEP: float = 0.55
 const BOTTOM: float = -0.3
 ## Этап D: крышка шире колонны на 3.5%, чтобы в узле трёх гексов не оставалось щели до моря.
 const CAP_RADIUS: float = 1.035
+## Процедурные модели зданий/колонистов (scripts/ui/colony_models.gd). Ссылаемся
+## через preload, а не на глобальное имя класса: так вид работает и без перескана
+## кэша class_name (headless-тесты, свежий клон).
+const ColonyArt = preload("res://scripts/ui/colony_models.gd")
 
 var _cam: Camera3D = null
 var _terrain_root: Node3D = null
@@ -32,11 +36,22 @@ var _az: float = 0.7853982
 var _mid: Vector3 = Vector3.ZERO
 var _built_sid: int = -1
 var _built_data: GameData = null
+## Последний мир из rebuild()/sync_units(): только для визуального сдвига фигурок
+## с клеток ресурсов (чтобы дерево/камень не прятали колониста). Не изменяется.
+var _world_ref: WorldState = null
 var _pick_sector: Sector = null
 var _struct_sig: Vector3i = Vector3i(-1, -1, -1)
 var _geo_cache: Dictionary = {}
 var _unit_mat: StandardMaterial3D = null
 var _head_mat: StandardMaterial3D = null
+## Клетки зданий видимых секторов: "sid:x:y" -> type_id (или "__colony" для ратуши).
+## Нужны только для визуального сдвига колониста ко входу, симуляцию не трогаем.
+var _building_cells: Dictionary = {}
+## Вращающиеся части зданий (мельница, шкив копра) и дым трубы.
+var _struct_rotors: Array[Node3D] = []
+var _struct_smoke: Array[Dictionary] = []
+## Короткий «хвост» подсветки боя по id юнита: in_combat ставится по тикам и может мигать.
+var _combat_flash: Dictionary = {}
 
 func _ready() -> void:
 	own_world_3d = true
@@ -181,6 +196,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 		return
 	_built_sid = sid
 	_built_data = data
+	_world_ref = session.world
 	_pick_sector = sector
 	for c: Node in _terrain_root.get_children():
 		c.queue_free()
@@ -387,6 +403,9 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 	var n_colonies: int = 0
 	var n_buildings: int = 0
 	var n_exhausted: int = 0
+	# Карта клеток зданий для визуального сдвига колонистов (вход в рудник/ратушу).
+	# Пересобираем каждый вызов: это дёшево и не зависит от сигнатуры перестройки.
+	_building_cells.clear()
 	for cid: int in world.colonies:
 		var col0: Colony = world.colonies[cid] as Colony
 		if col0 != null and visible_sectors.has(col0.sector_id):
@@ -395,12 +414,20 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			for eb: Building in col0.buildings:
 				if eb != null and eb.exhausted:
 					n_exhausted += 1
+			for eb2: Building in col0.buildings:
+				if eb2 != null and eb2.sector_id == col0.sector_id:
+					_building_cells["%d:%d:%d" % [eb2.sector_id, eb2.cell.x, eb2.cell.y]] = eb2.type_id
+			var ckey: String = "%d:%d:%d" % [col0.sector_id, col0.cell.x, col0.cell.y]
+			if not _building_cells.has(ckey):
+				_building_cells[ckey] = "__colony"
 	var sig := Vector3i(n_colonies, n_buildings, n_exhausted)
 	if sig == _struct_sig:
 		_update_progress_labels(world)
 		return
 	_struct_sig = sig
 	_progress_labels.clear()
+	_struct_rotors.clear()
+	_struct_smoke.clear()
 	for c: Node in _struct_root.get_children():
 		c.queue_free()
 	for cid2: int in world.colonies:
@@ -422,18 +449,54 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			if b.exhausted:
 				_tint_exhausted(bm)
 			_struct_root.add_child(bm)
+			_collect_struct_fx(bm)
+			# Этап R + P2-4: подписи прогресса крупнее (~1.8x), выше крыш и флагов,
+			# с плотной тёмной обводкой, чтобы не сливаться с моделью.
 			var lbl: Label3D = Label3D.new()
 			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			lbl.no_depth_test = true
-			lbl.font_size = 42
-			lbl.pixel_size = 0.0042
-			lbl.outline_size = 12
-			lbl.outline_modulate = Color("14202c")
+			lbl.font_size = 56
+			lbl.pixel_size = 0.0059
+			lbl.outline_size = 16
+			lbl.outline_modulate = Color("0c1620")
 			lbl.modulate = Color("ffe28a")
-			lbl.position = Vector3(bw.x, _column_h(cs, b.cell.x, b.cell.y, _built_data) * STEP + 0.95, bw.z)
+			lbl.render_priority = 8
+			lbl.position = Vector3(bw.x, _column_h(cs, b.cell.x, b.cell.y, _built_data) * STEP + ColonyArt.label_lift(b.type_id), bw.z)
 			_struct_root.add_child(lbl)
 			_progress_labels[b.id] = lbl
 	_update_progress_labels(world)
+
+
+## Собрать ссылки на анимируемые части только что созданного здания.
+func _collect_struct_fx(bm: Node3D) -> void:
+	var mill: Node3D = bm.get_node_or_null("RotorMount/Rotor") as Node3D
+	if mill != null:
+		_struct_rotors.append(mill)
+	var sheave: Node3D = bm.get_node_or_null("SheaveMount/Rotor") as Node3D
+	if sheave != null:
+		_struct_rotors.append(sheave)
+	for i: int in range(1, 4):
+		var s: Node3D = bm.get_node_or_null("Smoke%d" % i) as Node3D
+		if s != null:
+			_struct_smoke.append({"node": s, "x": s.position.x, "y": s.position.y, "phase": float(i) * 1.6})
+
+
+## Лёгкая визуальная анимация зданий: ветряк и шкив копра крутятся, дым покачивается.
+## Никакой физики и изменений мира — только transform мешей.
+func _animate_structures() -> void:
+	if _struct_rotors.is_empty() and _struct_smoke.is_empty():
+		return
+	var t: float = float(Time.get_ticks_msec()) * 0.001
+	for r: Node3D in _struct_rotors:
+		if is_instance_valid(r):
+			r.rotation.z = t * 0.72
+	for s: Dictionary in _struct_smoke:
+		var n: Node3D = s.get("node") as Node3D
+		if n == null or not is_instance_valid(n):
+			continue
+		var ph: float = float(s.get("phase", 0.0))
+		n.position.y = float(s.get("y", 0.0)) + sin(t * 1.25 + ph) * 0.022
+		n.position.x = float(s.get("x", 0.0)) + sin(t * 0.85 + ph * 0.7) * 0.018
 
 
 ## Этап R: текст и видимость шкал 1–100% над зданиями.
@@ -458,7 +521,7 @@ func _update_progress_labels(world: WorldState) -> void:
 		elif b.type_id == "mine":
 			var pct_m: int = clampi(int(round(clampf(b.recipe_progress, 0.0, 0.999) * 100.0)), 1, 100)
 			lbl.visible = true
-			lbl.text = "Добыча %d%%" % pct_m
+			lbl.text = "Руда %d%%" % pct_m
 			lbl.modulate = Color("ffd36b")
 		else:
 			var recipe: Dictionary = _built_data.recipe_entry(b.recipe_id) if _built_data != null else {}
@@ -501,134 +564,33 @@ func _column_h_member(cell: Vector2i) -> float:
 	return maxf(_column_h(_pick_sector, cell.x, cell.y, _built_data), 0.0)
 
 func _make_colony_mesh() -> Node3D:
-	var g := Node3D.new()
-	var base := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.9, 0.45, 0.9)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("9a7b52")
-	base.material_override = mat
-	base.mesh = bm
-	base.position.y = 0.22
-	var roof := MeshInstance3D.new()
-	var rm := CylinderMesh.new()
-	rm.top_radius = 0.001
-	rm.bottom_radius = 0.78
-	rm.height = 0.42
-	rm.radial_segments = 4
-	var rmat := StandardMaterial3D.new()
-	rmat.albedo_color = Color("8c4630")
-	rmat.roughness = 0.9
-	roof.material_override = rmat
-	roof.mesh = rm
-	roof.position.y = 0.65
-	roof.rotation_degrees.y = 45.0
-	var pole := MeshInstance3D.new()
-	var pm := CylinderMesh.new()
-	pm.top_radius = 0.02
-	pm.bottom_radius = 0.02
-	pm.height = 0.55
-	pm.radial_segments = 6
-	var pmat := StandardMaterial3D.new()
-	pmat.albedo_color = Color("5d4326")
-	pole.material_override = pmat
-	pole.mesh = pm
-	pole.position = Vector3(0.36, 0.9, 0.36)
-	var flag := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(0.22, 0.12, 0.02)
-	var fmat := StandardMaterial3D.new()
-	fmat.albedo_color = Color("d9a43c")
-	flag.material_override = fmat
-	flag.mesh = fm
-	flag.position = Vector3(0.47, 1.05, 0.36)
-	g.add_child(base)
-	g.add_child(roof)
-	g.add_child(pole)
-	g.add_child(flag)
-	return g
+	# Ратуша-звонница поселения: фахверк, крыша, колокол, шпиль с флагом, крыльцо.
+	return ColonyArt.build_colony_hall()
 
 func _make_building_mesh(type_id: String, complete: bool) -> Node3D:
-	var g := Node3D.new()
-	if type_id.find("farm") >= 0:
-		var soil := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(0.78, 0.1, 0.78)
-		var smat := StandardMaterial3D.new()
-		smat.albedo_color = Color("8a6b3f") if complete else Color("d9a43c")
-		if not complete:
-			smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			smat.albedo_color.a = 0.5
-		soil.material_override = smat
-		soil.mesh = sm
-		soil.position.y = 0.05
-		g.add_child(soil)
-		if complete:
-			var crop := MeshInstance3D.new()
-			var cm := BoxMesh.new()
-			cm.size = Vector3(0.6, 0.12, 0.6)
-			var cmat := StandardMaterial3D.new()
-			cmat.albedo_color = Color("c9b23c")
-			crop.material_override = cmat
-			crop.mesh = cm
-			crop.position.y = 0.15
-			g.add_child(crop)
-		return g
-	var walls := MeshInstance3D.new()
-	var wm := BoxMesh.new()
-	wm.size = Vector3(0.5, 0.32, 0.5)
-	var wmat := StandardMaterial3D.new()
-	wmat.albedo_color = Color("b08d5f") if complete else Color("d9a43c")
-	if not complete:
-		wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		wmat.albedo_color.a = 0.5
-	walls.material_override = wmat
-	walls.mesh = wm
-	walls.position.y = 0.16
-	g.add_child(walls)
-	if complete:
-		var roof := MeshInstance3D.new()
-		var rm := CylinderMesh.new()
-		rm.top_radius = 0.001
-		rm.bottom_radius = 0.45
-		rm.height = 0.3
-		rm.radial_segments = 4
-		var rmat := StandardMaterial3D.new()
-		rmat.albedo_color = Color("9d4b34")
-		roof.material_override = rmat
-		roof.mesh = rm
-		roof.position.y = 0.47
-		roof.rotation_degrees.y = 45.0
-		g.add_child(roof)
-	return g
+	# Уникальные модели по type_id: house, farm, workshop, research_center, mine.
+	# complete=false — стройплощадка; для призрака стройки берём полную модель
+	# (set_build_preview) и тонируем её _tint_ghost, чтобы читался силуэт здания.
+	return ColonyArt.build_building(type_id, complete)
 
 func _make_unit_node() -> Node3D:
+	# Базовая фигурка; роль/экипировка/груз донастраиваются в _place_unit.
 	var g := Node3D.new()
-	var body := MeshInstance3D.new()
-	var bm := CapsuleMesh.new()
-	bm.radius = 0.14
-	bm.height = 0.55
-	body.mesh = bm
-	body.material_override = _unit_mat
-	body.position.y = 0.3
-	var head := MeshInstance3D.new()
-	var hm := SphereMesh.new()
-	hm.radius = 0.1
-	hm.height = 0.2
-	head.mesh = hm
-	head.material_override = _head_mat
-	head.position.y = 0.66
-	g.add_child(body)
-	g.add_child(head)
+	ColonyArt.populate_colonist(g, "settler", 0, {})
 	return g
 
 func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: float = 0.016) -> void:
+	_world_ref = world
 	if _built_sid != sid:
 		rebuild(screen.session, sid, screen.data)
 	var sector: Sector = world.get_sector(sid)
 	if sector == null:
 		return
 	_pick_sector = sector
+	# Сначала здания/метки (и карта клеток зданий), затем фигурки: колонист,
+	# стоящий в руднике или у ратуши, сразу получает визуальный сдвиг ко входу.
+	_sync_structures(world, sid)
+	_animate_structures()
 	var seen: Dictionary = {}
 	for uid: int in world.units:
 		var u: Unit = world.units[uid] as Unit
@@ -651,7 +613,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 			n2.queue_free()
 		_unit_nodes.erase(uid3)
 		_disp_pos.erase(uid3)
-	_sync_structures(world, sid)
+		_combat_flash.erase(uid3)
 	for ring: MeshInstance3D in _sel_rings:
 		ring.visible = false
 	var ring_idx: int = 0
@@ -680,7 +642,8 @@ func _selection_ring_at(index: int) -> MeshInstance3D:
 	return _sel_rings[index]
 
 func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) -> void:
-	var frac: float = clampf(u.move_progress, 0.0, 1.0) if u.is_moving() else 0.0
+	var moving: bool = u.is_moving()
+	var frac: float = clampf(u.move_progress, 0.0, 1.0) if moving else 0.0
 	var world_ref: WorldState = screen.session.world if screen != null and screen.session != null else null
 	var us: Sector = world_ref.get_sector(u.sector_id) if world_ref != null else sector
 	if us == null:
@@ -689,13 +652,18 @@ func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) ->
 	var h0: float = _column_h(us, u.cell.x, u.cell.y, _built_data)
 	# Этап D: интерполируем МИРОВЫЕ координаты между центром текущего гекса и следующего.
 	# Раньше x,z стояли в центре текущего гекса до входа в следующий — фигурка «перескакивала».
+	# P2-4: если клетка занята зданием (шахта/ратуша), фигурка визуально становится
+	# ко входу, а не внутрь модели. Позиция в симуляции не меняется.
+	var off_a: Vector3 = _unit_cell_offset(u.sector_id, u.cell)
 	var wa: Vector3 = _world_of(float(u.cell.x), float(u.cell.y)) - _mid + shift
-	var target: Vector3 = Vector3(wa.x, h0 * STEP, wa.z)
-	if u.is_moving():
+	var target: Vector3 = Vector3(wa.x + off_a.x, h0 * STEP, wa.z + off_a.z)
+	var wb: Vector3 = wa
+	if moving:
 		var nc: Vector2i = u.next_cell()
-		var wb: Vector3 = _world_of(float(nc.x), float(nc.y)) - _mid + shift
+		wb = _world_of(float(nc.x), float(nc.y)) - _mid + shift
+		var off_b: Vector3 = _unit_cell_offset(u.sector_id, nc)
 		var h1: float = _column_h(us, nc.x, nc.y, _built_data)
-		target = Vector3(lerpf(wa.x, wb.x, frac), lerpf(h0, h1, frac) * STEP, lerpf(wa.z, wb.z, frac))
+		target = Vector3(lerpf(wa.x + off_a.x, wb.x + off_b.x, frac), lerpf(h0, h1, frac) * STEP, lerpf(wa.z + off_a.z, wb.z + off_b.z, frac))
 	# Этап D: несколько колонистов одного гекса расходятся по кольцу, чтобы не сливаться в одну фигурку.
 	var here: SectorCell = us.cell_at_vec(u.cell)
 	if here != null and here.unit_ids.size() > 1:
@@ -710,9 +678,207 @@ func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) ->
 		cur = (_disp_pos[key] as Vector3).lerp(target, clampf(delta * 7.0, 0.0, 1.0))
 	_disp_pos[key] = cur
 	node.position = cur
-	# Лёгкий «шаг» в такт движению — маскирует дискретные тики симуляции.
-	if u.is_moving():
-		node.position.y += absf(sin(float(Time.get_ticks_msec()) * 0.009 + float(key % 10) * 1.7)) * 0.05
+	# Внешность по основной роли/приоритету + экипировке. Пересобираем только при
+	# смене роли/экипировки (обычно один раз), а не каждый кадр.
+	var quick_index: int = -1
+	if world_ref != null:
+		var own: Array[Unit] = world_ref.units_of(u.owner)
+		quick_index = own.find(u)
+	var role: String = ColonyArt.role_for_unit(u, quick_index)
+	var eq: Dictionary = u.equipment if u.equipment != null else {}
+	var variant: int = int(absi(u.id) * 7 + 3) % 24
+	var look_sig: String = "%s|%s|%s|%s|%s|%d" % [role, String(eq.get("weapon", "")), String(eq.get("armour", "")), String(eq.get("tool", "")), String(eq.get("headwear", "")), variant]
+	if not node.has_meta("colony_look") or String(node.get_meta("colony_look")) != look_sig:
+		ColonyArt.populate_colonist(node, role, variant, eq)
+		node.set_meta("colony_look", look_sig)
+		node.set_meta("colony_cargo", "")
+	_refresh_unit_cargo(node, u)
+	# Плавный разворот: в движении — по направлению шага, на работе — к цели приказа.
+	var want_yaw: float = node.rotation.y
+	var sleeping_now: bool = (not moving) and (u.order_kind == Unit.ORDER_SLEEP or u.order_kind == Unit.ORDER_REST)
+	if moving:
+		var d: Vector3 = wb - wa
+		if d.length_squared() > 0.0004:
+			want_yaw = atan2(d.x, d.z)
+	elif not sleeping_now and u.order_cell.x >= 0 and u.order_cell.y >= 0 and u.order_kind != "":
+		var face_w: Vector3 = _world_of(float(u.order_cell.x), float(u.order_cell.y)) - _mid + shift
+		var fdir: Vector3 = Vector3(face_w.x - cur.x, 0.0, face_w.z - cur.z)
+		if fdir.length_squared() > 0.0025:
+			want_yaw = atan2(fdir.x, fdir.z)
+	node.rotation.y = lerp_angle(node.rotation.y, want_yaw, clampf(delta * 9.0, 0.0, 1.0))
+	# Бой: оранжево-красное кольцо; короткий «хвост» не даёт подсветке мигать по тикам.
+	var now_ms: int = Time.get_ticks_msec()
+	if u.in_combat:
+		_combat_flash[key] = now_ms + 1400
+	var flash: bool = _combat_flash.has(key) and now_ms < int(_combat_flash[key])
+	var fighting: bool = u.in_combat or flash or u.order_kind == Unit.ORDER_ATTACK or u.order_kind == Unit.ORDER_ATTACK_MOVE
+	_animate_unit(node, u, role, moving, sleeping_now, fighting)
+
+
+## Визуальный сдвиг колониста на клетке здания (не меняет u.cell/симуляцию).
+func _unit_cell_offset(sid: int, cell: Vector2i) -> Vector3:
+	if cell.x < 0 or cell.y < 0:
+		return Vector3.ZERO
+	var k: String = "%d:%d:%d" % [sid, cell.x, cell.y]
+	if _building_cells.has(k):
+		return ColonyArt.unit_offset(String(_building_cells[k]))
+	# Клетка ресурса (дерево/камень/золото): дерево/глыба стоит в центре гекса и
+	# перекрывает фигурку. Визуально ставим колониста чуть спереди-справа — так
+	# видны и сборщик, и его анимация работы. Симуляция по-прежнему в центре клетки.
+	if _world_ref != null:
+		var sec: Sector = _world_ref.get_sector(sid)
+		if sec != null:
+			var c: SectorCell = sec.cell_at_vec(cell)
+			if c != null and c.resource != "" and c.amount > 0.0:
+				return Vector3(0.34, 0.0, 0.27)
+	return Vector3.ZERO
+
+
+## Цвет груза: из data/resources.json (если доступно), иначе запасной по типу.
+func _carry_color(res_id: String) -> Color:
+	if _built_data != null and res_id != "":
+		var e: Dictionary = _built_data.resource_entry(res_id)
+		if e.has("color"):
+			var s: String = str(e.get("color", ""))
+			if s != "":
+				return Color(s)
+	return ColonyArt.cargo_color(res_id)
+
+
+## Пересобрать груз в руках только при смене типа/количества/вместимости.
+func _refresh_unit_cargo(node: Node3D, u: Unit) -> void:
+	var sig: String = ""
+	if u.carry_amount > 0:
+		sig = "%s|%d|%d" % [u.carry_type, u.carry_amount, u.carry_capacity]
+	if node.has_meta("colony_cargo") and String(node.get_meta("colony_cargo")) == sig:
+		return
+	ColonyArt.set_cargo(node, u.carry_type if u.carry_amount > 0 else "", u.carry_amount, u.carry_capacity, _carry_color(u.carry_type))
+	node.set_meta("colony_cargo", sig)
+
+
+func _is_work_order(kind: String) -> bool:
+	return kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_MINE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_TEACH or kind == Unit.ORDER_HAUL
+
+
+## Процедурная анимация фигурки (без Physics): шаг ногами и покачивание при ходьбе,
+## взмахи руками при работе, наклон и «z Z» во сне, боевая стойка и пульсация кольца.
+## node.position не трогаем (кольца выделения и попадание мыши остаются на месте).
+func _animate_unit(node: Node3D, u: Unit, role: String, moving: bool, sleeping: bool, fighting: bool) -> void:
+	var rig: Node3D = node.get_node_or_null("Rig") as Node3D
+	if rig == null:
+		return
+	var leg_l: Node3D = rig.get_node_or_null("LegL") as Node3D
+	var leg_r: Node3D = rig.get_node_or_null("LegR") as Node3D
+	var arm_l: Node3D = rig.get_node_or_null("ArmL") as Node3D
+	var arm_r: Node3D = rig.get_node_or_null("ArmR") as Node3D
+	var ring: MeshInstance3D = node.get_node_or_null("CombatRing") as MeshInstance3D
+	var zzz: Label3D = node.get_node_or_null("SleepZ") as Label3D
+	var t: float = float(Time.get_ticks_msec()) * 0.001
+	var phase: float = t * 8.8 + float(int(absi(u.id)) % 13) * 0.73
+	var wob: float = float(int(absi(u.id)) % 7) * 0.4
+	var has_cargo: bool = u.carry_amount > 0
+	var working: bool = (not moving) and (not sleeping) and (not fighting) and _is_work_order(u.order_kind)
+	# Сброс прошлого кадра.
+	rig.position = Vector3.ZERO
+	rig.rotation = Vector3.ZERO
+	if leg_l != null:
+		leg_l.rotation = Vector3.ZERO
+	if leg_r != null:
+		leg_r.rotation = Vector3.ZERO
+	# Базовая стойка: воин держит меч и щит наготове; с грузом обе руки поддерживают ношу.
+	var ax_l: float = 0.0
+	var az_l: float = -0.157
+	var ax_r: float = 0.0
+	var az_r: float = 0.157
+	if role == "warrior":
+		ax_l = -0.52
+		az_l = -0.10
+		ax_r = -0.82
+		az_r = 0.07
+	if has_cargo and not sleeping:
+		ax_l = -1.04
+		ax_r = -1.04
+		az_l = 0.24
+		az_r = -0.24
+	if moving:
+		# Ходьба: шаг ногами, противоход рук, лёгкий крен и подпрыгивание корпуса.
+		rig.position.y = absf(sin(phase)) * 0.034
+		rig.rotation.x = 0.075
+		if leg_l != null:
+			leg_l.rotation.x = sin(phase) * 0.58
+		if leg_r != null:
+			leg_r.rotation.x = -sin(phase) * 0.58
+		if has_cargo:
+			ax_l += sin(phase * 2.0) * 0.06
+			ax_r += sin(phase * 2.0) * 0.06
+		elif role == "warrior":
+			ax_r += sin(phase) * 0.08
+			ax_l -= sin(phase) * 0.05
+		else:
+			ax_l = -sin(phase) * 0.52
+			ax_r = sin(phase) * 0.52
+	elif sleeping:
+		# Сон/отдых: наклон корпуса, опущенные руки, иконка «z Z».
+		rig.rotation.z = 0.34
+		rig.rotation.x = -0.05
+		rig.position.y = -0.045
+		if leg_l != null:
+			leg_l.rotation.x = 0.14
+		if leg_r != null:
+			leg_r.rotation.x = -0.06
+		if not has_cargo:
+			ax_l = -0.25
+			ax_r = -0.25
+	elif fighting:
+		# Бой: широкая стойка, замах вооружённой руки, пульсирующее кольцо.
+		rig.position.y = absf(sin(t * 6.2 + wob)) * 0.014
+		rig.rotation.x = 0.055
+		if leg_l != null:
+			leg_l.rotation.z = -0.14
+		if leg_r != null:
+			leg_r.rotation.z = 0.14
+		if not has_cargo:
+			ax_r = -1.50 + sin(t * 7.2 + wob) * 0.55
+			ax_l = -1.00 + sin(t * 7.2 + wob + 0.7) * 0.12
+			az_r = 0.10
+			az_l = -0.12
+	elif working:
+		# Работа: корпус слегка покачивается, руки делают короткие рабочие движения.
+		rig.position.y = 0.008 + sin(t * 5.0 + wob) * 0.014
+		rig.rotation.x = 0.06
+		rig.rotation.y = sin(t * 2.3 + wob) * 0.09
+		if leg_l != null:
+			leg_l.rotation.x = 0.10
+		if leg_r != null:
+			leg_r.rotation.x = -0.10
+		if has_cargo:
+			ax_l += sin(t * 5.0 + wob) * 0.05
+			ax_r += sin(t * 5.0 + wob) * 0.05
+		else:
+			ax_r = -0.78 + sin(t * 5.8 + wob) * 0.58
+			ax_l = -0.42 + sin(t * 5.8 + wob + 0.9) * 0.32
+	else:
+		# Покой: дыхание и едва заметное покачивание.
+		rig.position.y = sin(t * 1.9 + wob) * 0.009
+		rig.rotation.y = sin(t * 0.7 + wob) * 0.025
+		if not has_cargo:
+			ax_l += sin(t * 1.5 + wob) * 0.035
+			ax_r += -sin(t * 1.5 + wob) * 0.035
+	if arm_l != null:
+		arm_l.rotation = Vector3(ax_l, 0.0, az_l)
+	if arm_r != null:
+		arm_r.rotation = Vector3(ax_r, 0.0, az_r)
+	if ring != null:
+		ring.visible = fighting
+		if fighting:
+			var pulse: float = 1.0 + sin(t * 6.0 + phase) * 0.055
+			ring.scale = Vector3(pulse, 1.0, pulse)
+		else:
+			ring.scale = Vector3.ONE
+	if zzz != null:
+		zzz.visible = sleeping
+		if sleeping:
+			zzz.position = Vector3(0.20, 0.99 + sin(t * 1.6 + wob) * 0.035, 0.0)
 
 ## Экранная позиция фигурки юнита (для рамки выделения в 3D).
 func unit_screen_pos(uid: int) -> Vector2:
@@ -737,7 +903,9 @@ func set_build_preview(type_id: String, cell: Vector2i, valid: bool) -> void:
 		for old: Node in _build_ghost.get_children():
 			_build_ghost.remove_child(old)
 			old.queue_free()
-		var preview: Node3D = _make_building_mesh(type_id, false)
+		# Призрак стройки — полная модель здания в полупрозрачной зелёной/красной заливке:
+		# так игрок видит, что именно и куда ставит (раньше был общий домик/плита).
+		var preview: Node3D = _make_building_mesh(type_id, true)
 		_tint_ghost(preview, valid)
 		_build_ghost.add_child(preview)
 		_ghost_key = key

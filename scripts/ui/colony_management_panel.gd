@@ -27,6 +27,7 @@ var _sector_id: int = -1
 
 var _header_btn: Button = null
 var _body: VBoxContainer = null
+var _scroll: ScrollContainer = null
 var _tabs_row: HBoxContainer = null
 var _tab_buttons: Dictionary = {}
 var _production_box: VBoxContainer = null
@@ -78,6 +79,7 @@ func _build() -> void:
 
 	# P0 из UI-ревью: содержимое прокручивается, футер сообщений всегда виден.
 	var scroll: ScrollContainer = ScrollContainer.new()
+	_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size = Vector2(INNER_W + 16.0, 500.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -201,6 +203,11 @@ func _apply_open_state() -> void:
 	_header_btn.text = "Колония: производство и наука  %s" % ("▾" if _open else "▸")
 	if _body != null:
 		_body.visible = _open
+	# В свёрнутой панели не оставляем пустую высокую область прокрутки.
+	if _scroll != null:
+		_scroll.visible = _open
+	if _feedback_label != null and not _open:
+		_feedback_label.visible = false
 
 
 func _on_tab_pressed(mode: String) -> void:

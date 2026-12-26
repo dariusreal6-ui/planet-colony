@@ -23,6 +23,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_mine_extraction() and ok
 	ok = _test_dismantle_building() and ok
 	ok = _test_world_gen_settings() and ok
+	ok = _test_worldgen_integration() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -814,7 +815,65 @@ static func _test_world_gen_settings() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 16. UI панели управления
+# ---------------------------------------------------------------- 16. R: генератор учитывает настройки мира
+
+static func _test_worldgen_integration() -> bool:
+	var t: MiniTest = MiniTest.new("Генерация мира: WorldGenSettings подключены к PlanetGenerator")
+	var data: GameData = GameData.get_instance()
+	var s: WorldGenSettings = WorldGenSettings.from_dict({
+		"world_seed": 20261225, "resource_hexes_per_sector": 2, "resource_amount_min": 0.3,
+		"resource_amount_max": 0.7, "max_resource_types_per_sector": 2,
+		"forest_frequency": 1.0, "forest_cluster": 0.55,
+	})
+	var p: Planet = PlanetGenerator.generate(s.world_seed, data, s)
+	var p2: Planet = PlanetGenerator.generate(s.world_seed, data, s)
+	var same: bool = true
+	for si: int in range(p.sectors.size()):
+		for ci: int in range(p.sectors[si].cells.size()):
+			var ca: SectorCell = p.sectors[si].cells[ci]
+			var cb: SectorCell = p2.sectors[si].cells[ci]
+			if ca.terrain != cb.terrain or ca.resource != cb.resource or absf(ca.amount - cb.amount) > 1e-6:
+				same = false
+	t.check(same, "одинаковый seed + настройки дают одинаковую планету")
+	var noncap_ok: bool = true
+	var types_ok: bool = true
+	var stock_ok: bool = true
+	for sec: Sector in p.sectors:
+		var cnt: int = 0
+		var types: Dictionary = {}
+		for c: SectorCell in sec.cells:
+			if c.resource != "":
+				cnt += 1
+				types[c.resource] = true
+				if not sec.is_capital and (c.amount < c.max_amount * 0.3 - 1e-4 or c.amount > c.max_amount * 0.7 + 1e-4):
+					stock_ok = false
+		if types.size() > 2:
+			types_ok = false
+		if not sec.is_capital and cnt > 2:
+			noncap_ok = false
+	t.check(noncap_ok, "нестоличные сектора: не более 2 ресурсных гексов согласно настройке")
+	t.check(types_ok, "в каждом секторе не более 2 разных типов ресурсов")
+	t.check(stock_ok, "запас случайных ресурсных гексов в диапазоне 30–70% от cell_max")
+	t.check(p.capital_sector().total_resource("wood") > 0.0 and p.capital_sector().total_resource("iron") > 0.0, "столица по-прежнему гарантированно получает дерево и железо")
+	var hi: WorldGenSettings = WorldGenSettings.from_dict({"world_seed": 20261225, "forest_frequency": 2.0, "forest_cluster": 0.2})
+	var lo: WorldGenSettings = WorldGenSettings.from_dict({"world_seed": 20261225, "forest_frequency": 0.2, "forest_cluster": 0.9})
+	var ph: Planet = PlanetGenerator.generate(hi.world_seed, data, hi)
+	var pl: Planet = PlanetGenerator.generate(lo.world_seed, data, lo)
+	var fh: int = 0
+	var fl: int = 0
+	for sec2: Sector in ph.sectors:
+		for c2: SectorCell in sec2.cells:
+			if c2.terrain == "forest":
+				fh += 1
+	for sec3: Sector in pl.sectors:
+		for c3: SectorCell in sec3.cells:
+			if c3.terrain == "forest":
+				fl += 1
+	t.check(fh > fl, "высокая частота лесов даёт больше лесных клеток (%d > %d)" % [fh, fl])
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 17. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
