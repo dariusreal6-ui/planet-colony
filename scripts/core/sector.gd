@@ -3,7 +3,10 @@ extends RefCounted
 ## Сектор планеты: сетка клеток, биом, ресурсы, угроза, соседи.
 
 var id: int = 0
+## Координаты в упаковке секторов (columns x rows, offset-координаты таблицы).
 var grid_pos: Vector2i = Vector2i.ZERO
+## Этап 4: аксиальные координаты сектора на гексагональной карте (q, r).
+var hex_pos: Vector2i = Vector2i.ZERO
 var biome: String = "plains"
 var width: int = 0
 var height: int = 0

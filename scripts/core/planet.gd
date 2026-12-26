@@ -20,6 +20,22 @@ func sector_at(col: int, row: int) -> Sector:
 	return sectors[row * columns + col]
 
 
+## Этап 4: сектор по аксиальным координатам гекса (q, r). null — такого сектора нет.
+func sector_at_hex(hex: Vector2i) -> Sector:
+	for s: Sector in sectors:
+		if s.hex_pos == hex:
+			return s
+	return null
+
+
+## Этап 4: аксиальные координаты всех секторов (для гексагональной отрисовки карты).
+func hexes() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for s: Sector in sectors:
+		out.append(s.hex_pos)
+	return out
+
+
 func get_sector(sector_id: int) -> Sector:
 	if sector_id < 0 or sector_id >= sectors.size():
 		return null

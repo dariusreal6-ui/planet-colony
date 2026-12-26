@@ -1,9 +1,11 @@
 class_name GlobalMapScreen
 extends Control
-## Глобальная карта планеты (этап 6, фаза визуала): сетка секторов, биомные тайлы
-## (кэшированные 32x32 текстуры VisualAssets с 3 вариациями), цвет границы по фракции
-## владельца, маркер поселения, туман (неразведанные сектора затемнены), подпись под
-## курсором. Меню ПКМ строится ТОЛЬКО из session.commands.query_actions(player, sector):
+## Глобальная карта планеты (этап 6, фаза визуала): гексагональная сетка секторов
+## (этап 4 — аксиальные координаты HexGrid, pointy-top гексы, процедурная заливка
+## биомным цветом и детерминированными пятнами), цвет границы по фракции владельца,
+## маркер поселения, туман (неразведанные сектора затемнены), подпись под курсором.
+## Карта занимает не менее 70% высоты окна (MAP_FILL_H = 0.80). Меню ПКМ строится ТОЛЬКО из
+## session.commands.query_actions(player, sector):
 ## UI не решает, что доступно — только показывает {action, enabled, reason} и отправляет
 ## выбранное действие командой в CommandQueue (мир меняется только командами).
 ## Отрисовка и меню НИЧЕГО не пишут в WorldState.
@@ -11,7 +13,10 @@ extends Control
 signal enter_colony_requested(sector_id: int)
 signal back_requested
 
-const SECTOR_PX: float = 148.0
+## Этап 4: карта планеты занимает 80% высоты окна (требование — не менее 70%).
+const MAP_FILL_H: float = 0.80
+## И по ширине не выходит за 92% окна.
+const MAP_FILL_W: float = 0.92
 const HUD_HEIGHT: int = 54
 const ZOOM_MIN: float = 0.7
 const ZOOM_MAX: float = 2.0
@@ -89,6 +94,9 @@ var _press_pos: Vector2 = Vector2.ZERO
 var _last_click_sector: int = -1
 var _last_click_time: float = -100.0
 var _now: float = 0.0
+## Этап 4: общий ValueNoise карты (один на seed планеты) — пятна на гексах (вид).
+var _noise_cache_seed: int = -1
+var _noise_cache: ValueNoise = null
 
 
 func setup(p_session: GameSession, p_faction: String = "human", p_selection: SelectionModel = null) -> void:
@@ -207,46 +215,73 @@ func _notification(what: int) -> void:
 
 # ---------------------------------------------------------------- Координаты карты
 
-func _sector_px() -> float:
-	var m: Dictionary = data.visual_cfg("map", {}) as Dictionary
-	var base: float = SECTOR_PX if m.is_empty() else float(m.get("sector_px", SECTOR_PX))
-	return base * _zoom
+## Размер окна в пикселях: размер канваса, а если его ещё нет (headless) — окно.
+func _view_size() -> Vector2:
+	var v: Vector2 = _canvas.size if _canvas != null else Vector2.ZERO
+	if v.x <= 1.0 or v.y <= 1.0:
+		v = get_viewport_rect().size
+	if v.x <= 1.0 or v.y <= 1.0:
+		v = Vector2(1280.0, 720.0)
+	return v
 
 
-func _map_origin() -> Vector2:
-	if _canvas == null:
-		return Vector2.ZERO
+## Этап 4: радиус описанной окружности гекса (s). Подбирается так, чтобы вся карта
+## целиком занимала MAP_FILL_H (80%) высоты окна, но не шире MAP_FILL_W (92%).
+## Масштаб колесом (_zoom) умножает размер.
+func _hex_radius() -> float:
+	if session == null or session.world == null or session.world.planet == null:
+		return 32.0
 	var planet: Planet = session.world.planet
-	var sp: float = _sector_px()
-	var size_now: Vector2 = Vector2(float(planet.columns) * sp, float(planet.rows) * sp)
-	var center: Vector2 = Vector2(_canvas.size.x * 0.5, _canvas.size.y * 0.5 + HUD_HEIGHT * 0.5) + _cam_pan
-	return center - size_now * 0.5
+	if planet.sectors.is_empty():
+		return 32.0
+	var unit: Vector2 = HexGrid.bounds(planet.hexes(), 1.0).size
+	var vs: Vector2 = _view_size()
+	var avail_h: float = maxf(vs.y * MAP_FILL_H, 120.0)
+	var avail_w: float = maxf(vs.x * MAP_FILL_W, 120.0)
+	var s: float = minf(avail_h / maxf(unit.y, 0.001), avail_w / maxf(unit.x, 0.001))
+	return maxf(16.0, s * _zoom)
 
 
+## Точка экрана, в которую попадает центр габаритов карты (с учётом HUD и панорамы).
+func _hex_origin() -> Vector2:
+	var vs: Vector2 = _view_size()
+	return Vector2(vs.x * 0.5, vs.y * 0.5 + float(HUD_HEIGHT) * 0.5) + _cam_pan
+
+
+## Центр гекса сектора на экране.
+func _sector_center(sector: Sector) -> Vector2:
+	var planet: Planet = session.world.planet
+	var s: float = _hex_radius()
+	var mid: Vector2 = HexGrid.bounds(planet.hexes(), s).get_center()
+	return _hex_origin() + HexGrid.to_pixel(sector.hex_pos, s) - mid
+
+
+## Габаритный прямоугольник гекса сектора (используется для проверки видимости и тестами).
 func _sector_rect(sector: Sector) -> Rect2:
-	var sp: float = _sector_px()
-	return Rect2(_map_origin() + Vector2(float(sector.grid_pos.x) * sp, float(sector.grid_pos.y) * sp), Vector2(sp, sp))
+	var hs: Vector2 = HexGrid.hex_size_px(_hex_radius())
+	return Rect2(_sector_center(sector) - hs * 0.5, hs)
 
 
+## Сектор под точкой экрана: обратное преобразование пиксели -> аксиальные координаты.
 func _sector_at(pos: Vector2) -> int:
-	var planet: Planet = session.world.planet
-	var sp: float = _sector_px()
-	var local: Vector2 = pos - _map_origin()
-	var gx: int = int(floor(local.x / sp))
-	var gy: int = int(floor(local.y / sp))
-	if gx < 0 or gy < 0 or gx >= planet.columns or gy >= planet.rows:
+	if session == null or session.world == null or session.world.planet == null:
 		return -1
-	var sector: Sector = planet.sector_at(gx, gy)
+	var planet: Planet = session.world.planet
+	var s: float = _hex_radius()
+	var mid: Vector2 = HexGrid.bounds(planet.hexes(), s).get_center()
+	var local: Vector2 = pos - _hex_origin() + mid
+	var hex: Vector2i = HexGrid.from_pixel(local, s)
+	var sector: Sector = planet.sector_at_hex(hex)
 	return sector.id if sector != null else -1
 
 
 func _clamp_pan() -> void:
-	if _canvas == null or session.world.planet == null:
+	if _canvas == null or session == null or session.world == null or session.world.planet == null:
 		return
 	var planet: Planet = session.world.planet
-	var sp: float = _sector_px()
-	var half: Vector2 = Vector2(float(planet.columns) * sp, float(planet.rows) * sp) * 0.5
-	var lim: Vector2 = Vector2(maxf(half.x, _canvas.size.x * 0.3), maxf(half.y, _canvas.size.y * 0.3))
+	var vs: Vector2 = _view_size()
+	var half: Vector2 = HexGrid.bounds(planet.hexes(), _hex_radius()).size * 0.5
+	var lim: Vector2 = Vector2(maxf(half.x, vs.x * 0.3), maxf(half.y, vs.y * 0.3))
 	_cam_pan.x = clampf(_cam_pan.x, -lim.x, lim.x)
 	_cam_pan.y = clampf(_cam_pan.y, -lim.y, lim.y)
 
@@ -332,6 +367,41 @@ func select_sector(sector_id: int) -> void:
 
 # ---------------------------------------------------------------- Отрисовка
 
+## Замкнутый контур гекса (точки полигона + первая в конце): draw_polyline в Godot 4
+## сам не замыкает фигуру.
+func _hex_outline(pts: PackedVector2Array) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array()
+	for p: Vector2 in pts:
+		out.append(p)
+	if not pts.is_empty():
+		out.append(pts[0])
+	return out
+
+
+## Этап 4: процедурный цвет гекса — биомный цвет с детерминированной поправкой
+## яркости (без глобальных rand; от seed и координат гекса) и мягкими пятнами
+## (ValueNoise в координатах гекса — не зависят от панорамы и масштаба).
+## Ничего не пишет в мир: это вид.
+func _hex_fill(sec: Sector, world_seed: int) -> Color:
+	var base: Color = VisualAssets.biome_color(data, sec.biome)
+	var n: ValueNoise = _map_noise(world_seed)
+	# Гексагональные координаты в пикселях при s = 1: пятна плавно переходят
+	# с гекса на соседний гекс и не «плывут» при сдвиге камеры.
+	var hp: Vector2 = HexGrid.to_pixel(sec.hex_pos, 1.0)
+	var blot: float = n.fbm(hp.x * 0.22, hp.y * 0.22, 3)
+	var tint: float = (blot - 0.5) * 0.32
+	var shade: float = 0.94 + float(VisualAssets.variant_for(world_seed, sec.hex_pos.x, sec.hex_pos.y, sec.id)) * 0.03
+	var c: Color = base.lightened(clampf(tint * 0.6, 0.0, 0.25)) if tint >= 0.0 else base.darkened(clampf(-tint * 0.6, 0.0, 0.25))
+	return Color(clampf(c.r * shade, 0.0, 1.0), clampf(c.g * shade, 0.0, 1.0), clampf(c.b * shade, 0.0, 1.0), 1.0)
+
+
+func _map_noise(world_seed: int) -> ValueNoise:
+	if _noise_cache == null or _noise_cache_seed != world_seed:
+		_noise_cache = ValueNoise.new(world_seed ^ 0x51ED)
+		_noise_cache_seed = world_seed
+	return _noise_cache
+
+
 func _draw_map() -> void:
 	if session == null or _canvas == null:
 		return
@@ -342,58 +412,55 @@ func _draw_map() -> void:
 	if planet == null:
 		return
 	var world_seed: int = planet.seed_value
-	var tile_px: float = 32.0
 	var view: Rect2 = Rect2(Vector2.ZERO, gs.size)
+	var s: float = _hex_radius()
+	var bw: float = float((data.visual_cfg("map", {}) as Dictionary).get("border_width", 4))
+	var font: Font = ThemeDB.fallback_font
 
 	for sec: Sector in planet.sectors:
-		var rect: Rect2 = _sector_rect(sec).grow(-2.0)
+		var rect: Rect2 = _sector_rect(sec)
 		if not view.intersects(rect):
 			continue
 		var known: bool = w.is_sector_known(LOCAL_PLAYER, sec.id)
-		# --- Биомные тайлы: кэшированные текстуры 32x32, 3 вариации ---
-		var cols_n: int = maxi(1, int(ceil(rect.size.x / tile_px)))
-		var rows_n: int = maxi(1, int(ceil(rect.size.y / tile_px)))
-		for ty: int in range(rows_n):
-			for tx: int in range(cols_n):
-				var v: int = VisualAssets.variant_for(world_seed, tx + sec.grid_pos.x * 7, ty + sec.grid_pos.y * 5, sec.id)
-				var tex: Texture2D = VisualAssets.biome_tile(data, sec.biome, v)
-				var tr: Rect2 = Rect2(rect.position + Vector2(float(tx), float(ty)) * tile_px, Vector2(tile_px, tile_px))
-				gs.draw_texture_rect(tex, tr.intersection(rect), false)
+		var center: Vector2 = _sector_center(sec)
+		var pts: PackedVector2Array = HexGrid.polygon(center, s)
+		var outline: PackedVector2Array = _hex_outline(pts)
+
+		# --- Заливка гекса: биомный цвет + детерминированные пятна ---
+		gs.draw_colored_polygon(pts, _hex_fill(sec, world_seed))
 
 		# --- Затемнение неразведанного (туман) ---
 		if not known:
-			gs.draw_rect(rect, Color(0.02, 0.03, 0.07, 0.62))
+			gs.draw_colored_polygon(pts, Color(0.02, 0.03, 0.07, 0.62))
 
 		# --- Граница фракции владельца (цвет из factions.json) ---
-		var bw: float = float((data.visual_cfg("map", {}) as Dictionary).get("border_width", 4))
 		if sec.owner != 0:
 			var fid: String = VisualAssets.faction_for_owner(w, sec.owner, faction_id)
-			gs.draw_rect(rect.grow(-bw * 0.5), data.faction_color(fid), false, bw)
-		gs.draw_rect(rect, Color(UiTheme.PANEL_BORDER, 0.55), false, 1.0)
+			gs.draw_polyline(outline, data.faction_color(fid), bw, true)
+		gs.draw_polyline(outline, Color(UiTheme.PANEL_BORDER, 0.55), 1.0, true)
 
-		# --- Поселение: тень + маркер ---
+		# --- Поселение: тень + маркер + имя ---
 		var colony: Colony = w.colony_in_sector(sec.id)
 		if colony != null:
 			var fid2: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
 			var col: Color = data.faction_color(fid2)
-			var mc: Vector2 = rect.get_center()
-			gs.draw_texture_rect(VisualAssets.shadow_texture(48, 18), Rect2(mc + Vector2(-22.0, 8.0), Vector2(44, 16)), false)
+			gs.draw_texture_rect(VisualAssets.shadow_texture(48, 18), Rect2(center + Vector2(-22.0, 8.0), Vector2(44, 16)), false)
 			var mk: Texture2D = VisualAssets.marker_texture(col)
-			gs.draw_texture_rect(mk, Rect2(mc - Vector2(18, 18), Vector2(36, 36)), false)
-			gs.draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, rect.size.y - 8.0),
+			gs.draw_texture_rect(mk, Rect2(center - Vector2(18, 18), Vector2(36, 36)), false)
+			gs.draw_string(font, rect.position + Vector2(6.0, rect.size.y - 8.0),
 				colony.name if colony.name != "" else "Поселение %d" % colony.id, HORIZONTAL_ALIGNMENT_LEFT,
 				rect.size.x - 12.0, 13, Color("#ffe8a3"))
 
 		# --- Подписи сектора ---
-		gs.draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 16.0), "%d" % (sec.id + 1),
+		gs.draw_string(font, rect.position + Vector2(6.0, 16.0), "%d" % (sec.id + 1),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.75))
 		if sec.is_capital:
-			gs.draw_string(ThemeDB.fallback_font, rect.position + Vector2(6.0, 30.0), "★",
+			gs.draw_string(font, rect.position + Vector2(6.0, 30.0), "★",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ffd166"))
 		if sec.id == _selected_sector:
-			gs.draw_rect(rect.grow(2.0), Color.WHITE, false, 2.5)
+			gs.draw_polyline(_hex_outline(HexGrid.polygon(center, s + 2.0)), Color.WHITE, 2.5, true)
 		if sec.id == _hover_sector:
-			gs.draw_rect(rect, Color(UiTheme.ACCENT, 0.9), false, 2.0)
+			gs.draw_polyline(outline, Color(UiTheme.ACCENT, 0.9), 2.0, true)
 
 	# --- Подсказка под курсором ---
 	if _hover_sector >= 0:

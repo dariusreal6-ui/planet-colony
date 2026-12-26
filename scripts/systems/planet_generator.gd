@@ -20,10 +20,13 @@ static func generate(p_seed: int, data: GameData) -> Planet:
 	var biome_ids: Array[String] = data.biome_ids()
 
 	# 1) Секторы: биом, угроза, соседи.
+	# Этап 4: сектора лежат на гексагональной сетке (аксиальные координаты q, r),
+	# а упаковка в таблицу columns x rows остаётся только для номера сектора.
 	for i: int in range(count):
 		var s: Sector = Sector.new()
 		s.id = i
 		s.grid_pos = Vector2i(i % cols, i / cols)
+		s.hex_pos = HexGrid.offset_to_axial(s.grid_pos.x, s.grid_pos.y)
 		s.width = planet.width
 		s.height = planet.height
 		var weights: Array = []
@@ -35,9 +38,11 @@ static func generate(p_seed: int, data: GameData) -> Planet:
 		s.threat = clampf(base_threat * (0.6 + 0.8 * rng.randf()), 0.0, 1.0)
 		planet.sectors.append(s)
 
+	# Соседи — по шести направлениям гекса (этап 4). Соседство симметрично:
+	# если t рядом с s, то s рядом с t (проверяется тестом).
 	for s: Sector in planet.sectors:
-		for dir: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			var n: Sector = planet.sector_at(s.grid_pos.x + dir.x, s.grid_pos.y + dir.y)
+		for dir: Vector2i in HexGrid.DIRECTIONS:
+			var n: Sector = planet.sector_at_hex(s.hex_pos + dir)
 			if n != null:
 				s.neighbors.append(n.id)
 
@@ -64,8 +69,9 @@ static func generate(p_seed: int, data: GameData) -> Planet:
 
 
 ## Столица — периферийный сектор с наименьшей угрозой (не в центре сетки секторов).
+## Этап 4: центр и расстояния — в гексагональной геометрии (пиксели для радиуса 1.0).
 static func _pick_capital_sector(planet: Planet, rng: DetRng) -> int:
-	var center: Vector2 = Vector2(float(planet.columns - 1) * 0.5, float(planet.rows - 1) * 0.5)
+	var center: Vector2 = HexGrid.bounds(planet.hexes(), 1.0).get_center()
 	var max_dist: float = maxf(center.length(), 0.001)
 	var candidates: Array[Sector] = []
 	for s: Sector in planet.sectors:
@@ -78,13 +84,13 @@ static func _pick_capital_sector(planet: Planet, rng: DetRng) -> int:
 	# Секторы не ближе 55% радиуса от центра.
 	var far: Array[Sector] = []
 	for s: Sector in candidates:
-		if Vector2(s.grid_pos).distance_to(center) / max_dist >= 0.55:
+		if HexGrid.to_pixel(s.hex_pos, 1.0).distance_to(center) / max_dist >= 0.55:
 			far.append(s)
 	if far.is_empty():
 		var farthest: Sector = candidates[0]
 		var farthest_dist: float = -1.0
 		for s: Sector in candidates:
-			var d: float = Vector2(s.grid_pos).distance_to(center)
+			var d: float = HexGrid.to_pixel(s.hex_pos, 1.0).distance_to(center)
 			if d > farthest_dist:
 				farthest_dist = d
 				farthest = s
