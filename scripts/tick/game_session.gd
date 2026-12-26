@@ -102,3 +102,8 @@ func command_set_recipe(player_id: int, building_id: int, recipe_id: String, uni
 
 func command_odd_job(player_id: int, units: Array, job_id: String) -> void:
 	commands.enqueue(Command.make_odd_job(player_id, units, job_id))
+
+
+## Этап E: отправить выбранных колонистов автоматическим маршрутом в целевой сектор.
+func command_travel(player_id: int, units: Array, target_sector: int) -> void:
+	commands.enqueue(Command.make_travel(player_id, units, target_sector))
