@@ -282,7 +282,9 @@ static func shadow_texture(w: int, h: int) -> Texture2D:
 
 
 ## Спрайт ресурса. ratio = amount/max_amount: 0 — опустошено (пень/обломки), иначе растёт.
-## kind: wood (дерево), iron (руда), metal (металлы), food (ягоды), stones (камни).
+## kind: wood (ель), iron (рудная скала), metal (скала с золотыми жилами),
+## food (ягодный куст), stones (камни). Стиль референса: тёмный контур силуэта,
+## приглушённые землистые цвета, ели ярусами, горы со снежными шапками.
 static func resource_sprite(res_id: String, ratio: float, data: GameData) -> Texture2D:
 	var state: int = 0 if ratio <= 0.01 else (1 if ratio < 0.34 else 2)
 	var key: String = "res|%s|%d" % [res_id, state]
@@ -293,61 +295,148 @@ static func resource_sprite(res_id: String, ratio: float, data: GameData) -> Tex
 		"wood":
 			_tree(img, state)
 		"iron":
-			_ore(img, state, Color("#8c8c96"), Color("#5a5a66"))
+			_ore(img, state, Color("#8a8f99"), Color("#6a6e78"), false)
 		"metal":
-			_ore(img, state, Color("#c9a227"), Color("#8a6f1a"))
+			_ore(img, state, Color("#9a948a"), Color("#75706a"), true)
 		"food":
 			_berries(img, state)
 		_:
 			_stones(img, state)
+	_add_outline(img, Color("#16151c"))
 	return _finish(key, img)
 
 
+## Контур вокруг силуэта: каждый прозрачный пиксель рядом с непрозрачным
+## (8 соседей) становится цветом контура — «рисованный» стиль референса.
+## Вызывается один раз в конце отрисовки спрайта.
+static func _add_outline(img: Image, c: Color) -> void:
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	var src: Image = img.duplicate() as Image
+	for y: int in range(h):
+		for x: int in range(w):
+			if src.get_pixel(x, y).a > 0.1:
+				continue
+			var near: bool = false
+			for dy: int in range(-1, 2):
+				for dx: int in range(-1, 2):
+					var nx: int = x + dx
+					var ny: int = y + dy
+					if nx >= 0 and ny >= 0 and nx < w and ny < h and src.get_pixel(nx, ny).a > 0.1:
+						near = true
+			if near:
+				img.set_pixel(x, y, c)
+
+
+## Треугольник вершиной вверх: верхушка (cx, top_y), основание на bot_y шириной 2*half_w.
+static func _tri(img: Image, cx: float, top_y: float, bot_y: float, half_w: float, c: Color) -> void:
+	var rows: int = maxi(1, int(bot_y - top_y))
+	for i: int in range(rows):
+		var t: float = float(i) / maxf(1.0, float(rows - 1))
+		var half: int = int(round(half_w * t))
+		_rect(img, int(cx) - half, int(top_y) + i, half * 2 + 1, 1, c)
+
+
+## Снежная шапка на вершине треугольника: верхние `cap_rows` строк той же геометрии,
+## через строку шире на пиксель — рваный край снега, как в референсе.
+static func _snow(img: Image, cx: float, top_y: float, bot_y: float, half_w: float, cap_rows: int) -> void:
+	var rows: int = maxi(1, int(bot_y - top_y))
+	var snow: Color = Color("#eef2f6")
+	for i: int in range(mini(cap_rows, rows)):
+		var t: float = float(i) / maxf(1.0, float(rows - 1))
+		var half: int = int(round(half_w * t))
+		if i > 1 and i % 2 == 1:
+			half += 1
+		_rect(img, int(cx) - half, int(top_y) + i, half * 2 + 1, 1, snow)
+
+
+## Ель (стиль референса): ярусы тёмно-зелёных треугольников с острой верхушкой
+## и коротким стволом; контур добавляет _add_outline в resource_sprite.
 static func _tree(img: Image, state: int) -> void:
-	var trunk: Color = Color("#6b4a2b")
+	var trunk: Color = Color("#5a3d22")
 	if state == 0:
-		# Пень.
+		# Пень со светлым срезом.
 		_rect(img, 9, 21, 6, 5, trunk)
 		_rect(img, 9, 20, 6, 2, Color("#8a6338"))
 		return
-	var leaf: Color = Color("#3f7d3a")
-	var leaf_d: Color = Color("#2f6a2c")
+	var needle: Color = Color("#2e5d33")
+	var needle_d: Color = Color("#234a28")
 	if state == 1:
-		_rect(img, 10, 18, 4, 8, trunk)
-		_disc(img, 12, 14, 6, leaf)
-		_disc(img, 10, 13, 4, leaf_d)
+		_rect(img, 11, 20, 3, 5, trunk)
+		_tri(img, 12.0, 9.0, 20.0, 6.0, needle_d)
+		_tri(img, 12.0, 3.0, 11.0, 3.5, needle)
 		return
-	_rect(img, 10, 17, 4, 10, trunk)
-	_disc(img, 12, 11, 8, leaf)
-	_disc(img, 9, 9, 5, leaf_d)
-	_disc(img, 15, 12, 4, leaf.lightened(0.08))
+	_rect(img, 10, 21, 4, 5, trunk)
+	_tri(img, 12.0, 8.0, 21.0, 9.0, needle_d)
+	_tri(img, 12.0, 4.0, 14.0, 6.0, needle)
+	_tri(img, 12.0, 1.0, 8.0, 3.5, needle.lightened(0.08))
 
 
-static func _ore(img: Image, state: int, main: Color, dark: Color) -> void:
+## Скала с рудой/металлом: острые пики со снежными шапками; metal — золотые жилы.
+static func _ore(img: Image, state: int, main: Color, dark: Color, golden: bool) -> void:
 	if state == 0:
-		_rect(img, 8, 23, 8, 3, dark.darkened(0.2))
-		_rect(img, 10, 22, 4, 2, dark)
+		# Обломки: пара валунов.
+		_disc(img, 9, 23, 3, dark)
+		_disc(img, 15, 24, 2, main)
 		return
-	_disc(img, 12, 20, 6 if state == 2 else 4, dark)
-	_disc(img, 12, 18, 5 if state == 2 else 3, main)
-	_rect(img, 9, 15, 2, 2, main.lightened(0.3))
-	_rect(img, 14, 18, 2, 2, main.darkened(0.15))
+	if state == 1:
+		_tri(img, 12.0, 9.0, 24.0, 7.0, main)
+		_snow(img, 12.0, 9.0, 24.0, 7.0, 5.0)
+		_rect(img, 10, 18, 2, 5, dark.darkened(0.2))
+		if golden:
+			_rect(img, 10, 21, 2, 2, Color("#c9a227"))
+		return
+	# Большая и малая вершины, трещины на склоне.
+	_tri(img, 10.0, 5.0, 24.0, 8.5, dark)
+	_tri(img, 17.5, 12.0, 24.0, 6.0, main)
+	_rect(img, 8, 16, 2, 6, dark.darkened(0.25))
+	_rect(img, 12, 12, 2, 7, dark.darkened(0.2))
+	_snow(img, 10.0, 5.0, 24.0, 8.5, 8.0)
+	_snow(img, 17.5, 12.0, 24.0, 6.0, 4.0)
+	if golden:
+		# Золотые жилы в породе.
+		for p: Vector2i in [Vector2i(7, 16), Vector2i(13, 15), Vector2i(9, 20), Vector2i(15, 21)]:
+			_rect(img, p.x, p.y, 2, 2, Color("#c9a227"))
+		_rect(img, 7, 15, 1, 1, Color("#e8c35a"))
+	else:
+		# Рудные вкрапления.
+		_rect(img, 9, 17, 2, 2, main.lightened(0.25))
+		_rect(img, 14, 20, 2, 2, dark)
 
 
+## Ягодный куст: два купола тёмной зелени и яркие ягоды с бликом.
 static func _berries(img: Image, state: int) -> void:
 	if state == 0:
-		_rect(img, 9, 24, 6, 2, Color("#4a3a2a"))
+		# Голые ветки.
+		_rect(img, 11, 16, 2, 10, Color("#5f4530"))
+		_rect(img, 9, 18, 2, 2, Color("#5f4530"))
+		_rect(img, 13, 20, 2, 2, Color("#5f4530"))
 		return
-	_disc(img, 12, 19, 6 if state == 2 else 4, Color("#35703a"))
-	for p: Vector2i in [Vector2i(9, 17), Vector2i(14, 18), Vector2i(12, 21), Vector2i(15, 22)]:
-		_rect(img, p.x, p.y, 2, 2, Color("#c9484a"))
+	var berry: Color = Color("#c0392b")
+	var shine: Color = Color("#e8746e")
+	if state == 1:
+		_disc(img, 11, 20, 4, Color("#2f5d33"))
+		_disc(img, 15, 21, 3, Color("#27502b"))
+		for p: Vector2i in [Vector2i(9, 18), Vector2i(14, 19), Vector2i(12, 22)]:
+			_rect(img, p.x, p.y, 2, 2, berry)
+		_rect(img, 9, 18, 1, 1, shine)
+		return
+	_disc(img, 10, 19, 5, Color("#2f5d33"))
+	_disc(img, 15, 20, 4, Color("#27502b"))
+	for p: Vector2i in [Vector2i(8, 16), Vector2i(14, 17), Vector2i(11, 21), Vector2i(16, 22)]:
+		_rect(img, p.x, p.y, 2, 2, berry)
+	_rect(img, 8, 16, 1, 1, shine)
 
 
+## Камни: пара серых валунов с бликом (контур — общий проход).
 static func _stones(img: Image, state: int) -> void:
 	if state == 0:
+		_disc(img, 12, 24, 2, Color("#7c7c86"))
 		return
-	_disc(img, 11, 23, 3, Color("#8a8a94"))
-	_disc(img, 16, 24, 2, Color("#77777f"))
+	_disc(img, 9, 22, 4, Color("#8d8d97"))
+	_disc(img, 16, 23, 3, Color("#7c7c86"))
+	_rect(img, 7, 20, 2, 1, Color("#b9b9c2"))
+	_rect(img, 15, 21, 1, 1, Color("#a9a9b3"))
 
 
 ## Спрайт здания/поселения. type_id: house, farm, stockpile, workshop, research_center, settlement.
