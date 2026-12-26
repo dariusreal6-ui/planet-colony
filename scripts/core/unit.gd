@@ -118,6 +118,10 @@ var auto_order: bool = false
 var travel_target_sector: int = -1
 ## Конечная клетка в целевом секторе для ORDER_TRAVEL ((-1,-1) — только войти в сектор).
 var travel_target_cell: Vector2i = Vector2i(-1, -1)
+## Этап R: физический перенос ресурсов. Колонист несёт до carry_capacity одинаковых предметов.
+var carry_type: String = ""
+var carry_amount: int = 0
+var carry_capacity: int = 5
 
 
 func is_moving() -> bool:
@@ -289,6 +293,36 @@ func clear_orders() -> void:
 	patrol_index = 0
 	order_queue.clear()
 	eat_resume = {}
+
+
+## Этап R: положить предметы в руки. Возвращает сколько реально взято (с учётом вместимости).
+func carry_add(res_id: String, amount: int) -> int:
+	if amount <= 0 or carry_capacity <= 0:
+		return 0
+	if carry_amount > 0 and carry_type != res_id:
+		return 0
+	var free: int = maxi(0, carry_capacity - carry_amount)
+	var take: int = mini(amount, free)
+	if take <= 0:
+		return 0
+	carry_type = res_id
+	carry_amount += take
+	return take
+
+
+## Этап R: забрать из рук до amount предметов. Возвращает {"type", "amount"}.
+func carry_take(amount: int) -> Dictionary:
+	var take: int = clampi(amount, 0, carry_amount)
+	var out: Dictionary = {"type": carry_type, "amount": take}
+	carry_amount -= take
+	if carry_amount <= 0:
+		carry_amount = 0
+		carry_type = ""
+	return out
+
+
+func carry_is_full() -> bool:
+	return carry_amount >= carry_capacity
 
 
 # ---------------------------------------------------------------- Этап A: время суток
@@ -470,6 +504,9 @@ func to_dict() -> Dictionary:
 		"auto_order": auto_order,
 		"travel_target_sector": travel_target_sector,
 		"travel_target_cell": [travel_target_cell.x, travel_target_cell.y],
+		"carry_type": carry_type,
+		"carry_amount": carry_amount,
+		"carry_capacity": carry_capacity,
 	}
 
 
@@ -508,3 +545,6 @@ func from_dict(d: Dictionary) -> void:
 	var tc: Array = d.get("travel_target_cell", [-1, -1]) as Array
 	if tc.size() >= 2:
 		travel_target_cell = Vector2i(int(tc[0]), int(tc[1]))
+	carry_type = String(d.get("carry_type", ""))
+	carry_amount = int(d.get("carry_amount", 0))
+	carry_capacity = int(d.get("carry_capacity", 5))

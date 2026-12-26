@@ -460,6 +460,7 @@ func spawn_colonist(owner: int, sector_id: int, cell: Vector2i, data: GameData, 
 	u.max_hp = float(entry.get("hp", 60.0))
 	u.hp = u.max_hp
 	u.speed = float(entry.get("speed", 2.0))
+	u.carry_capacity = maxi(1, int(entry.get("carry_capacity", 5)))
 	var start_skills: Dictionary = entry.get("skills", {}) as Dictionary
 	for key: Variant in start_skills.keys():
 		u.skills[Unit.migrate_skill_id(String(key))] = int(start_skills[key])
@@ -598,13 +599,13 @@ func player_state_hash(player_id: int) -> int:
 		var xp: Dictionary = {}
 		for k: Variant in u.skill_xp.keys():
 			xp[String(k)] = float(u.skill_xp[k])
-		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d" % [
+		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d carry=%s:%d/%d travel=%d:%d" % [
 			u.id, u.sector_id, u.cell.x, u.cell.y, u.owner, u.hp, u.satiety,
 			canonical(sk), canonical(xp), canonical(u.equipment), u.order_kind,
 			"%d:%d" % [u.order_cell.x, u.order_cell.y], 1 if u.in_combat else 0,
 			u.order_job, u.order_skill,
 			"%s|%s|%d" % [u.name, u.gender, u.age], canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities),
-			1 if u.auto_order else 0])
+			1 if u.auto_order else 0, u.carry_type, u.carry_amount, u.carry_capacity, u.travel_target_sector, u.travel_target_cell.x])
 	for sp: Stockpile in stockpiles_of(player_id):
 		lines.append("stockpile %d colony=%d %s" % [sp.id, sp.colony_id, canonical(sp.stock)])
 	for key: Variant in colonies.keys():
