@@ -6,6 +6,7 @@ extends PanelContainer
 
 signal command_requested(cmd_id: String)
 signal build_requested
+signal tech_requested
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const ActionButton = preload("res://scripts/ui/hud_action_button.gd")
@@ -33,6 +34,7 @@ var faction_id: String = "human"
 
 var _buttons: Dictionary = {}
 var _build_btn: Button = null
+var _tech_btn: Button = null
 var _more_btn: Button = null
 var _more_menu: PopupMenu = null
 
@@ -70,18 +72,26 @@ func _build() -> void:
 		row.add_child(b)
 		_buttons[cmd_id] = b
 
-	row.add_child(_separator())
-
-	_build_btn = ActionButton.new()
-	_build_btn.setup("Строительство", "build", "B", true)
-	_build_btn.pressed.connect(func() -> void: build_requested.emit())
-	row.add_child(_build_btn)
-
+	# «Ещё» — к основным приказам; «Строительство» и «Технологии» — отдельно правее.
 	_more_btn = ActionButton.new()
 	_more_btn.setup("Ещё", "more", "", false)
 	_more_btn.tooltip_text = "Другие приказы: добыча, свободный рабочий, все того же типа, камера, основание колонии"
 	_more_btn.pressed.connect(_show_more)
 	row.add_child(_more_btn)
+
+	row.add_child(_separator())
+
+	_build_btn = ActionButton.new()
+	_build_btn.setup("Строительство", "build", "B", true)
+	_build_btn.tooltip_text = "Открыть окно строительства [B]"
+	_build_btn.pressed.connect(func() -> void: build_requested.emit())
+	row.add_child(_build_btn)
+
+	_tech_btn = ActionButton.new()
+	_tech_btn.setup("Технологии", "tech", "", false)
+	_tech_btn.tooltip_text = "Открыть древо технологий (узлы, зависимости, прогресс)"
+	_tech_btn.pressed.connect(func() -> void: tech_requested.emit())
+	row.add_child(_tech_btn)
 
 	_more_menu = PopupMenu.new()
 	_more_menu.name = "CommandMoreMenu"

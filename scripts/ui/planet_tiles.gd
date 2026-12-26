@@ -103,6 +103,8 @@ static var SIDE_PALETTES: Dictionary = {
 }
 
 static var _tex: Dictionary = {}
+## Плоские (без мип-уровней) копии albedo рельефа — основа для рудных tint-текстур.
+static var _base_flat: Dictionary = {}
 static var _mats: Dictionary = {}
 static var _detail_meshes: Dictionary = {}
 static var _detail_mats: Dictionary = {}
@@ -176,6 +178,42 @@ static func side_material(terrain_id: String, variant: int = 0) -> StandardMater
 	_mats[key] = m
 	return m
 
+## Верх РУДНОГО гекса: та же детальная текстура рельефа, что у соседней плитки,
+## но с цветовым тинтом и прожилками руды (не плоский цвет). Кэшируется по
+## (семейство, руда, оттенок) — на все клетки один материал; текстура одна на
+## (семейство, руда). Текстуры обычных плиток и их кэш не меняются.
+static func ore_top_material(terrain_id: String, variant: int, ore_kind: String) -> StandardMaterial3D:
+	var fam: String = terrain_family(terrain_id)
+	if fam == "" or fam == "water" or ore_kind == "":
+		return top_material(terrain_id, variant)
+	var v: int = posmod(variant, VARIANT_TINTS.size())
+	var key: String = "ore_top|%s|%s|%d" % [fam, ore_kind, v]
+	if _mats.has(key):
+		return _mats[key] as StandardMaterial3D
+	var m: StandardMaterial3D = _new_tile_material(fam, false, v)
+	m.albedo_texture = _ore_albedo(fam, ore_kind)
+	m.albedo_color = VARIANT_TINTS[v]
+	m.roughness = float(_palette(fam).get("rough", 0.94))
+	_mats[key] = m
+	return m
+
+## Боковина рудного гекса: та же слоистая порода, подкрашенная в тон руды.
+static func ore_side_material(terrain_id: String, variant: int, ore_kind: String) -> StandardMaterial3D:
+	var fam: String = terrain_family(terrain_id)
+	if fam == "" or fam == "water" or ore_kind == "":
+		return side_material(terrain_id, variant)
+	var kind: String = _side_kind(fam)
+	var v: int = posmod(variant, SIDE_TINTS.size())
+	var key: String = "ore_side|%s|%s|%d" % [kind, ore_kind, v]
+	if _mats.has(key):
+		return _mats[key] as StandardMaterial3D
+	var m: StandardMaterial3D = _new_tile_material(kind, true, v)
+	var st: Color = _ore_side_tint(ore_kind)
+	m.albedo_color = Color(SIDE_TINTS[v].r * st.r, SIDE_TINTS[v].g * st.g, SIDE_TINTS[v].b * st.b)
+	m.roughness = 0.98
+	_mats[key] = m
+	return m
+
 ## Плоский запасной материал для неизвестного типа рельефа (без текстуры).
 static func _fallback_material(tag: String) -> StandardMaterial3D:
 	var key: String = "fallback|" + tag
@@ -186,6 +224,110 @@ static func _fallback_material(tag: String) -> StandardMaterial3D:
 	m.roughness = 0.95
 	_mats[key] = m
 	return m
+
+# ---------------------------------------------------------------- рудные tint-текстуры
+
+## Множитель тона руды для верхней текстуры (базовый рисунок травы/грунта/камня
+## сохраняется, меняется только цвет + сверху ложатся прожилки в _decor_ore).
+static func _ore_tint(ore_kind: String) -> Color:
+	match ore_kind:
+		"iron":
+			return Color(1.18, 0.74, 0.56)
+		"metal":
+			return Color(1.30, 1.06, 0.60)
+		"coal":
+			return Color(0.40, 0.40, 0.44)
+	return Color(1.0, 1.0, 1.0)
+
+static func _ore_side_tint(ore_kind: String) -> Color:
+	match ore_kind:
+		"iron":
+			return Color(0.95, 0.76, 0.68)
+		"metal":
+			return Color(1.0, 0.88, 0.68)
+		"coal":
+			return Color(0.62, 0.63, 0.68)
+	return Color(1.0, 1.0, 1.0)
+
+## Albedo-текстура верха рудного гекса: копия базовой текстуры семейства,
+## умноженная на тон руды, + цветные пятна, прожилки и блёстки. Кэш по
+## (семейство, руда); обычные текстуры и их кэш не затрагиваются.
+static func _ore_albedo(family: String, ore_kind: String) -> ImageTexture:
+	var key: String = "ore_top_a|%s|%s" % [family, ore_kind]
+	if _tex.has(key):
+		return _tex[key] as ImageTexture
+	_top_albedo(family)  # гарантирует, что плоская копия _base_flat уже есть
+	var src: Image = null
+	if _base_flat.has(family):
+		src = (_base_flat[family] as Image).duplicate()
+	else:
+		src = (_make_albedo(family) as Image).duplicate()
+	if src.get_format() != Image.FORMAT_RGB8:
+		src.convert(Image.FORMAT_RGB8)
+	var tint: Color = _ore_tint(ore_kind)
+	for y: int in range(TEX_SIZE):
+		for x: int in range(TEX_SIZE):
+			var c: Color = src.get_pixel(x, y)
+			src.set_pixel(x, y, Color(
+				clampf(c.r * tint.r, 0.0, 1.0),
+				clampf(c.g * tint.g, 0.0, 1.0),
+				clampf(c.b * tint.b, 0.0, 1.0)))
+	var rng: DetRng = DetRng.new(_seed_of("ore|%s|%s" % [family, ore_kind]))
+	_decor_ore(src, ore_kind, rng)
+	src.generate_mipmaps()
+	var t: ImageTexture = ImageTexture.create_from_image(src)
+	_tex[key] = t
+	return t
+
+## Прожилки/пятна/блёстки руды поверх текстуры рельефа (полупрозрачно, чтобы
+## рисунок обычной плитки читался под ними). Текстура тайлится по краям.
+static func _decor_ore(img: Image, ore_kind: String, rng: DetRng) -> void:
+	var patch: Color = Color("8a4a2e")
+	var patch2: Color = Color("d06a3c")
+	var vein_dark: Color = Color("4a261b")
+	var vein_hi: Color = Color("e08450")
+	var speck: Color = Color("f0b080")
+	match ore_kind:
+		"metal":
+			patch = Color("a8752a")
+			patch2 = Color("e6b23a")
+			vein_dark = Color("5e4218")
+			vein_hi = Color("ffe08a")
+			speck = Color("fff0b0")
+		"coal":
+			patch = Color("14161c")
+			patch2 = Color("3b4049")
+			vein_dark = Color("08090c")
+			vein_hi = Color("6a7380")
+			speck = Color("aab3c0")
+	# цветные пятна-залежи: ломают однотонность, но не закрывают базовый рисунок
+	for i: int in range(20):
+		var bx: float = rng.randf() * float(TEX_SIZE)
+		var by: float = rng.randf() * float(TEX_SIZE)
+		_blob(img, bx, by, 5.0 + rng.randf() * 12.0, patch if i % 2 == 0 else patch2, 0.15 + rng.randf() * 0.13)
+	# прожилки: ломаные ветвящиеся линии (тёмная подложка + светлая жила)
+	for vr: int in range(9):
+		var x: float = rng.randf() * float(TEX_SIZE)
+		var y: float = rng.randf() * float(TEX_SIZE)
+		var ang: float = rng.randf() * TAU
+		var segs: int = 4 + int(rng.randf() * 4.0)
+		for s: int in range(segs):
+			var ln: float = 4.0 + rng.randf() * 7.0
+			ang += (rng.randf() - 0.5) * 1.05
+			var dx: float = cos(ang)
+			var dy: float = sin(ang)
+			_stroke(img, x, y, dx, dy, ln, vein_dark, 0.52)
+			_stroke(img, x + dx * 0.6, y + dy * 0.6, dx, dy, ln * 0.72, vein_hi, 0.60)
+			if rng.randf() < 0.45:
+				var ba: float = ang + (0.72 if rng.randf() < 0.5 else -0.72)
+				_stroke(img, x + dx * ln * 0.5, y + dy * ln * 0.5, cos(ba), sin(ba), ln * 0.55, vein_hi, 0.5)
+			x += dx * ln
+			y += dy * ln
+	# мелкие блёстки/вкрапления
+	for i2: int in range(90):
+		var sx: int = int(rng.randf() * float(TEX_SIZE))
+		var sy: int = int(rng.randf() * float(TEX_SIZE))
+		_set_wrap(img, sx, sy, speck if rng.randf() < 0.6 else vein_hi, 0.5 + rng.randf() * 0.35)
 
 static func _new_tile_material(kind: String, side: bool, variant: int = 0) -> StandardMaterial3D:
 	var m: StandardMaterial3D = StandardMaterial3D.new()
@@ -560,6 +702,8 @@ static func _make_albedo(family: String) -> Image:
 		_:
 			_decor_grass(img, pal, rng, 160, 34)
 			_decor_flowers(img, pal, rng, 10, 8)
+	# Плоская копия (без мип-уровней) — база для рудных tint-текстур.
+	_base_flat[family] = img.duplicate()
 	img.generate_mipmaps()
 	return img
 

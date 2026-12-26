@@ -123,3 +123,17 @@ func _draw_glyph(o: Vector2, col: Color) -> void:
 			draw_circle(o + Vector2(3.2, c), 1.45, col)
 			draw_circle(o + Vector2(7.5, c), 1.45, col)
 			draw_circle(o + Vector2(11.8, c), 1.45, col)
+		"tech":
+			# Колба: горлышко, расширяющееся тело и жидкость.
+			draw_polyline(PackedVector2Array([
+				o + Vector2(5.6, 1.8), o + Vector2(5.6, 5.2), o + Vector2(1.9, 12.5),
+				o + Vector2(2.4, 13.2), o + Vector2(11.6, 13.2), o + Vector2(12.1, 12.5),
+				o + Vector2(8.4, 5.2), o + Vector2(8.4, 1.8),
+			]), col, 1.6, true)
+			draw_line(o + Vector2(4.9, 1.8), o + Vector2(9.1, 1.8), col, 1.7, true)
+			draw_colored_polygon(PackedVector2Array([
+				o + Vector2(3.7, 9.0), o + Vector2(10.3, 9.0), o + Vector2(11.5, 12.4),
+				o + Vector2(2.5, 12.4),
+			]), Color(col, 0.6))
+			draw_circle(o + Vector2(6.3, 10.4), 0.9, col)
+			draw_circle(o + Vector2(8.2, 11.4), 0.7, col)

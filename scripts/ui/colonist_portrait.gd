@@ -238,3 +238,23 @@ func _draw() -> void:
 		draw_line(Vector2(cx + 17.5, 40.0), Vector2(cx + 20.0, 42.0), Color(skin.darkened(0.24), 0.6), 1.2, true)
 		draw_line(Vector2(cx + 18.0, 44.0), Vector2(cx + 20.2, 45.0), Color(skin.darkened(0.24), 0.45), 1.0, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Бейдж пола в нижнем правом углу аватара (внутри портрета, не выходит за клип):
+	# мальчик — синий значок ♂, девочка — розовый значок ♀.
+	var female_badge: bool = unit.gender == "female" or (unit.gender == "" and unit.id % 2 == 0)
+	var bc: Vector2 = Vector2(65.5, 73.5)
+	var bcol: Color = Color("#e070a8") if female_badge else Color("#4f8fdf")
+	draw_circle(bc, 9.6, Color(0.02, 0.05, 0.07, 0.92))
+	draw_circle(bc, 8.4, bcol)
+	draw_arc(bc, 8.4, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.55), 1.2, true)
+	var ink: Color = Color("#fffaf4")
+	if female_badge:
+		# ♀: кружок сверху и крест снизу.
+		draw_arc(bc + Vector2(0.0, -1.6), 3.2, 0.0, TAU, 20, ink, 1.6, true)
+		draw_line(bc + Vector2(0.0, 1.6), bc + Vector2(0.0, 5.4), ink, 1.6, true)
+		draw_line(bc + Vector2(-2.4, 3.9), bc + Vector2(2.4, 3.9), ink, 1.6, true)
+	else:
+		# ♂: кружок снизу-слева и стрелка вверх-вправо.
+		draw_arc(bc + Vector2(-1.4, 1.4), 3.0, 0.0, TAU, 20, ink, 1.6, true)
+		draw_line(bc + Vector2(0.9, -0.9), bc + Vector2(4.8, -4.8), ink, 1.7, true)
+		draw_line(bc + Vector2(1.7, -4.8), bc + Vector2(4.8, -4.8), ink, 1.7, true)
+		draw_line(bc + Vector2(4.8, -4.8), bc + Vector2(4.8, -1.7), ink, 1.7, true)

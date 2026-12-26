@@ -10,8 +10,8 @@ const LEFT_DEFAULT: float = 8.0
 const TOP_DEFAULT: float = 88.0
 const TOP_MIN: float = 84.0
 const EDGE: float = 8.0
-const DEFAULT_SIZE: Vector2 = Vector2(320, 380)
-const MIN_SIZE: Vector2 = Vector2(300, 288)
+const DEFAULT_SIZE: Vector2 = Vector2(288, 356)
+const MIN_SIZE: Vector2 = Vector2(276, 300)
 const MAX_SIZE: Vector2 = Vector2(560, 650)
 const ZOOM_FACTOR: float = 1.07
 
@@ -37,7 +37,7 @@ var _handle_hover: bool = false
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = MIN_SIZE
-	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.96), HudFx.C_BORDER, 13, 10, 8, 14))
+	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.96), HudFx.C_BORDER, 13, 9, 7, 12))
 
 	_root = Control.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -51,9 +51,9 @@ func _init() -> void:
 	content.anchor_top = 0.0
 	content.anchor_bottom = 1.0
 	content.offset_left = 0.0
-	content.offset_right = -11.0
+	content.offset_right = -9.0
 	content.offset_top = 0.0
-	content.offset_bottom = -11.0
+	content.offset_bottom = -9.0
 	content.add_theme_constant_override("separation", 3)
 	content.mouse_filter = Control.MOUSE_FILTER_PASS
 	_root.add_child(content)
@@ -94,9 +94,9 @@ func _init() -> void:
 	_handle.anchor_right = 1.0
 	_handle.anchor_top = 1.0
 	_handle.anchor_bottom = 1.0
-	_handle.offset_left = -11.0
+	_handle.offset_left = -9.0
 	_handle.offset_right = 0.0
-	_handle.offset_top = -11.0
+	_handle.offset_top = -9.0
 	_handle.offset_bottom = 0.0
 	_handle.mouse_filter = Control.MOUSE_FILTER_STOP
 	_handle.mouse_default_cursor_shape = Control.CURSOR_FDIAGSIZE

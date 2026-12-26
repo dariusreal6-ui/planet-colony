@@ -53,6 +53,12 @@ var graphics_shadow_quality: int = GRAPHICS_SHADOW_MEDIUM
 var graphics_weather_effects: bool = true
 var graphics_fog: bool = true
 var graphics_clouds: bool = true
+## HUD-отображение (v7): подписи жил, полосы прогресса зданий, HP-полоски,
+## порог дистанции (zoom), до которого плавно проявляются шкалы/HP.
+var hud_resource_labels: bool = true
+var hud_progress_bars: bool = true
+var hud_health_bars: bool = true
+var hud_reveal_zoom: float = 18.0
 ## Переназначенные клавиши: действие -> код клавиши (нет записи — значение по умолчанию).
 var keys: Dictionary = {}
 
@@ -74,6 +80,10 @@ func load_from(path: String = DEFAULT_PATH) -> void:
 	graphics_weather_effects = bool(cfg.get_value("graphics", "weather_effects", graphics_weather_effects))
 	graphics_fog = bool(cfg.get_value("graphics", "fog", graphics_fog))
 	graphics_clouds = bool(cfg.get_value("graphics", "clouds", graphics_clouds))
+	hud_resource_labels = bool(cfg.get_value("hud", "resource_labels", hud_resource_labels))
+	hud_progress_bars = bool(cfg.get_value("hud", "progress_bars", hud_progress_bars))
+	hud_health_bars = bool(cfg.get_value("hud", "health_bars", hud_health_bars))
+	hud_reveal_zoom = clampf(float(cfg.get_value("hud", "reveal_zoom", hud_reveal_zoom)), 12.0, 26.0)
 	keys.clear()
 	for action: String in ACTIONS:
 		var stored: int = int(cfg.get_value("controls", action, 0))
@@ -97,6 +107,10 @@ func save_to(path: String = DEFAULT_PATH) -> void:
 	cfg.set_value("graphics", "weather_effects", graphics_weather_effects)
 	cfg.set_value("graphics", "fog", graphics_fog)
 	cfg.set_value("graphics", "clouds", graphics_clouds)
+	cfg.set_value("hud", "resource_labels", hud_resource_labels)
+	cfg.set_value("hud", "progress_bars", hud_progress_bars)
+	cfg.set_value("hud", "health_bars", hud_health_bars)
+	cfg.set_value("hud", "reveal_zoom", hud_reveal_zoom)
 	for action: String in ACTIONS:
 		cfg.set_value("controls", action, key_for(action))
 	cfg.save(path)
@@ -110,6 +124,7 @@ func sanitize() -> void:
 	ui_scale = clampf(ui_scale, UI_SCALE_MIN, UI_SCALE_MAX)
 	nickname = sanitize_nickname(nickname)
 	graphics_shadow_quality = clampi(graphics_shadow_quality, GRAPHICS_SHADOW_OFF, GRAPHICS_SHADOW_MAX)
+	hud_reveal_zoom = clampf(hud_reveal_zoom, 12.0, 26.0)
 	# Клавиши: только известные действия, код клавиши > 0, без повторов.
 	var clean: Dictionary = {}
 	var used: Array[int] = []

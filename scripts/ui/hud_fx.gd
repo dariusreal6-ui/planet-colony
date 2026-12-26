@@ -83,7 +83,7 @@ static func _on_panel_exit(control: Control) -> void:
 
 
 static func _tween_mod(control: Control, target: Color, duration: float) -> void:
-	var prev: Variant = control.get_meta("hud_fx_mod_tween", null)
+	var prev: Variant = control.get_meta("hud_fx_mod_tween") if control.has_meta("hud_fx_mod_tween") else null
 	if prev is Tween and is_instance_valid(prev) and (prev as Tween).is_valid():
 		(prev as Tween).kill()
 	var tw: Tween = control.create_tween()
@@ -94,7 +94,7 @@ static func _tween_mod(control: Control, target: Color, duration: float) -> void
 
 
 static func _tween_scale(button: Control, target: Vector2, duration: float) -> void:
-	var prev: Variant = button.get_meta("hud_fx_scale_tween", null)
+	var prev: Variant = button.get_meta("hud_fx_scale_tween") if button.has_meta("hud_fx_scale_tween") else null
 	if prev is Tween and is_instance_valid(prev) and (prev as Tween).is_valid():
 		(prev as Tween).kill()
 	var tw: Tween = button.create_tween()
@@ -109,7 +109,7 @@ static func _tween_scale(button: Control, target: Vector2, duration: float) -> v
 static func _clear_tween_meta(control: Control, key: String, tw: Tween) -> void:
 	if not is_instance_valid(control):
 		return
-	if control.get_meta(key, null) == tw:
+	if control.has_meta(key):
 		control.remove_meta(key)
 
 

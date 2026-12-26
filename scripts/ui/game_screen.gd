@@ -52,7 +52,7 @@ const COLONIST_MODE_WORK: String = "work"
 ## Этап D: вкладка навыков (только чтение состояния).
 const COLONIST_MODE_SKILLS: String = "skills"
 ## Внутренняя ширина содержимого панели колониста (пиксели).
-const COLONIST_INNER_W: float = 252.0
+const COLONIST_INNER_W: float = 228.0
 ## Тяжёлые текстовые/панельные обновления HUD — не чаще 10 Гц (карточка, панель
 ## колонии, редакторы, подписи). 3D-синхронизация и health overlay остаются плавными.
 const HUD_REFRESH_INTERVAL: float = 0.1
@@ -84,6 +84,8 @@ const TechTreeOverlay = preload("res://scripts/ui/tech_tree_overlay.gd")
 const ColonistWindow = preload("res://scripts/ui/colonist_window.gd")
 const HudHealthOverlay = preload("res://scripts/ui/hud_health_overlay.gd")
 const HudWorldOverlay = preload("res://scripts/ui/hud_world_overlay.gd")
+const HudDisplaySettings = preload("res://scripts/ui/hud_display_settings.gd")
+const HudJournalPanel = preload("res://scripts/ui/hud_journal_panel.gd")
 const HudScheduleStrip = preload("res://scripts/ui/hud_schedule_strip.gd")
 const HudCalendarPopup = preload("res://scripts/ui/hud_calendar_popup.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
@@ -153,6 +155,9 @@ var _building_bar: PanelContainer = null
 var _building_bar_title: Label = null
 var _building_move_btn: Button = null
 var _building_demolish_btn: Button = null
+var _display_popup: PanelContainer = null
+var _journal: PanelContainer = null
+var _card_fade_tween: Tween = null
 var _dragging: bool = false
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_now: Vector2 = Vector2.ZERO
@@ -286,12 +291,17 @@ func _ready() -> void:
 	_top_bar.map_requested.connect(_on_map_button_pressed)
 	_top_bar.calendar_requested.connect(_toggle_calendar_popup)
 	_top_bar.tech_tree_requested.connect(_open_tech_tree)
+	_top_bar.settings_requested.connect(_toggle_display_settings)
 
 	# --- Нижняя панель приказов: только основные + «Строительство» + «Ещё» ---
 	add_child(_build_command_card())
 
 	# --- Карточка колониста слева: плавающая (drag за заголовок, resize) ---
 	add_child(_build_colonist_panel())
+	# Без выбранного колониста карточка не показывается вовсе (появляется при выборе).
+	_colonist_panel.visible = false
+	if settings != null:
+		_show_health_bars = settings.hud_health_bars
 
 	# --- Правая панель «Колония: производство и наука» (прокрутка + футер) ---
 	_colony_panel = ColonyManagementPanel.new()
@@ -408,6 +418,11 @@ func _ready() -> void:
 	_schedule_strip.open_requested.connect(_open_schedule_from_strip)
 	add_child(_schedule_strip)
 
+	# --- Чат и журнал мира (над плашкой расписания справа внизу) ---
+	_journal = HudJournalPanel.new()
+	_journal.setup(session, data)
+	add_child(_journal)
+
 	# --- Календарь, окно строительства и древо технологий (модальные оверлеи сверху) ---
 	_calendar_popup = HudCalendarPopup.new()
 	_calendar_popup.setup(session, data)
@@ -421,6 +436,13 @@ func _ready() -> void:
 	_tech_overlay = TechTreeOverlay.new()
 	_tech_overlay.setup(self, session, data, faction_id)
 	add_child(_tech_overlay)
+
+	# --- Поповер «Отображение» (кнопка с ползунками вверху) ---
+	_display_popup = HudDisplaySettings.new()
+	_display_popup.setup(self)
+	_display_popup.setting_changed.connect(_on_display_setting_changed)
+	_display_popup.close_requested.connect(_close_display_settings)
+	add_child(_display_popup)
 
 	_update_hud()
 
@@ -468,6 +490,7 @@ func _build_command_card() -> Control:
 	_command_bar.setup(session, data, faction_id)
 	_command_bar.command_requested.connect(_on_command_bar_requested)
 	_command_bar.build_requested.connect(_open_build_menu)
+	_command_bar.tech_requested.connect(_open_tech_tree)
 	return _command_bar
 
 
@@ -522,7 +545,10 @@ func _position_building_bar() -> void:
 		return
 	var chip_top: float = chip.get_global_rect().position.y
 	var vh: float = size.y if size.y > 1.0 else 720.0
-	var off: float = chip_top - 6.0 - vh
+	# Нижний край — над чипом, но не ниже 662 (над панелью приказов, которая после
+	# добавления «Технологий» стала шире и начинается левее).
+	var bottom_y: float = minf(chip_top - 6.0, 662.0)
+	var off: float = bottom_y - vh
 	if absf(_building_bar.offset_top - off) > 0.5 or absf(_building_bar.offset_bottom - off) > 0.5:
 		_building_bar.offset_top = off
 		_building_bar.offset_bottom = off
@@ -762,7 +788,7 @@ func _build_colonist_panel() -> Control:
 	# Вкладки: «Обзор» открыт по умолчанию. «График» остаётся вкладкой карточки
 	# (плюс компактная плашка в правом нижнем углу, пока правая панель свёрнута).
 	_colonist_tabs = HBoxContainer.new()
-	_colonist_tabs.add_theme_constant_override("separation", 4)
+	_colonist_tabs.add_theme_constant_override("separation", 3)
 	col.add_child(_colonist_tabs)
 	var tab_order: Array[String] = [COLONIST_MODE_OVERVIEW, COLONIST_MODE_SKILLS, COLONIST_MODE_WORK, COLONIST_MODE_SCHEDULE]
 	var titles: Dictionary = {
@@ -772,10 +798,10 @@ func _build_colonist_panel() -> Control:
 		COLONIST_MODE_SKILLS: "Навыки",
 	}
 	for mode: String in tab_order:
-		var tab: Button = _compact_button(String(titles[mode]), 60.0, 26.0, 12)
+		var tab: Button = _compact_button(String(titles[mode]), 58.0, 24.0, 11)
 		tab.toggle_mode = true
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		HudFx.tab_button(tab, 12)
+		HudFx.tab_button(tab, 11)
 		tab.tooltip_text = "Расписание дня колониста" if mode == COLONIST_MODE_SCHEDULE else (
 			"Приоритеты работ колониста" if mode == COLONIST_MODE_WORK else (
 			"Навыки и опыт колониста" if mode == COLONIST_MODE_SKILLS else "Сводка о колонисте"))
@@ -817,7 +843,7 @@ func _build_colonist_panel() -> Control:
 	hero_col.add_theme_constant_override("separation", 2)
 	hero_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hero.add_child(hero_col)
-	_colonist_name = UiTheme.label("", 20, HudFx.C_TEXT)
+	_colonist_name = UiTheme.label("", 19, HudFx.C_TEXT)
 	_colonist_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_name.custom_minimum_size = Vector2(0, 0)
 	hero_col.add_child(_colonist_name)
@@ -835,35 +861,35 @@ func _build_colonist_panel() -> Control:
 	_colonist_overview.add_child(meters)
 
 	_colonist_hp_label = UiTheme.label("Здоровье: —", 12, meter_color)
-	_colonist_hp_label.custom_minimum_size = Vector2(0, 0)
-	_colonist_hp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonist_hp_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_hp_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	meters.add_child(_colonist_hp_label)
 	_colonist_hp_bar = HudGradientBar.new()
 	_colonist_hp_bar.stops = [Color("#2f8f5c"), Color("#62cc86"), Color("#a4efb5")]
-	_colonist_hp_bar.custom_minimum_size = Vector2(0, 10)
-	_colonist_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonist_hp_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 10)
+	_colonist_hp_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_colonist_hp_bar.tooltip_text = "Здоровье колониста"
 	meters.add_child(_colonist_hp_bar)
 
 	_colonist_hunger_label = UiTheme.label("Голод: 1%", 12, meter_color)
-	_colonist_hunger_label.custom_minimum_size = Vector2(0, 0)
-	_colonist_hunger_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonist_hunger_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_hunger_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	meters.add_child(_colonist_hunger_label)
 	# Коричневая полоса голода: 100% = максимально голодный (заполнена целиком).
 	_colonist_hunger_bar = HudGradientBar.new()
 	_colonist_hunger_bar.stops = [Color("#7a4d2a"), Color("#b07a45"), Color("#d6a36a")]
-	_colonist_hunger_bar.custom_minimum_size = Vector2(0, 10)
-	_colonist_hunger_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonist_hunger_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 10)
+	_colonist_hunger_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_colonist_hunger_bar.tooltip_text = "Голод: 100% — максимально голодный, 1% — сыт"
 	meters.add_child(_colonist_hunger_bar)
 
 	_colonist_joy_label = UiTheme.label("Радость: 50%", 12, meter_color)
-	_colonist_joy_label.custom_minimum_size = Vector2(0, 0)
-	_colonist_joy_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonist_joy_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_joy_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	meters.add_child(_colonist_joy_label)
 	_colonist_joy_bar = HudGradientBar.new()
-	_colonist_joy_bar.custom_minimum_size = Vector2(0, 10)
-	_colonist_joy_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonist_joy_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 10)
+	_colonist_joy_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_colonist_joy_bar.tooltip_text = "Радость: 100% — счастлив, 1% — несчастлив"
 	meters.add_child(_colonist_joy_bar)
 
@@ -963,10 +989,108 @@ func _set_hud_bar_color(bar: ProgressBar, fill: Color) -> void:
 
 
 func _on_health_bars_toggled(pressed: bool) -> void:
+	_apply_health_bars(pressed, true)
+
+
+## Значение HUD-настройки для поповера (с дефолтами, если settings ещё не задан).
+func _hud_setting_value(key: String) -> Variant:
+	match key:
+		"hud_resource_labels":
+			return settings.hud_resource_labels if settings != null else true
+		"hud_progress_bars":
+			return settings.hud_progress_bars if settings != null else true
+		"hud_health_bars":
+			return _show_health_bars
+		"hud_reveal_zoom":
+			return clampf(settings.hud_reveal_zoom, 12.0, 26.0) if settings != null else 18.0
+	return null
+
+
+func _apply_health_bars(pressed: bool, persist: bool) -> void:
 	_show_health_bars = pressed
 	if _health_overlay != null:
 		_health_overlay.visible = pressed
 		_health_overlay.queue_redraw()
+	if _health_bars_check != null:
+		_health_bars_check.set_pressed_no_signal(pressed)
+	if settings != null:
+		settings.hud_health_bars = pressed
+	if _display_popup != null and _display_popup.visible:
+		_display_popup.refresh_from_settings()
+	if persist:
+		_save_hud_settings()
+
+
+func _save_hud_settings() -> void:
+	if settings != null:
+		settings.save_to()
+
+
+## Применить настройки отображения к 3D-виду/оверлеям (без записи на диск).
+func _apply_display_settings() -> void:
+	if _view3d != null and settings != null:
+		_view3d.set_resource_labels_visible(settings.hud_resource_labels)
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
+	if _health_overlay != null:
+		_health_overlay.queue_redraw()
+	if _display_popup != null and _display_popup.visible:
+		_display_popup.refresh_from_settings()
+
+
+func _toggle_display_settings() -> void:
+	if _display_popup == null:
+		return
+	if _display_popup.visible:
+		_close_display_settings()
+		return
+	# Поповер не должен накладываться на модальные окна/правую панель.
+	if _tech_overlay != null and _tech_overlay.visible:
+		_tech_overlay.close()
+	if _build_menu != null and _build_menu.visible:
+		_build_menu.close()
+	if _calendar_popup != null and _calendar_popup.visible:
+		_calendar_popup.close()
+	if _colony_panel != null and _colony_panel.is_open():
+		_colony_panel.set_open(false)
+	_display_popup.open_popup()
+	_display_popup.queue_redraw()
+
+
+func _close_display_settings() -> void:
+	if _display_popup != null and _display_popup.visible:
+		_display_popup.close_popup()
+
+
+## Изменение настройки в поповере: применить, синхронизировать HUD и сохранить.
+func _on_display_setting_changed(key: String, value: Variant) -> void:
+	if settings == null:
+		return
+	match key:
+		"hud_resource_labels":
+			settings.hud_resource_labels = bool(value)
+		"hud_progress_bars":
+			settings.hud_progress_bars = bool(value)
+		"hud_health_bars":
+			_apply_health_bars(bool(value), false)
+		"hud_reveal_zoom":
+			settings.hud_reveal_zoom = clampf(float(value), 12.0, 26.0)
+	_apply_display_settings()
+	_save_hud_settings()
+
+
+## Клик мимо поповера/кнопки настроек закрывает его (как и Esc).
+func _input(event: InputEvent) -> void:
+	if _display_popup == null or not _display_popup.visible:
+		return
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			var pos: Vector2 = mb.position
+			var in_popup: bool = _display_popup.get_global_rect().has_point(pos)
+			var in_gear: bool = _top_bar != null and _top_bar.settings_btn != null and _top_bar.settings_btn.get_global_rect().has_point(pos)
+			if not in_popup and not in_gear:
+				_close_display_settings()
 
 
 ## Компактная кнопка панели колониста (обычная тема Button + меньшие отступы).
@@ -1570,6 +1694,14 @@ func _update_hud() -> void:
 	_refresh_card_info()
 	_refresh_colonist_panel()
 	_refresh_building_actions()
+	if _journal != null:
+		var journal_vis: bool = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open() and not (_calendar_popup != null and _calendar_popup.visible)
+		if _journal.visible != journal_vis:
+			_journal.visible = journal_vis
+		if journal_vis:
+			_journal.refresh(w)
+	if _display_popup != null and _display_popup.visible:
+		_display_popup.refresh_from_settings()
 	_refresh_debug_log()
 	if _colony_panel != null:
 		_colony_panel.refresh(w, sector_id)
@@ -1639,13 +1771,19 @@ func _refresh_colonist_panel() -> void:
 	if _colonist_panel == null or session == null:
 		return
 	var u: Unit = _panel_unit()
-	if u == null:
+	if u == null or not u.is_colonist() or u.is_dead():
+		# Никто не выбран (или выбран не колонист): карточку не показываем вовсе,
+		# но поля/вкладки готовим к следующему выбору (старые тесты читают name/overview).
+		if _card_fade_tween != null and _card_fade_tween.is_valid():
+			_card_fade_tween.kill()
+		_colonist_panel.visible = false
+		_colonist_panel.modulate.a = 1.0
 		_colonist_mode = COLONIST_MODE_OVERVIEW
 		_editor_unit_id = 0
 		if _colonist_edit_message != null:
 			_colonist_edit_message.text = ""
 		_colonist_name.text = "не выбран"
-		_colonist_action.text = "Выберите колониста (ЛКМ)"
+		_colonist_action.text = ""
 		_colonist_satiety_bar.value = 0.0
 		_colonist_satiety_bar.self_modulate = Color.WHITE
 		_set_hud_bar_color(_colonist_satiety_bar, Color("#4d6377"))
@@ -1669,6 +1807,16 @@ func _refresh_colonist_panel() -> void:
 		_colonist_reason.text = ""
 		_refresh_colonist_editor(null)
 		return
+	if not _colonist_panel.visible:
+		# Плавное появление карточки при выборе колониста.
+		_colonist_panel.visible = true
+		_colonist_panel.modulate.a = 0.0
+		if _card_fade_tween != null and _card_fade_tween.is_valid():
+			_card_fade_tween.kill()
+		_card_fade_tween = _colonist_panel.create_tween()
+		_card_fade_tween.tween_property(_colonist_panel, "modulate:a", 1.0, 0.16)
+	elif _colonist_panel.modulate.a < 0.99 and (_card_fade_tween == null or not _card_fade_tween.is_valid()):
+		_colonist_panel.modulate.a = 1.0
 	if u.id != _editor_unit_id:
 		_editor_unit_id = u.id
 		if _colonist_edit_message != null:
@@ -1676,7 +1824,8 @@ func _refresh_colonist_panel() -> void:
 		if _colonist_scroll != null:
 			_colonist_scroll.scroll_vertical = 0
 	_colonist_name.text = colonist_title(u)
-	_colonist_action.text = "Занят: " + action_text(u)
+	# Без префикса «Занят:» — просто занятие; пол/бейдж — на аватаре.
+	_colonist_action.text = action_text(u)
 	if _colonist_portrait != null:
 		_colonist_portrait.set_unit(u)
 	# Здоровье — зелёная градиентная полоса (и число); подпись холодного голубого.
@@ -2582,6 +2731,9 @@ func _ensure_3d() -> void:
 	_view3d.rebuild(session, sector_id, data)
 	# Прогресс зданий рисуем 2D-полосами в HudWorldOverlay, старые Label3D скрываем.
 	_view3d.show_progress_labels = false
+	if settings != null:
+		_show_health_bars = settings.hud_health_bars
+		_view3d.set_resource_labels_visible(settings.hud_resource_labels)
 	# 2D-полоски здоровья над колонистами — поверх 3D-сцены, но под HUD-панелями.
 	_health_overlay = HudHealthOverlay.new()
 	_health_overlay.screen = self
@@ -2731,6 +2883,8 @@ func _units_of_type_on_screen(type_id: String) -> Array[int]:
 func _on_grid_input(event: InputEvent) -> void:
 	if session == null:
 		return
+	if _display_popup != null and _display_popup.visible:
+		_close_display_settings()
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if _view3d != null and mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
@@ -3113,6 +3267,7 @@ func _on_map_button_pressed() -> void:
 func _open_build_menu() -> void:
 	if session == null or data == null or _build_menu == null:
 		return
+	_close_display_settings()
 	if _tech_overlay != null and _tech_overlay.visible:
 		_tech_overlay.close()
 	if _calendar_popup != null and _calendar_popup.visible:
@@ -3123,6 +3278,7 @@ func _open_build_menu() -> void:
 func _open_tech_tree() -> void:
 	if session == null or data == null or _tech_overlay == null:
 		return
+	_close_display_settings()
 	if _build_menu != null and _build_menu.visible:
 		_build_menu.close()
 	if _calendar_popup != null and _calendar_popup.visible:
@@ -3133,6 +3289,7 @@ func _open_tech_tree() -> void:
 func _toggle_calendar_popup() -> void:
 	if _calendar_popup == null or _is_modal_open():
 		return
+	_close_display_settings()
 	if _calendar_popup.visible:
 		_calendar_popup.close()
 	else:
@@ -3351,6 +3508,9 @@ func _unhandled_input(event: InputEvent) -> void:
 ## (без хоста видов — сигнал «В меню», как в тестах экрана). Возвращает true, если обработано.
 func _handle_escape() -> bool:
 	# Сначала закрываем верхние окна нового HUD.
+	if _display_popup != null and _display_popup.visible:
+		_close_display_settings()
+		return true
 	if _tech_overlay != null and _tech_overlay.visible:
 		_tech_overlay.close()
 		return true

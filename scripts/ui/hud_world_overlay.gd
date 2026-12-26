@@ -12,6 +12,7 @@ var screen = null
 var _time: float = 0.0
 var _acc: float = 0.0
 var _font_cache: Font = null
+var _last_zoom: float = -1.0
 
 
 func _ready() -> void:
@@ -23,11 +24,40 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	_acc += delta
+	# Камера изменила зум — перерисовать один раз, даже если полосы стали невидимы.
+	if screen != null and screen._view3d != null:
+		var z: float = float(screen._view3d._zoom)
+		if absf(z - _last_zoom) > 0.01:
+			_last_zoom = z
+			queue_redraw()
 	if _acc < 1.0 / 30.0:
 		return
 	_acc = 0.0
 	if _needs_draw():
 		queue_redraw()
+
+
+func _settings() -> GameSettings:
+	if screen != null and screen.settings != null:
+		return screen.settings as GameSettings
+	return null
+
+
+func progress_enabled() -> bool:
+	var st: GameSettings = _settings()
+	return st == null or st.hud_progress_bars
+
+
+## Плавное проявление шкал/HP при приближении: 1 — у целиком видимой зоны,
+## 0 — на пороге/дальше. Порог — «Дистанция отображения» из настроек (12..26).
+func reveal_alpha() -> float:
+	if screen == null or screen._view3d == null:
+		return 0.0
+	var thr: float = 18.0
+	var st: GameSettings = _settings()
+	if st != null:
+		thr = clampf(st.hud_reveal_zoom, 12.0, 26.0)
+	return clampf((thr - float(screen._view3d._zoom)) / 3.0, 0.0, 1.0)
 
 
 func _needs_draw() -> bool:
@@ -40,6 +70,9 @@ func _needs_draw() -> bool:
 		return false
 	if screen._selected_building_id != 0 and world.get_building(screen._selected_building_id) != null:
 		return true
+	# Полосы прогресса: только если включены в настройках и камера достаточно близко.
+	if not progress_enabled() or reveal_alpha() <= 0.01:
+		return false
 	for key: Variant in world.buildings.keys():
 		var b: Building = world.buildings[key] as Building
 		if b == null or b.sector_id != screen.sector_id:
@@ -71,12 +104,15 @@ func _draw() -> void:
 		return
 	var v3 = screen._view3d
 	var zscale: float = clampf(13.5 / maxf(float(v3._zoom), 0.1), 0.58, 1.45)
+	var alpha: float = reveal_alpha()
+	var progress_on: bool = progress_enabled() and alpha > 0.01
 	# 1) Полосы прогресса над зданиями.
-	for key: Variant in world.buildings.keys():
-		var b: Building = world.buildings[key] as Building
-		if b == null or b.sector_id != screen.sector_id:
-			continue
-		_draw_building_progress(v3, world, b, zscale)
+	if progress_on:
+		for key: Variant in world.buildings.keys():
+			var b: Building = world.buildings[key] as Building
+			if b == null or b.sector_id != screen.sector_id:
+				continue
+			_draw_building_progress(v3, world, b, zscale, alpha)
 	# 2) Обводка выбранного здания.
 	if screen._selected_building_id != 0:
 		var sel_b: Building = world.get_building(screen._selected_building_id)
@@ -107,7 +143,7 @@ func _progress_of(b: Building) -> Dictionary:
 	return {}
 
 
-func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float) -> void:
+func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float, alpha: float) -> void:
 	var info: Dictionary = _progress_of(b)
 	if info.is_empty():
 		return
@@ -118,26 +154,29 @@ func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float) 
 	if rect.position.y < 26.0 or rect.position.y > size.y - 8.0 or rect.position.x < -100.0 or rect.position.x > size.x + 100.0:
 		return
 	var font: Font = _font()
-	var fs: int = maxi(9, roundi(11.0 * clampf(zscale, 0.72, 1.25)))
-	var text: String = String(info.get("label", ""))
+	var fs: int = maxi(9, roundi(11.0 * clampf(zscale, 0.72, 1.2)))
+	var text: String = "%d%%" % clampi(roundi(float(info.get("frac", 0.0)) * 100.0), 0, 100)
 	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var wbar: float = clampf(maxf(64.0 * zscale, tw + 10.0 * zscale), 40.0, 150.0)
+	# Ширина ограничена одной клеткой/зданием: ~52 px при zoom 13.5 (масштаб 1),
+	# не шире ~62 px и не уже 34 px — соседние гексы не задеваются.
+	var wbar: float = clampf(52.0 * zscale, 34.0, 62.0)
 	var hbar: float = maxf(5.0, 7.0 * zscale)
 	var bx: float = rect.get_center().x - wbar * 0.5
 	var by: float = rect.position.y - hbar - 16.0 * zscale
 	# Тёмная подложка/тень, фон, заполнение, блик и рамка.
-	draw_rect(Rect2(bx - 2.0, by - 2.0, wbar + 4.0, hbar + 4.0), Color(0.01, 0.03, 0.05, 0.78))
-	draw_rect(Rect2(bx, by, wbar, hbar), Color("#0d1b26"))
+	draw_rect(Rect2(bx - 2.0, by - 2.0, wbar + 4.0, hbar + 4.0), Color(0.01, 0.03, 0.05, 0.78 * alpha))
+	draw_rect(Rect2(bx, by, wbar, hbar), Color(0.05, 0.11, 0.15, 0.95 * alpha))
 	var col: Color = info.get("color") as Color
 	var frac: float = clampf(float(info.get("frac", 0.0)), 0.0, 1.0)
 	if frac > 0.0:
-		draw_rect(Rect2(bx, by, maxf(1.2, wbar * frac), hbar), col)
-		draw_rect(Rect2(bx, by, maxf(1.2, wbar * frac), maxf(1.0, hbar * 0.42)), Color(col.lightened(0.28), 0.75))
-	draw_rect(Rect2(bx, by, wbar, hbar), Color(1.0, 1.0, 1.0, 0.22), false, 1.0)
+		draw_rect(Rect2(bx, by, maxf(1.2, wbar * frac), hbar), Color(col, alpha))
+		draw_rect(Rect2(bx, by, maxf(1.2, wbar * frac), maxf(1.0, hbar * 0.42)), Color(col.lightened(0.28), 0.78 * alpha))
+		draw_rect(Rect2(bx, by + hbar - 1.0, maxf(1.2, wbar * frac), 1.0), Color(0.0, 0.0, 0.0, 0.28 * alpha))
+	draw_rect(Rect2(bx, by, wbar, hbar), Color(1.0, 1.0, 1.0, 0.22 * alpha), false, 1.0)
 	# Подпись процента над полосой (с тёмной обводкой).
 	var tp: Vector2 = Vector2(rect.get_center().x - tw * 0.5, by - 4.0)
-	draw_string_outline(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0.02, 0.05, 0.08, 0.95))
-	draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#f2faf7"))
+	draw_string_outline(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0.02, 0.05, 0.08, 0.95 * alpha))
+	draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.95, 0.98, 0.97, alpha))
 
 
 func _draw_building_outline(v3, world: WorldState, b: Building, zscale: float) -> void:

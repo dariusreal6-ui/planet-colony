@@ -30,6 +30,16 @@ func bar_size(selected: bool = false) -> Vector2:
 	return Vector2((46.0 if selected else 34.0) * s, (6.0 if selected else 4.5) * s)
 
 
+## Плавность появления по зуму: 1 — близко, 0 — на пороге/дальше.
+func health_alpha() -> float:
+	if screen == null or screen._view3d == null:
+		return 0.0
+	var thr: float = 18.0
+	if screen.settings != null:
+		thr = clampf(float(screen.settings.hud_reveal_zoom), 12.0, 26.0)
+	return clampf((thr - float(screen._view3d._zoom)) / 3.0, 0.0, 1.0)
+
+
 func _draw() -> void:
 	if screen == null or screen.session == null or screen._view3d == null:
 		return
@@ -46,6 +56,16 @@ func _draw() -> void:
 	var font: Font = _font_cache
 	var view: Vector2 = size
 	var zscale: float = bar_scale()
+	var alpha: float = health_alpha()
+	if alpha <= 0.01:
+		return
+	var zoom: float = float(screen._view3d._zoom)
+	var thr: float = 18.0
+	if screen.settings != null:
+		thr = clampf(float(screen.settings.hud_reveal_zoom), 12.0, 26.0)
+	# Вблизи (zoom <= порог−4) — всем; в средней зоне — только выбранному и раненым,
+	# чтобы не засорять кадр; на отдалении (alpha → 0) не рисуем вовсе.
+	var near_full: bool = zoom <= thr - 4.0
 	for key: Variant in world.units.keys():
 		var u: Unit = world.units[key] as Unit
 		if u == null or u.owner != 1 or u.sector_id != screen.sector_id:
@@ -59,6 +79,8 @@ func _draw() -> void:
 			continue
 		var selected: bool = screen.selection != null and screen.selection.has_unit(int(u.id))
 		var frac: float = clampf(u.hp / maxf(u.max_hp, 1.0), 0.0, 1.0)
+		if not near_full and not selected and u.hp >= u.max_hp - 0.01:
+			continue
 		var col: Color = Color("#7bd88f")
 		if frac <= 0.25:
 			col = Color("#e06c5c")
@@ -66,26 +88,25 @@ func _draw() -> void:
 			col = Color("#e8b04a")
 		var bw: float = (46.0 if selected else 34.0) * zscale
 		var bh: float = (6.0 if selected else 4.5) * zscale
-		# Полоска ПОД ногами колониста (unit_screen_pos даёт середину фигурки).
-		# 2D-оверлей лежит под HUD-панелями, поэтому у нижнего края экрана
-		# полоска естественно скрывается за панелью приказов, а не поверх неё.
-		var pos: Vector2 = p + Vector2(-bw * 0.5, 21.0 * zscale)
-		if pos.y > view.y - 4.0:
+		# Полоска НАД ГОЛОВОЙ (unit_screen_pos даёт середину фигурки; поднимаем
+		# на ~34 px * масштаб, как в ранней версии). На отдалении скрывается по alpha.
+		var pos: Vector2 = p + Vector2(-bw * 0.5, -34.0 * zscale)
+		if pos.y < 4.0 or pos.y > view.y - 4.0:
 			continue
 		# Тень + подложка + заполнение.
 		var pad: float = maxf(1.2, 2.0 * zscale)
-		draw_rect(Rect2(pos + Vector2(-pad, -pad), Vector2(bw + pad * 2.0, bh + pad * 2.0)), Color(0.01, 0.03, 0.05, 0.82))
-		draw_rect(Rect2(pos, Vector2(bw, bh)), Color("#1c2c3a"))
+		draw_rect(Rect2(pos + Vector2(-pad, -pad), Vector2(bw + pad * 2.0, bh + pad * 2.0)), Color(0.01, 0.03, 0.05, 0.82 * alpha))
+		draw_rect(Rect2(pos, Vector2(bw, bh)), Color(0.11, 0.17, 0.23, alpha))
 		if frac > 0.0:
-			draw_rect(Rect2(pos, Vector2(maxf(1.2, bw * frac), bh)), col)
+			draw_rect(Rect2(pos, Vector2(maxf(1.2, bw * frac), bh)), Color(col, alpha))
 			# Блик сверху.
 			if bw * frac > 8.0 and bh > 2.4:
-				draw_line(pos + Vector2(2.0, 1.0), pos + Vector2(bw * frac - 2.0, 1.0), Color(1.0, 1.0, 1.0, 0.28), 1.0)
+				draw_line(pos + Vector2(2.0, 1.0), pos + Vector2(bw * frac - 2.0, 1.0), Color(1.0, 1.0, 1.0, 0.28 * alpha), 1.0)
 		if selected:
-			draw_rect(Rect2(pos + Vector2(-pad, -pad), Vector2(bw + pad * 2.0, bh + pad * 2.0)), HudFx.C_MINT, false, maxf(1.0, 1.5 * minf(zscale, 1.2)))
+			draw_rect(Rect2(pos + Vector2(-pad, -pad), Vector2(bw + pad * 2.0, bh + pad * 2.0)), Color(HudFx.C_MINT, alpha), false, maxf(1.0, 1.5 * minf(zscale, 1.2)))
 			var hp_text: String = "%d" % int(ceilf(u.hp))
 			var fsize: int = maxi(8, roundi(10.0 * clampf(zscale, 0.82, 1.22)))
 			var tw: float = font.get_string_size(hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
 			var tp: Vector2 = Vector2(pos.x + bw + 4.0 * zscale, pos.y + bh - 0.5)
-			draw_string_outline(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 3, Color(0.01, 0.03, 0.05, 0.92))
-			draw_string(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, HudFx.C_TEXT)
+			draw_string_outline(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 3, Color(0.01, 0.03, 0.05, 0.92 * alpha))
+			draw_string(font, tp, hp_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(HudFx.C_TEXT, alpha))

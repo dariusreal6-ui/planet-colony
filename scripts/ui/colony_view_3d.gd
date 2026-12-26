@@ -39,19 +39,19 @@ static var RESOURCE_LOOKS: Dictionary = {
 		"title": "Железо", "rock": Color("68605d"),
 		"gem": Color("b9562f"), "gem_hi": Color("e88a58"),
 		"label": Color("ffc49c"), "label_outline": Color("28130b"),
-		"gems": 5, "tall": 0.92, "rough": 0.42, "metal": 0.35,
+		"gems": 4, "tall": 0.92, "rough": 0.42, "metal": 0.35,
 	},
 	"metal": {
 		"title": "Металлы", "rock": Color("7a756c"),
 		"gem": Color("e6b23a"), "gem_hi": Color("ffe284"),
 		"label": Color("ffe58a"), "label_outline": Color("2a1c05"),
-		"gems": 4, "tall": 1.12, "rough": 0.3, "metal": 0.6,
+		"gems": 3, "tall": 1.12, "rough": 0.3, "metal": 0.6,
 	},
 	"coal": {
 		"title": "Уголь", "rock": Color("3b3a3d"),
 		"gem": Color("15171c"), "gem_hi": Color("4d5563"),
 		"label": Color("d6ddec"), "label_outline": Color("05080e"),
-		"gems": 6, "tall": 0.72, "rough": 0.26, "metal": 0.3,
+		"gems": 5, "tall": 0.72, "rough": 0.26, "metal": 0.3,
 	},
 }
 
@@ -81,6 +81,9 @@ var _building_ring: MeshInstance3D = null
 var _progress_labels: Dictionary = {}
 ## 2D-полосы прогресса из GameScreen заменяют Label3D; GameScreen выставляет false.
 var show_progress_labels: bool = true
+## Названия жил (Label3D "ResourceLabel"): можно скрыть из настроек отображения HUD.
+var resource_labels_visible: bool = true
+var _resource_labels: Array[Label3D] = []
 ## Этап R: стартовый масштаб крупнее — гексы колонии занимают больше экрана.
 var _zoom: float = 13.5
 var _az: float = 0.7853982
@@ -300,6 +303,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 		c.queue_free()
 	_detail_items = {"blade": [], "flower": [], "pebble": []}
 	_land_tiles.clear()
+	_resource_labels.clear()
 	var n_island: int = 0
 	var acc: Vector3 = Vector3.ZERO
 	for y: int in range(sector.height):
@@ -373,8 +377,15 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 		# Верх и боковина — 3 кэшированных оттенка на семейство по хэшу клетки.
 		var tv: int = int(floor(_h2(x + 91, y + 37) * 3.0)) % 3
 		var sv: int = int(floor(_h2(x + 17, y + 53) * 3.0)) % 3
-		col.set_surface_override_material(0, PlanetTiles.top_material(c.terrain, tv))
-		col.set_surface_override_material(1, PlanetTiles.side_material(c.terrain, sv))
+		var ore_kind: String = _resource_kind(c.resource) if c.resource != "" and c.amount > 0.0 else ""
+		if ore_kind != "":
+			# Рудный гекс: та же текстура рельефа + тинт/прожилки руды на крышке
+			# (и приглушённый тон породы на боковине). Обычные плитки — как раньше.
+			col.set_surface_override_material(0, PlanetTiles.ore_top_material(c.terrain, tv, ore_kind))
+			col.set_surface_override_material(1, PlanetTiles.ore_side_material(c.terrain, sv, ore_kind))
+		else:
+			col.set_surface_override_material(0, PlanetTiles.top_material(c.terrain, tv))
+			col.set_surface_override_material(1, PlanetTiles.side_material(c.terrain, sv))
 		_terrain_root.add_child(col)
 		_queue_ground_details(c, w, top_y, tv)
 	if c.resource != "" and c.amount > 0.0:
@@ -530,62 +541,68 @@ func _res_gold_mesh() -> Mesh:
 func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float) -> void:
 	var look: Dictionary = RESOURCE_LOOKS.get(kind, RESOURCE_LOOKS["iron"]) as Dictionary
 	var rock_col: Color = look["rock"] as Color
+	# Компактный кластер: все объекты детерминированно разнесены вокруг центра
+	# и укладываются в радиус ~0.45 (апофема гекса 0.866) — даже соседние рудные
+	# гексы не перекрывают друг друга и не выходят за свой контур.
 	var rock := MeshInstance3D.new()
 	rock.mesh = _res_rock_mesh()
 	rock.material_override = _res_mat("ore_rock|" + kind, rock_col, 0.96)
-	rock.position.y = 0.17
+	rock.position = Vector3(0.02, 0.13, -0.02)
 	rock.rotation.y = v * TAU
-	rock.scale = Vector3(0.96 + 0.16 * _h2(int(round(v * 977.0)), 3), 0.9 + 0.18 * v, 0.94 + 0.12 * _h2(7, int(round(v * 613.0))))
+	rock.scale = Vector3(0.8 + 0.08 * _h2(int(round(v * 977.0)), 3), 0.76 + 0.1 * v, 0.78 + 0.08 * _h2(7, int(round(v * 613.0))))
 	g.add_child(rock)
-	# второй камень поменьше — жила смотрится естественнее
+	# второй камень поменьше — сбоку, но внутри контура
 	var rock2 := MeshInstance3D.new()
 	rock2.mesh = _res_rock_mesh()
 	rock2.material_override = rock.material_override
-	rock2.position = Vector3(0.23 + 0.05 * v, 0.075, 0.10 - 0.12 * v)
+	rock2.position = Vector3(-0.17 + 0.05 * v, 0.07, 0.13 - 0.08 * v)
 	rock2.rotation.y = v * 7.0
-	rock2.scale = Vector3(0.54, 0.48 + 0.1 * v, 0.58)
+	rock2.scale = Vector3(0.46, 0.4 + 0.08 * v, 0.48)
 	g.add_child(rock2)
-	# цветные кристаллы/вкрапления, торчащие из породы
-	var n_gems: int = int(look.get("gems", 5))
+	# компактные кристаллы/вкрапления по кольцу вокруг камня (4–5 шт.)
+	var n_gems: int = int(look.get("gems", 4))
 	var tall: float = float(look.get("tall", 1.0))
 	var rough: float = float(look.get("rough", 0.42))
 	var metal: float = float(look.get("metal", 0.35))
 	var gem_col: Color = look["gem"] as Color
 	var gem_hi: Color = look["gem_hi"] as Color
 	for i: int in range(n_gems):
-		var ang: float = TAU * float(i) / float(maxi(n_gems, 1)) + v * 3.1
-		var rad: float = 0.11 + 0.24 * _h2(i * 37 + 11, int(round(v * 100.0)) + 5)
+		var ang: float = TAU * float(i) / float(maxi(n_gems, 1)) + (v - 0.5) * 1.6
+		var rad: float = 0.13 + 0.13 * _h2(i * 37 + 11, int(round(v * 100.0)) + 5)
 		var geo_i: int = i % 3
 		var gem := MeshInstance3D.new()
 		gem.mesh = _res_gem_mesh(geo_i == 0, geo_i == 1)
 		gem.material_override = _res_mat("ore_gem|%s|%d" % [kind, i % 2], gem_col if i % 2 == 0 else gem_hi, rough, metal)
-		var sc: float = 0.78 + 0.5 * _h2(i * 53 + 7, int(round(v * 100.0)) + 3)
-		gem.scale = Vector3(sc, sc * tall * (0.82 + 0.36 * _h2(i * 17 + 2, 9)), sc)
-		gem.position = Vector3(cos(ang) * rad, 0.3 + 0.07 * _h2(i + 4, 17), sin(ang) * rad)
-		gem.rotation = Vector3((_h2(i + 23, 5) - 0.5) * 0.7, ang + v * 2.1, (_h2(i + 31, 11) - 0.5) * 0.7)
+		var sc: float = 0.62 + 0.3 * _h2(i * 53 + 7, int(round(v * 100.0)) + 3)
+		gem.scale = Vector3(sc, sc * tall * (0.85 + 0.28 * _h2(i * 17 + 2, 9)), sc)
+		gem.position = Vector3(cos(ang) * rad, 0.22 + 0.05 * _h2(i + 4, 17), sin(ang) * rad)
+		gem.rotation = Vector3((_h2(i + 23, 5) - 0.5) * 0.36, ang + v * 2.1, (_h2(i + 31, 11) - 0.5) * 0.36)
 		g.add_child(gem)
 	# снежная шапка на холмах/горах — как у обычных камней
 	if c.terrain.find("hill") >= 0 or c.terrain.find("mountain") >= 0:
 		var snow := MeshInstance3D.new()
 		snow.mesh = _res_snow_mesh()
 		snow.material_override = _res_mat("snow", Color("eef2f6"), 0.8)
-		snow.position = Vector3(0.0, 0.39, 0.0)
+		snow.position = Vector3(0.0, 0.31, 0.0)
+		snow.scale = Vector3(0.86, 0.82, 0.86)
 		g.add_child(snow)
 	# подпись над жилой: сразу видно, что гекс рудный и какой именно
 	var lbl := Label3D.new()
 	lbl.name = "ResourceLabel"
 	lbl.text = String(look.get("title", kind))
-	lbl.font_size = 42
-	lbl.pixel_size = 0.0056
-	lbl.outline_size = 14
+	lbl.font_size = 34
+	lbl.pixel_size = 0.0050
+	lbl.outline_size = 12
 	lbl.outline_modulate = look.get("label_outline", Color("10161d")) as Color
 	lbl.modulate = look.get("label", Color("ffffff")) as Color
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.no_depth_test = false
 	lbl.shaded = false
 	lbl.render_priority = 3
-	lbl.position = Vector3(0.0, 1.12, 0.0)
+	lbl.position = Vector3(0.0, 0.78, 0.0)
 	g.add_child(lbl)
+	_resource_labels.append(lbl)
+	lbl.visible = resource_labels_visible
 
 
 ## Тип рудного ресурса для визуала ("iron"/"metal"/"coal") или "" для прочих.
@@ -1338,6 +1355,17 @@ func building_screen_pos(world: WorldState, b: Building) -> Vector2:
 	if r.size.x <= 0.0:
 		return Vector2(-1000000.0, -1000000.0)
 	return Vector2(r.position.x + r.size.x * 0.5, r.position.y)
+
+
+## Показать/скрыть названия жил (Label3D «Железо»/«Уголь»…), не трогая кристаллы.
+func set_resource_labels_visible(flag: bool) -> void:
+	resource_labels_visible = flag
+	var alive: Array[Label3D] = []
+	for lbl: Label3D in _resource_labels:
+		if lbl != null and is_instance_valid(lbl):
+			lbl.visible = flag
+			alive.append(lbl)
+	_resource_labels = alive
 
 
 ## Этап D: показать/скрыть проекцию стройки. valid=false — красный призрак (нельзя ставить).

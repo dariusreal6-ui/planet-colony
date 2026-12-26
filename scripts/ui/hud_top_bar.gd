@@ -7,12 +7,14 @@ extends PanelContainer
 signal map_requested
 signal calendar_requested
 signal tech_tree_requested
+signal settings_requested
 
 const BAR_TOP: float = 8.0
 const BAR_HEIGHT: float = 68.0
 const LEFT_W: float = 442.0
 const HudResearchBar = preload("res://scripts/ui/hud_research_bar.gd")
 const HudTimeSquares = preload("res://scripts/ui/hud_time_squares.gd")
+const HudGearButton = preload("res://scripts/ui/hud_gear_button.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var session: GameSession = null
@@ -27,6 +29,7 @@ var research_bar: Control = null
 var tree_btn: Button = null
 var time_panel: Control = null
 var left_card: PanelContainer = null
+var settings_btn: Button = null
 
 
 func setup(p_session: GameSession, p_data: GameData, p_faction: String = "human") -> void:
@@ -162,3 +165,17 @@ func _build() -> void:
 	time_panel.offset_bottom = 53.0
 	time_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	host.add_child(time_panel)
+
+	# ---------------- Кнопка «Настройки отображения» (ползунки) между «Древом» и временем
+	settings_btn = HudGearButton.new()
+	settings_btn.anchor_left = 1.0
+	settings_btn.anchor_right = 1.0
+	settings_btn.anchor_top = 0.0
+	settings_btn.anchor_bottom = 0.0
+	settings_btn.offset_left = -264.0
+	settings_btn.offset_right = -228.0
+	settings_btn.offset_top = 17.0
+	settings_btn.offset_bottom = 53.0
+	settings_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	settings_btn.pressed.connect(func() -> void: settings_requested.emit())
+	host.add_child(settings_btn)
