@@ -8,6 +8,8 @@ const R: float = 1.0
 const HEXW: float = 1.7320508
 const STEP: float = 0.55
 const BOTTOM: float = -0.3
+## Этап D: крышка шире колонны на 3.5%, чтобы в узле трёх гексов не оставалось щели до моря.
+const CAP_RADIUS: float = 1.035
 
 var _cam: Camera3D = null
 var _terrain_root: Node3D = null
@@ -138,9 +140,9 @@ var _cap_geo: CylinderMesh = null
 func _cap_mesh() -> CylinderMesh:
 	if _cap_geo == null:
 		var m := CylinderMesh.new()
-		m.top_radius = 1.012
-		m.bottom_radius = 1.012
-		m.height = 0.06
+		m.top_radius = CAP_RADIUS
+		m.bottom_radius = CAP_RADIUS
+		m.height = 0.05
 		m.radial_segments = 6
 		_cap_geo = m
 	return _cap_geo
@@ -227,7 +229,9 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 		cap_mat.albedo_color = _vary(base, _h2(x + 91, y + 37), 0.14)
 		cap_mat.roughness = 0.95
 		cap.material_override = cap_mat
-		cap.position = Vector3(w.x, top_y + 0.02 + (_h2(x * 13, y * 7) - 0.5) * 0.006, w.z)
+		# Небольшой детерминированный разброс высоты (±0.0015) не даёт копланарным
+		# перекрытиям крышек мерцать, но остаётся меньше их толщины и не открывает щелей.
+		cap.position = Vector3(w.x, top_y + 0.028 + (_h2(x * 13, y * 7) - 0.5) * 0.003, w.z)
 		_terrain_root.add_child(cap)
 	if c.resource != "" and c.amount > 0.0:
 		_add_resource(c, w, top_y, v)
