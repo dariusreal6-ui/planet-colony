@@ -11,10 +11,10 @@ extends PanelContainer
 signal build_requested(type_id: String)
 
 const INNER_W: float = 330.0
-const BUILDABLE: Array[String] = ["workshop", "research_center"]
+const BUILDABLE: Array[String] = ["workshop", "research_center", "mine"]
 const TAB_PRODUCTION: String = "production"
 const TAB_RESEARCH: String = "research"
-const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр"}
+const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр", "mine": "Рудник"}
 
 var session: GameSession = null
 var data: GameData = null
@@ -133,7 +133,7 @@ func _build_production_box() -> VBoxContainer:
 		var entry: Dictionary = data.building_entry(type_id)
 		if entry.is_empty():
 			continue
-		var bb: Button = _small_button(String(SHORT_BUILDINGS.get(type_id, entry.get("title", type_id))), 162.0, 30.0, 12)
+		var bb: Button = _small_button(String(SHORT_BUILDINGS.get(type_id, entry.get("title", type_id))), 104.0, 30.0, 12)
 		bb.pressed.connect(_on_build_pressed.bind(type_id))
 		row.add_child(bb)
 		_build_buttons[type_id] = bb

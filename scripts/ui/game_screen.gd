@@ -861,6 +861,7 @@ func _set_target_mode(mode: String) -> void:
 		"build_farm": "Ферма: укажите клетку стройки (ЛКМ)",
 		"build_workshop": "Мастерская: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"build_research_center": "Исследовательский центр: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
+		"build_mine": "Рудник: укажите гекс с рудой (железо или металлы), [Esc] — отмена",
 		"found_colony": "Колония: укажите клетку (ЛКМ)",
 	}
 	_target_label.text = String(titles.get(mode, ""))
@@ -2157,6 +2158,7 @@ func _update_build_preview() -> void:
 		"build_farm": type_id = "farm"
 		"build_workshop": type_id = "workshop"
 		"build_research_center": type_id = "research_center"
+		"build_mine": type_id = "mine"
 	if type_id == "" or _hover_cell.x < 0:
 		_view3d.clear_build_preview()
 		return
@@ -2181,6 +2183,11 @@ func _build_preview_valid(type_id: String, cell: Vector2i) -> bool:
 		return false
 	if not colony.can_afford(entry.get("cost", {}) as Dictionary):
 		return false
+	if type_id == "mine":
+		if c.resource != "iron" and c.resource != "metal":
+			return false
+		if c.amount <= 0.0:
+			return false
 	var tech: String = String(entry.get("requires_tech", ""))
 	return tech == "" or session.world.has_tech(tech, LOCAL_PLAYER)
 
@@ -2231,6 +2238,8 @@ func _apply_target_cell(mode: String, cell: Vector2i, shift: bool) -> void:
 			_issue_build("workshop", cell, false)
 		"build_research_center":
 			_issue_build("research_center", cell, false)
+		"build_mine":
+			_issue_build("mine", cell, false)
 		"found_colony":
 			_issue_found_colony(ids, cell)
 

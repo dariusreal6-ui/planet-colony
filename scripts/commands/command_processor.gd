@@ -449,6 +449,11 @@ func _do_build(command: Command) -> Dictionary:
 	var c: SectorCell = sector.cell_at_vec(cell)
 	if c == null or not c.passable:
 		return {"ok": false, "reason": "bad cell"}
+	if type_id == "mine":
+		if c.resource != "iron" and c.resource != "metal":
+			return {"ok": false, "reason": "mine requires ore hex"}
+		if c.amount <= 0.0:
+			return {"ok": false, "reason": "ore depleted"}
 	if not c.is_free():
 		return {"ok": false, "reason": "cell occupied"}
 	var radius: int = int(entry.get("radius", 4))

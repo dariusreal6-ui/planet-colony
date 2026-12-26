@@ -19,6 +19,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_world_coords() and ok
 	ok = _test_cross_border_combat() and ok
 	ok = _test_carry_state() and ok
+	ok = _test_mine_placement() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -661,7 +662,35 @@ static func _test_carry_state() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 12. UI панели управления
+# ---------------------------------------------------------------- 12. Экономика R: рудник на рудном гексе
+
+static func _test_mine_placement() -> bool:
+	var t: MiniTest = MiniTest.new("Экономика R: рудник ставится только на рудный гекс")
+	var data: GameData = GameData.get_instance()
+	t.check(not data.building_entry("mine").is_empty(), "здание «Рудник» описано в buildings.json")
+	t.equal(int(data.building_entry("mine").get("worker_slots", 0)), 2, "у рудника две ячейки работников")
+	var session: GameSession = TestStage5._flat_session()
+	var w: WorldState = session.world
+	var colony: Colony = TestBehavior._base(session)
+	var ore_cell: Vector2i = Vector2i(6, 6)
+	TestBehavior._add_resource_cell(w, ore_cell, "iron", 30.0)
+	var res: Dictionary = session.commands.execute(Command.make_build(1, colony.id, "mine", ore_cell, []))
+	t.check(bool(res.get("ok", false)), "BUILD рудника на железной руде принят")
+	var mine: Building = w.get_building(int(res.get("building_id", 0)))
+	t.check(mine != null and mine.type_id == "mine" and not mine.complete, "рудник создан как стройплощадка")
+	var cell: SectorCell = w.get_sector(0).cell_at_vec(ore_cell)
+	t.check(cell.occupant_kind == "building" and cell.occupant_id == mine.id, "гекс руды занят зданием рудника")
+	t.near(cell.amount, 30.0, 1e-6, "запасы руды в гексе при закладке не списываются")
+	var plain: Dictionary = session.commands.execute(Command.make_build(1, colony.id, "mine", Vector2i(7, 5), []))
+	t.check(not bool(plain.get("ok", true)) and String(plain.get("reason", "")) == "mine requires ore hex", "на обычной земле рудник поставить нельзя")
+	var depleted_cell: Vector2i = Vector2i(5, 6)
+	TestBehavior._add_resource_cell(w, depleted_cell, "iron", 0.0)
+	var depleted: Dictionary = session.commands.execute(Command.make_build(1, colony.id, "mine", depleted_cell, []))
+	t.check(not bool(depleted.get("ok", true)) and String(depleted.get("reason", "")) == "ore depleted", "на истощённой руде новый рудник не ставится")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 13. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
