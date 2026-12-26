@@ -1,6 +1,8 @@
 extends Node3D
 ## Визуальная атмосфера 3D-вида поселения (только отображение, симуляцию не трогает):
-##  * свет и мягкие тени по времени суток (GameCalendar: день/ночь, рассвет-закат);
+##  * солнце: высота/азимут/цвет/энергия каждый кадр выводятся из GameCalendar
+##    (frac + light_share): утро → полдень → закат → ночь (луна). Плюс мягкий
+##    холодный заполняющий свет — тёплый свет и холодные тени, а не «фонарь»;
 ##  * погода из календаря: дождь/снег частицами, туман плотнее + плывущие клочья;
 ##  * Environment: цвет неба, ambient, экспоненциальный туман (GL Compatibility);
 ##  * слой облаков над островом, плавно проявляющийся при отдалении камеры.
@@ -12,9 +14,21 @@ const CLOUD_ZOOM_START: float = 15.5
 const CLOUD_ZOOM_FULL: float = 23.5
 const CLOUD_SEED: int = 9173
 const MIST_ALPHA: float = 0.15
+## Тёплые цвета низкого солнца (рассвет/закат) и холодный заполняющий свет.
+const WARM_SUN: Color = Color(1.0, 0.69, 0.44)
+const WARM_AMBIENT: Color = Color(0.74, 0.64, 0.63)
+const WARM_FILL: Color = Color(0.86, 0.62, 0.62)
+const NIGHT_FILL: Color = Color(0.42, 0.54, 0.86)
+## Длина плавного перехода «закат → ночь» в долях суток (~18 секунд при x1).
+const NIGHT_RAMP: float = 0.06
+## frac, если календарь ещё пуст (до постройки мира): нейтральный полдень.
+const DEFAULT_DAY_FRAC: float = 0.30
+const DEFAULT_LIGHT_SHARE: float = 0.60
 
 var _env: Environment = null
 var _sun: DirectionalLight3D = null
+## Второй направленный свет без теней: холодная подсветка теневой стороны.
+var _fill: DirectionalLight3D = null
 var _cam: Camera3D = null
 var _fx_root: Node3D = null
 var _cloud_root: Node3D = null
@@ -22,6 +36,8 @@ var _cloud_mat: StandardMaterial3D = null
 var _cloud_clusters: Array[Dictionary] = []
 var _rain: CPUParticles3D = null
 var _snow: CPUParticles3D = null
+var _rain_mat: StandardMaterial3D = null
+var _snow_mat: StandardMaterial3D = null
 var _mist_root: Node3D = null
 var _mist_mat: StandardMaterial3D = null
 var _mist_nodes: Array[Dictionary] = []
@@ -36,13 +52,21 @@ var _world_ready: bool = false
 var _time: float = 0.0
 
 ## Текущее сглаженное состояние (плавные переходы погоды/суток/облаков).
-var _cur_sun_energy: float = 1.55
-var _cur_sun_color: Color = Color("ffd9a3")
-var _cur_ambient_energy: float = 0.95
-var _cur_ambient_color: Color = Color(0.78, 0.82, 0.9)
-var _cur_fog_density: float = 0.0055
-var _cur_fog_color: Color = Color("13283b")
-var _cur_bg_color: Color = Color("0d1a26")
+var _cur_sun_energy: float = 1.31
+var _cur_sun_color: Color = Color(1.0, 0.945, 0.84)
+var _cur_sun_elevation: float = 52.0
+var _cur_sun_azimuth: float = 23.0
+var _cur_ambient_energy: float = 0.34
+var _cur_ambient_color: Color = Color(0.58, 0.70, 0.92)
+var _cur_fill_energy: float = 0.15
+var _cur_fill_color: Color = Color(0.56, 0.72, 1.0)
+var _cur_fill_elevation: float = 26.0
+var _cur_fill_azimuth: float = 183.0
+var _cur_fog_density: float = 0.0042
+var _cur_fog_color: Color = Color(0.34, 0.50, 0.62)
+var _cur_bg_color: Color = Color(0.075, 0.17, 0.25)
+var _cur_night: float = 0.0
+var _cur_warm: float = 0.0
 var _cur_cloud_t: float = 0.0
 var _cur_mist_alpha: float = 0.0
 var _applied_shadow_q: int = -1
@@ -51,10 +75,11 @@ var _weather_id: String = ""
 
 
 ## Ссылки на уже созданные ColonyView3D Environment/свет/камеру.
-func setup(env: Environment, sun: DirectionalLight3D, cam: Camera3D) -> void:
+func setup(env: Environment, sun: DirectionalLight3D, cam: Camera3D, fill: DirectionalLight3D = null) -> void:
 	_env = env
 	_sun = sun
 	_cam = cam
+	_fill = fill
 
 
 ## Центр и радиус острова (в мировых координатах вида) — для облаков и осадков.
@@ -96,71 +121,148 @@ func _clear_fx() -> void:
 	if _snow != null:
 		_snow.queue_free()
 		_snow = null
+	_rain_mat = null
+	_snow_mat = null
 
 
-## Пресет погоды: свет, ambient, туман, фон и оттенок облаков.
+## Пресет погоды: дневное солнце/ambient/заполняющий свет/луна/туман/фон/облака.
+## Дневные значения — для полудня; высота солнца и сумерки добавляются в
+## atmosphere_targets() по календарю. Погода меняет яркость и оттенок, но не
+## отменяет суточный ход.
 static func weather_preset(weather_id: String) -> Dictionary:
 	match weather_id:
 		"rain":
 			return {
-				"sun_energy": 0.72, "sun_color": Color("a9b8c8"),
-				"ambient_energy": 0.74, "ambient_color": Color(0.62, 0.68, 0.78),
-				"fog_density": 0.012, "fog_color": Color("34424f"), "bg_color": Color("1b2732"),
-				"cloud_color": Color(0.66, 0.72, 0.80), "cloud_alpha": 0.78,
+				"sun_energy": 0.60, "sun_color": Color(0.76, 0.83, 0.93),
+				"warm_gain": 0.35,
+				"ambient_energy": 0.62, "ambient_color": Color(0.62, 0.70, 0.82),
+				"fill_energy": 0.10, "fill_color": Color(0.60, 0.72, 0.95),
+				"moon_energy": 0.30, "moon_color": Color(0.62, 0.72, 0.94),
+				"night_ambient_energy": 0.34, "night_ambient_color": Color(0.40, 0.50, 0.72),
+				"fog_density": 0.012,
+				"fog_color": Color(0.34, 0.42, 0.49), "fog_color_dusk": Color(0.44, 0.38, 0.42), "fog_color_night": Color(0.05, 0.075, 0.12),
+				"bg_color": Color(0.11, 0.16, 0.22), "bg_color_dusk": Color(0.13, 0.12, 0.16), "bg_color_night": Color(0.025, 0.04, 0.075),
+				"cloud_color": Color(0.66, 0.72, 0.80), "cloud_color_dusk": Color(0.62, 0.52, 0.56), "cloud_color_night": Color(0.26, 0.32, 0.46), "cloud_alpha": 0.78,
 			}
 		"snow":
 			return {
-				"sun_energy": 0.96, "sun_color": Color("dbe8ff"),
-				"ambient_energy": 0.92, "ambient_color": Color(0.74, 0.80, 0.92),
-				"fog_density": 0.010, "fog_color": Color("5b6d7e"), "bg_color": Color("3f4e5e"),
-				"cloud_color": Color(0.92, 0.95, 1.0), "cloud_alpha": 0.82,
+				"sun_energy": 0.80, "sun_color": Color(0.90, 0.94, 1.0),
+				"warm_gain": 0.55,
+				"ambient_energy": 0.64, "ambient_color": Color(0.70, 0.78, 0.93),
+				"fill_energy": 0.12, "fill_color": Color(0.68, 0.80, 1.0),
+				"moon_energy": 0.40, "moon_color": Color(0.72, 0.82, 1.0),
+				"night_ambient_energy": 0.42, "night_ambient_color": Color(0.46, 0.56, 0.80),
+				"fog_density": 0.010,
+				"fog_color": Color(0.56, 0.66, 0.76), "fog_color_dusk": Color(0.72, 0.58, 0.58), "fog_color_night": Color(0.08, 0.11, 0.17),
+				"bg_color": Color(0.28, 0.36, 0.46), "bg_color_dusk": Color(0.28, 0.21, 0.24), "bg_color_night": Color(0.05, 0.07, 0.11),
+				"cloud_color": Color(0.92, 0.95, 1.0), "cloud_color_dusk": Color(0.92, 0.76, 0.70), "cloud_color_night": Color(0.34, 0.40, 0.54), "cloud_alpha": 0.82,
 			}
 		"fog":
 			return {
-				"sun_energy": 0.82, "sun_color": Color("e6e0d2"),
-				"ambient_energy": 0.84, "ambient_color": Color(0.74, 0.78, 0.82),
-				"fog_density": 0.0135, "fog_color": Color("b2c3cd"), "bg_color": Color("8499a8"),
-				"cloud_color": Color(0.86, 0.89, 0.92), "cloud_alpha": 0.55,
+				"sun_energy": 0.62, "sun_color": Color(0.90, 0.88, 0.82),
+				"warm_gain": 0.30,
+				"ambient_energy": 0.62, "ambient_color": Color(0.72, 0.76, 0.80),
+				"fill_energy": 0.14, "fill_color": Color(0.70, 0.80, 0.95),
+				"moon_energy": 0.32, "moon_color": Color(0.66, 0.72, 0.88),
+				"night_ambient_energy": 0.38, "night_ambient_color": Color(0.42, 0.48, 0.62),
+				"fog_density": 0.0120,
+				"fog_color": Color(0.66, 0.74, 0.79), "fog_color_dusk": Color(0.74, 0.64, 0.56), "fog_color_night": Color(0.06, 0.08, 0.12),
+				"bg_color": Color(0.52, 0.60, 0.67), "bg_color_dusk": Color(0.35, 0.28, 0.28), "bg_color_night": Color(0.04, 0.055, 0.09),
+				"cloud_color": Color(0.86, 0.89, 0.92), "cloud_color_dusk": Color(0.86, 0.74, 0.68), "cloud_color_night": Color(0.32, 0.37, 0.47), "cloud_alpha": 0.55,
 			}
 		_:
 			return {
-				"sun_energy": 1.55, "sun_color": Color("ffd9a3"),
-				"ambient_energy": 0.95, "ambient_color": Color(0.78, 0.82, 0.90),
-				"fog_density": 0.0055, "fog_color": Color("13283b"), "bg_color": Color("0d1a26"),
-				"cloud_color": Color(0.95, 0.97, 1.0), "cloud_alpha": 0.62,
+				"sun_energy": 1.24, "sun_color": Color(1.0, 0.945, 0.84),
+				"warm_gain": 1.0,
+				"ambient_energy": 0.34, "ambient_color": Color(0.55, 0.68, 0.95),
+				"fill_energy": 0.15, "fill_color": Color(0.56, 0.72, 1.0),
+				"moon_energy": 0.40, "moon_color": Color(0.66, 0.78, 1.0),
+				"night_ambient_energy": 0.30, "night_ambient_color": Color(0.36, 0.46, 0.72),
+				"fog_density": 0.0042,
+				"fog_color": Color(0.34, 0.50, 0.62), "fog_color_dusk": Color(0.66, 0.45, 0.37), "fog_color_night": Color(0.045, 0.07, 0.13),
+				"bg_color": Color(0.075, 0.17, 0.25), "bg_color_dusk": Color(0.17, 0.12, 0.15), "bg_color_night": Color(0.025, 0.045, 0.085),
+				"cloud_color": Color(0.95, 0.97, 1.0), "cloud_color_dusk": Color(1.0, 0.72, 0.58), "cloud_color_night": Color(0.30, 0.36, 0.50), "cloud_alpha": 0.62,
 			}
 
 
-## Итоговые цели с учётом ночи (0..1) и рассвета/заката (0..1).
+## Положение светила по календарю (frac — доля суток, light_share — светлая доля).
+## День: высота 22° на восходе → 60° в полдень → 22° на закате, азимут с востока
+## (+72°) через юг на запад (-52°). Ночь: дуга луны; night плавно растёт после
+## заката (NIGHT_RAMP), warm — доля «золотого» света у горизонта.
+static func solar_state(frac: float, light_share: float) -> Dictionary:
+	var share: float = clampf(light_share, 0.05, 0.95)
+	var f: float = fposmod(frac, 1.0)
+	var night: float = 0.0
+	var nu: float = 0.0
+	if f >= share:
+		nu = clampf((f - share) / maxf(1.0 - share, 0.001), 0.0, 1.0)
+		night = clampf((f - share) / NIGHT_RAMP, 0.0, 1.0)
+	var u: float = clampf(f / share, 0.0, 1.0)
+	var h: float = clampf(sin(u * PI), 0.0, 1.0)
+	var day_elev: float = lerpf(24.0, 52.0, pow(h, 0.58))
+	var day_az: float = lerpf(84.0, -38.0, smoothstep(0.0, 1.0, u))
+	var warm: float = (1.0 - smoothstep(0.05, 0.48, h)) * (1.0 - night)
+	var mh: float = clampf(sin(nu * PI), 0.0, 1.0)
+	var moon_elev: float = lerpf(24.0, 56.0, pow(mh, 0.65))
+	var moon_az: float = lerpf(52.0, -34.0, smoothstep(0.0, 1.0, nu))
+	var elev: float = lerpf(day_elev, moon_elev, night)
+	var az: float = rad_to_deg(lerp_angle(deg_to_rad(day_az), deg_to_rad(moon_az), night))
+	return {
+		"night": night, "warm": warm, "day_u": u, "height": h, "moon_height": mh,
+		"elevation": elev, "azimuth": az,
+		"day_elevation": day_elev, "day_azimuth": day_az,
+		"moon_elevation": moon_elev, "moon_azimuth": moon_az,
+	}
+
+
+## Полные цели атмосферы: погода + время суток. Возвращает энергии/цвета света,
+## ambient, заполняющего света, тумана, фона, облаков и направление светила.
+static func atmosphere_targets(weather_id: String, frac: float, light_share: float) -> Dictionary:
+	var w: Dictionary = weather_preset(weather_id)
+	var s: Dictionary = solar_state(frac, light_share)
+	var n: float = float(s["night"])
+	# В дождь/снег/туман солнце почти не видно — «золотой час» выражен слабее,
+	# иначе старт в тумане на рассвете уходил в сплошную сепию.
+	var warm: float = float(s["warm"]) * float(w.get("warm_gain", 1.0))
+	var h: float = float(s["height"])
+	var mh: float = float(s["moon_height"])
+	# Солнце: днём тёплый белый, у горизонта — золотой; ночью его сменяет луна.
+	var sun_e_day: float = float(w["sun_energy"]) * lerpf(0.84, 1.06, smoothstep(0.0, 0.85, h))
+	var sun_c_day: Color = (w["sun_color"] as Color).lerp(WARM_SUN, warm * 0.76)
+	var moon_e: float = float(w["moon_energy"]) * lerpf(0.82, 1.06, mh)
+	var moon_c: Color = w["moon_color"] as Color
+	var amb_e: float = lerpf(float(w["ambient_energy"]), float(w["night_ambient_energy"]), n)
+	var amb_c: Color = (w["ambient_color"] as Color).lerp(WARM_AMBIENT, warm * 0.22).lerp(w["night_ambient_color"] as Color, n)
+	var fill_e: float = lerpf(float(w["fill_energy"]) + warm * 0.06, 0.11, n)
+	var fill_c: Color = (w["fill_color"] as Color).lerp(WARM_FILL, warm * 0.5).lerp(NIGHT_FILL, n)
+	var fog_c: Color = (w["fog_color"] as Color).lerp(w["fog_color_dusk"] as Color, warm * 0.78).lerp(w["fog_color_night"] as Color, n)
+	var bg_c: Color = (w["bg_color"] as Color).lerp(w["bg_color_dusk"] as Color, warm * 0.78).lerp(w["bg_color_night"] as Color, n)
+	var cloud_c: Color = (w["cloud_color"] as Color).lerp(w["cloud_color_dusk"] as Color, warm * 0.85).lerp(w["cloud_color_night"] as Color, n * 0.9)
+	var sun_az: float = float(s["azimuth"])
+	return {
+		"sun_energy": maxf(lerpf(sun_e_day, moon_e, n), 0.04),
+		"sun_color": sun_c_day.lerp(moon_c, n),
+		"sun_elevation": float(s["elevation"]), "sun_azimuth": sun_az,
+		"ambient_energy": amb_e, "ambient_color": amb_c,
+		"fill_energy": fill_e, "fill_color": fill_c,
+		"fill_elevation": 26.0, "fill_azimuth": fposmod(sun_az + 160.0, 360.0),
+		"fog_density": float(w["fog_density"]) * lerpf(1.0, 1.1, n),
+		"fog_color": fog_c, "bg_color": bg_c,
+		"cloud_color": cloud_c, "cloud_alpha": float(w["cloud_alpha"]) * lerpf(1.0, 0.88, n),
+		"night": n, "warm": warm,
+	}
+
+
+## Совместимость со старым API (ночь/сумерки без frac): оцениваем frac по долям.
 static func blended_targets(weather_id: String, night: float, dusk: float) -> Dictionary:
-	var t: Dictionary = weather_preset(weather_id)
 	var n: float = clampf(night, 0.0, 1.0)
 	var d: float = clampf(dusk, 0.0, 1.0)
-	var sun_e: float = float(t["sun_energy"])
-	var sun_c: Color = t["sun_color"]
-	var amb_e: float = float(t["ambient_energy"])
-	var amb_c: Color = t["ambient_color"]
-	var fog_c: Color = t["fog_color"]
-	var bg_c: Color = t["bg_color"]
-	var cloud_c: Color = t["cloud_color"]
-	# Ночь: луна вместо солнца, холодный ambient, тёмная дымка.
-	sun_e = lerpf(sun_e, sun_e * 0.22, n)
-	sun_c = sun_c.lerp(Color(0.52, 0.64, 0.98), n)
-	amb_e = lerpf(amb_e, 0.52, n)
-	amb_c = amb_c.lerp(Color(0.46, 0.56, 0.86), n)
-	fog_c = fog_c.lerp(Color(0.045, 0.07, 0.13), n)
-	bg_c = bg_c.lerp(Color(0.035, 0.06, 0.10), n)
-	cloud_c = cloud_c.lerp(Color(0.32, 0.38, 0.52), n * 0.8)
-	# Рассвет/закат: тёплый мягкий свет.
-	sun_c = sun_c.lerp(Color(1.0, 0.68, 0.47), d * 0.7)
-	sun_e *= lerpf(1.0, 0.82, d)
-	amb_c = amb_c.lerp(Color(0.86, 0.74, 0.68), d * 0.55)
-	return {
-		"sun_energy": maxf(sun_e, 0.05), "sun_color": sun_c,
-		"ambient_energy": amb_e, "ambient_color": amb_c,
-		"fog_density": float(t["fog_density"]), "fog_color": fog_c, "bg_color": bg_c,
-		"cloud_color": cloud_c, "cloud_alpha": float(t["cloud_alpha"]),
-	}
+	var frac: float = DEFAULT_DAY_FRAC
+	if n > 0.0:
+		frac = lerpf(0.6, 0.95, n)
+	elif d > 0.0:
+		frac = lerpf(DEFAULT_DAY_FRAC, 0.585, d)
+	return atmosphere_targets(weather_id, frac, DEFAULT_LIGHT_SHARE)
 
 
 ## Доля проявления облаков по масштабу камеры: 0 — близко, 1 — максимально далеко.
@@ -174,17 +276,12 @@ func update(delta: float, cal: Dictionary, zoom: float, gs) -> void:
 		return
 	_time += delta
 	var wid: String = "clear"
-	var night: float = 0.0
-	var dusk: float = 0.0
+	var frac: float = DEFAULT_DAY_FRAC
+	var share: float = DEFAULT_LIGHT_SHARE
 	if not cal.is_empty():
 		wid = String(cal.get("weather_id", "clear"))
-		night = GameCalendar.night_factor(cal)
-		var share: float = clampf(float(cal.get("light_share", 0.6)), 0.05, 0.95)
-		var frac: float = float(cal.get("frac", 0.0))
-		if frac < 0.07:
-			dusk = 1.0 - frac / 0.07
-		elif frac > share - 0.07 and frac < share:
-			dusk = 1.0 - (share - frac) / 0.07
+		share = clampf(float(cal.get("light_share", DEFAULT_LIGHT_SHARE)), 0.05, 0.95)
+		frac = float(cal.get("frac", 0.0))
 	_weather_id = wid
 	var shadow_q: int = GameSettings.GRAPHICS_SHADOW_MEDIUM
 	var weather_on: bool = true
@@ -200,18 +297,35 @@ func update(delta: float, cal: Dictionary, zoom: float, gs) -> void:
 	if shadow_q != _applied_shadow_q:
 		_apply_shadows(shadow_q)
 
-	var tgt: Dictionary = blended_targets(wid, night, dusk)
+	# Время суток из GameCalendar: солнце/луна, ambient, заполняющий свет, туман,
+	# фон и облака. Никакого ручного ввода — только frac/light_share календаря.
+	var tgt: Dictionary = atmosphere_targets(wid, frac, share)
 	var k: float = 1.0 if _first_apply else clampf(1.0 - exp(-delta * 2.6), 0.0, 1.0)
 	_cur_sun_energy = lerpf(_cur_sun_energy, float(tgt["sun_energy"]), k)
 	_cur_sun_color = _cur_sun_color.lerp(tgt["sun_color"] as Color, k)
+	_cur_sun_elevation = lerpf(_cur_sun_elevation, float(tgt["sun_elevation"]), k)
+	_cur_sun_azimuth = rad_to_deg(lerp_angle(deg_to_rad(_cur_sun_azimuth), deg_to_rad(float(tgt["sun_azimuth"])), k))
 	_cur_ambient_energy = lerpf(_cur_ambient_energy, float(tgt["ambient_energy"]), k)
 	_cur_ambient_color = _cur_ambient_color.lerp(tgt["ambient_color"] as Color, k)
+	_cur_fill_energy = lerpf(_cur_fill_energy, float(tgt["fill_energy"]), k)
+	_cur_fill_color = _cur_fill_color.lerp(tgt["fill_color"] as Color, k)
+	_cur_fill_elevation = lerpf(_cur_fill_elevation, float(tgt["fill_elevation"]), k)
+	_cur_fill_azimuth = rad_to_deg(lerp_angle(deg_to_rad(_cur_fill_azimuth), deg_to_rad(float(tgt["fill_azimuth"])), k))
 	_cur_fog_density = lerpf(_cur_fog_density, float(tgt["fog_density"]) if fog_on else 0.0, k)
 	_cur_fog_color = _cur_fog_color.lerp(tgt["fog_color"] as Color, k)
 	_cur_bg_color = _cur_bg_color.lerp(tgt["bg_color"] as Color, k)
+	_cur_night = lerpf(_cur_night, float(tgt["night"]), k)
+	_cur_warm = lerpf(_cur_warm, float(tgt["warm"]), k)
 
 	_sun.light_energy = _cur_sun_energy
 	_sun.light_color = _cur_sun_color
+	# Направление солнца: rotation_degrees = (-высота, азимут, 0) — свет идёт от
+	# светила к сцене. far=120 у ортокамеры и PSSM-тени не трогаем.
+	_sun.rotation_degrees = Vector3(-_cur_sun_elevation, _cur_sun_azimuth, 0.0)
+	if _fill != null:
+		_fill.light_energy = _cur_fill_energy
+		_fill.light_color = _cur_fill_color
+		_fill.rotation_degrees = Vector3(-_cur_fill_elevation, _cur_fill_azimuth, 0.0)
 	_env.ambient_light_energy = _cur_ambient_energy
 	_env.ambient_light_color = _cur_ambient_color
 	_env.background_color = _cur_bg_color
@@ -227,10 +341,15 @@ func update(delta: float, cal: Dictionary, zoom: float, gs) -> void:
 		_rain.visible = rain_on
 	if _snow != null:
 		_snow.visible = snow_on
+	# Частицы днём светлые, ночью — приглушённые, чтобы не «светиться» в темноте.
+	if _snow_mat != null:
+		_snow_mat.albedo_color = Color(1.0, 1.0, 1.0).lerp(Color(0.58, 0.66, 0.86), _cur_night * 0.8)
+	if _rain_mat != null:
+		_rain_mat.albedo_color = Color(0.72, 0.85, 1.0, 0.62).lerp(Color(0.42, 0.52, 0.72, 0.5), _cur_night * 0.8)
 	var mist_target: float = MIST_ALPHA if (weather_on and wid == "fog") else 0.0
 	_cur_mist_alpha = lerpf(_cur_mist_alpha, mist_target, k)
 	if _mist_mat != null:
-		var mc: Color = _mist_mat.albedo_color
+		var mc: Color = Color(0.86, 0.90, 0.94).lerp(WARM_AMBIENT.lightened(0.2), _cur_warm * 0.6).lerp(Color(0.42, 0.50, 0.66), _cur_night * 0.85)
 		mc.a = _cur_mist_alpha
 		_mist_mat.albedo_color = mc
 	if _mist_root != null:
@@ -377,6 +496,7 @@ func _build_particles() -> void:
 	rain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	rain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	rain_mat.disable_receive_shadows = true
+	_rain_mat = rain_mat
 	var rain_mesh: BoxMesh = BoxMesh.new()
 	rain_mesh.size = Vector3(0.034, 0.62, 0.034)
 	rain_mesh.material = rain_mat
@@ -408,6 +528,7 @@ func _build_particles() -> void:
 	snow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	snow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	snow_mat.disable_receive_shadows = true
+	_snow_mat = snow_mat
 	var snow_mesh: SphereMesh = SphereMesh.new()
 	snow_mesh.radius = 0.06
 	snow_mesh.height = 0.12
@@ -442,6 +563,12 @@ func debug_state() -> Dictionary:
 	return {
 		"weather": _weather_id,
 		"sun_energy": _cur_sun_energy,
+		"sun_elevation": _cur_sun_elevation,
+		"sun_azimuth": _cur_sun_azimuth,
+		"ambient_energy": _cur_ambient_energy,
+		"fill_energy": _cur_fill_energy,
+		"night": _cur_night,
+		"warm": _cur_warm,
 		"fog_density": _cur_fog_density,
 		"cloud_t": _cur_cloud_t,
 		"mist_alpha": _cur_mist_alpha,

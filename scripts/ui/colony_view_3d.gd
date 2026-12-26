@@ -16,10 +16,22 @@ const CAP_RADIUS: float = 1.035
 const ColonyArt = preload("res://scripts/ui/colony_models.gd")
 ## Атмосфера вида: свет/тени по суткам, погода (дождь/снег/туман), облака при отдалении.
 const WorldAtmosphereScript = preload("res://scripts/ui/world_atmosphere.gd")
+## Процедурные материалы/текстуры гекс-плиток, вода и мелкие детали поверхности.
+const PlanetTiles = preload("res://scripts/ui/planet_tiles.gd")
+
+## Тона хвои для трёх ярусов деревьев (нижний тёмный → светлая макушка).
+const TREE_TONES: Array = [
+	{"dark": Color("1f4529"), "mid": Color("295a31"), "top": Color("3b7339")},
+	{"dark": Color("21492a"), "mid": Color("2d6031"), "top": Color("40793b")},
+	{"dark": Color("1d4127"), "mid": Color("275432"), "top": Color("356d38")},
+]
+const ROCK_TONES: Array[Color] = [Color("7f8088"), Color("74767d")]
 
 var _cam: Camera3D = null
 var _env: Environment = null
 var _sun: DirectionalLight3D = null
+## Мягкий холодный заполняющий свет (без теней) — тёплый свет / холодные тени.
+var _fill: DirectionalLight3D = null
 var _atmosphere = null
 ## Радиус острова в мировых координатах вида (для облаков/осадков).
 var _island_radius: float = 10.0
@@ -61,6 +73,11 @@ var _struct_rotors: Array[Node3D] = []
 var _struct_smoke: Array[Dictionary] = []
 ## Короткий «хвост» подсветки боя по id юнита: in_combat ставится по тикам и может мигать.
 var _combat_flash: Dictionary = {}
+## Накопленные детали поверхности (травинки/цветы/камешки) для MultiMesh.
+var _detail_items: Dictionary = {}
+## Кэш материалов и мешей ресурсов (деревья/камни/золото) — не плодим по экземпляру.
+var _res_mats: Dictionary = {}
+var _res_meshes: Dictionary = {}
 
 func _ready() -> void:
 	own_world_3d = true
@@ -68,34 +85,45 @@ func _ready() -> void:
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("0d1a26")
+	env.background_color = Color(0.075, 0.17, 0.25)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.78, 0.82, 0.9)
+	env.ambient_light_color = Color(0.58, 0.70, 0.92)
 	env.fog_enabled = true
-	env.fog_light_color = Color("0d1a26")
-	env.fog_density = 0.008
-	env.ambient_light_energy = 0.95
+	env.fog_light_color = Color(0.34, 0.50, 0.62)
+	env.fog_density = 0.0042
+	env.ambient_light_energy = 0.34
 	env_node.environment = env
 	add_child(env_node)
 	_env = env
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52.0, -30.0, 0.0)
-	sun.light_energy = 1.55
-	sun.light_color = Color("ffd9a3")
+	# Направление/цвет/энергия солнца каждый кадр считаются в WorldAtmosphere по
+	# GameCalendar (утро → полдень → закат → ночь). Здесь — только старт «полдень».
+	sun.rotation_degrees = Vector3(-52.0, 23.0, 0.0)
+	sun.light_energy = 1.31
+	sun.light_color = Color(1.0, 0.945, 0.84)
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.5
 	add_child(sun)
 	_sun = sun
+	# Холодный заполняющий свет с противоположной стороны: не даёт теневым
+	# сторонам провалиться в чёрное и добавляет тёплый свет / холодные тени.
+	# Теней не отбрасывает. Направление и энергия обновляются атмосферой.
+	var fill := DirectionalLight3D.new()
+	fill.name = "SkyFill"
+	fill.rotation_degrees = Vector3(-26.0, 168.0, 0.0)
+	fill.light_energy = 0.15
+	fill.light_color = Color(0.56, 0.72, 1.0)
+	fill.light_specular = 0.2
+	fill.shadow_enabled = false
+	add_child(fill)
+	_fill = fill
 	var sea := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(500.0, 500.0)
 	sea.mesh = plane
-	var sea_mat := StandardMaterial3D.new()
-	sea_mat.albedo_color = Color("11263b")
-	sea_mat.roughness = 0.42
-	sea_mat.metallic = 0.06
-	sea.material_override = sea_mat
+	sea.material_override = PlanetTiles.sea_material()
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sea.position.y = -0.14
 	add_child(sea)
 	_terrain_root = Node3D.new()
@@ -118,7 +146,7 @@ func _ready() -> void:
 	_atmosphere = WorldAtmosphereScript.new()
 	_atmosphere.name = "WorldAtmosphere"
 	add_child(_atmosphere)
-	_atmosphere.setup(env, sun, _cam)
+	_atmosphere.setup(env, sun, _cam, fill)
 	_unit_mat = StandardMaterial3D.new()
 	_unit_mat.albedo_color = Color("3f6fae")
 	_unit_mat.roughness = 0.6
@@ -186,16 +214,12 @@ static func _world_of(x: float, y: float) -> Vector3:
 	return Vector3(HEXW * (x + 0.5 * float(int(absi(roundi(y))) & 1)), 0.0, 1.5 * R * y)
 
 ## Широкая крышка: перекрывает щели в стыках трёх гексов (радиус > колонки).
-var _cap_geo: CylinderMesh = null
+## Теперь это бевел-меш из PlanetTiles: плоский верх + скошенная тёмная кромка.
+var _cap_geo: Mesh = null
 
-func _cap_mesh() -> CylinderMesh:
+func _cap_mesh() -> Mesh:
 	if _cap_geo == null:
-		var m := CylinderMesh.new()
-		m.top_radius = CAP_RADIUS
-		m.bottom_radius = CAP_RADIUS
-		m.height = 0.05
-		m.radial_segments = 6
-		_cap_geo = m
+		_cap_geo = PlanetTiles.cap_mesh()
 	return _cap_geo
 
 
@@ -221,6 +245,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_pick_sector = sector
 	for c: Node in _terrain_root.get_children():
 		c.queue_free()
+	_detail_items = {"blade": [], "flower": [], "pebble": []}
 	var n_island: int = 0
 	var acc: Vector3 = Vector3.ZERO
 	for y: int in range(sector.height):
@@ -259,6 +284,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 				var nw: Vector3 = _world_of(float(nx), float(ny)) - _mid + shift
 				_island_radius = maxf(_island_radius, Vector2(nw.x, nw.z).length())
 				_add_column(nx, ny, nc, nw, data)
+	_build_ground_details()
 	_place_camera()
 	if _atmosphere != null:
 		_atmosphere.set_world(_mid, _island_radius)
@@ -276,43 +302,28 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> v
 	var mi := MeshInstance3D.new()
 	mi.mesh = _hex_mesh(hgt)
 	if water:
-		if _water_mat == null:
-			_water_mat = StandardMaterial3D.new()
-			_water_mat.albedo_color = Color(0.17, 0.36, 0.56, 0.88)
-			_water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			_water_mat.roughness = 0.22
-		_water_mat.metallic = 0.05
-		mi.material_override = _water_mat
+		# Анимированная вода: рябь, светлые нити, блики (шейдер в мировых координатах).
+		mi.material_override = PlanetTiles.water_material()
 	else:
-		if _side_mat == null:
-			_side_mat = StandardMaterial3D.new()
-			_side_mat.albedo_color = _vary(Color("63492f"), v, 0.12)
-			_side_mat.roughness = 1.0
-		else:
-			_side_mat = StandardMaterial3D.new()
-			_side_mat.albedo_color = _vary(Color("63492f"), v, 0.12)
-			_side_mat.roughness = 1.0
-		mi.material_override = _side_mat
+		# Боковина: земля/сухая почва/скала (3 кэшированных материала на семейство).
+		var sv: int = int(floor(_h2(x + 17, y + 53) * 3.0)) % 3
+		mi.material_override = PlanetTiles.side_material(c.terrain, sv)
 	mi.position = Vector3(w.x, BOTTOM + hgt * 0.5, w.z)
 	_terrain_root.add_child(mi)
 	if not water:
 		var cap := MeshInstance3D.new()
 		cap.mesh = _cap_mesh()
-		var cap_mat := StandardMaterial3D.new()
-		var te: Dictionary = _built_data.terrain_entry(c.terrain) if _built_data != null else {}
-		var base: Color = Color(str(te.get("color", "#8fae5e"))) if te.has("color") else Color("8fae5e")
-		cap_mat.albedo_color = _vary(base, _h2(x + 91, y + 37), 0.14)
-		cap_mat.roughness = 0.95
-		cap.material_override = cap_mat
+		# Верх: процедурная текстура травы/леса/земли/камня + мягкий бевел-шов.
+		# Материал выбирается из 3 кэшированных оттенков по детерминированному хэшу.
+		var tv: int = int(floor(_h2(x + 91, y + 37) * 3.0)) % 3
+		cap.material_override = PlanetTiles.top_material(c.terrain, tv)
 		# Небольшой детерминированный разброс высоты (±0.0015) не даёт копланарным
 		# перекрытиям крышек мерцать, но остаётся меньше их толщины и не открывает щелей.
 		cap.position = Vector3(w.x, top_y + 0.028 + (_h2(x * 13, y * 7) - 0.5) * 0.003, w.z)
 		_terrain_root.add_child(cap)
+		_queue_ground_details(c, w, top_y, tv)
 	if c.resource != "" and c.amount > 0.0:
 		_add_resource(c, w, top_y, v)
-
-var _water_mat: StandardMaterial3D = null
-var _side_mat: StandardMaterial3D = null
 
 func _column_h_at(x: int, y: int, c: SectorCell, data: GameData) -> float:
 	if _is_water(c.terrain):
@@ -325,82 +336,274 @@ func _column_h_at(x: int, y: int, c: SectorCell, data: GameData) -> float:
 func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float) -> void:
 	var g := Node3D.new()
 	if c.resource.find("wood") >= 0 or c.resource.find("tree") >= 0:
+		# Хвоя: три яруса (тёмный низ → светлая макушка) из кэшированных мешей/материалов.
+		var tone: int = int(floor(v * 3.0)) % TREE_TONES.size()
 		var trunk := MeshInstance3D.new()
-		var tm := CylinderMesh.new()
-		tm.top_radius = 0.05
-		tm.bottom_radius = 0.07
-		tm.height = 0.3
-		tm.radial_segments = 6
-		var trunk_mat := StandardMaterial3D.new()
-		trunk_mat.albedo_color = Color("5d4326")
-		trunk.material_override = trunk_mat
-		trunk.mesh = tm
+		trunk.mesh = _res_tree_trunk()
+		trunk.material_override = _res_mat("trunk", Color("5b4226"), 0.95)
 		trunk.position.y = 0.15
-		var leaf_mat := StandardMaterial3D.new()
-		leaf_mat.albedo_color = _vary(Color("2f5d33"), v, 0.09)
-		leaf_mat.roughness = 0.95
-		var cone1 := MeshInstance3D.new()
-		var m1 := CylinderMesh.new()
-		m1.top_radius = 0.001
-		m1.bottom_radius = 0.34
-		m1.height = 0.6
-		m1.radial_segments = 7
-		m1.material = leaf_mat
-		cone1.mesh = m1
-		cone1.position.y = 0.52
-		var cone2 := MeshInstance3D.new()
-		var m2 := CylinderMesh.new()
-		m2.top_radius = 0.001
-		m2.bottom_radius = 0.22
-		m2.height = 0.45
-		m2.radial_segments = 7
-		m2.material = leaf_mat
-		cone2.mesh = m2
-		cone2.position.y = 0.95
 		g.add_child(trunk)
-		g.add_child(cone1)
-		g.add_child(cone2)
+		var tone_d: Dictionary = TREE_TONES[tone] as Dictionary
+		for ti: int in range(3):
+			var cone := MeshInstance3D.new()
+			cone.mesh = _res_tree_cone(ti)
+			var mat_key: String = "tree_%s_%d" % [["dark", "mid", "top"][ti], tone]
+			cone.material_override = _res_mat(mat_key, tone_d[["dark", "mid", "top"][ti]] as Color, 0.94)
+			cone.position.y = [0.48, 0.80, 1.08][ti]
+			g.add_child(cone)
+		# Разброс размера дерева по клетке (0.88..1.16) — лес не выглядит строем.
+		var ts: float = 0.88 + 0.28 * _h2(int(round(w.x * 31.0)), int(round(w.z * 29.0)))
+		g.scale = Vector3(ts, ts, ts)
 	elif c.resource.find("iron") >= 0 or c.resource.find("stone") >= 0 or c.resource.find("ore") >= 0:
+		var rtone: int = int(floor(v * 2.0)) % ROCK_TONES.size()
 		var rock := MeshInstance3D.new()
-		var rm := SphereMesh.new()
-		rm.radius = 0.26
-		rm.height = 0.5
-		var rock_mat := StandardMaterial3D.new()
-		rock_mat.albedo_color = Color("83838c")
-		rock_mat.roughness = 1.0
-		rock.material_override = rock_mat
-		rock.mesh = rm
-		rock.position.y = 0.18
+		rock.mesh = _res_rock_mesh()
+		rock.material_override = _res_mat("rock_%d" % rtone, ROCK_TONES[rtone], 0.98)
+		rock.position.y = 0.17
+		rock.rotation.y = v * TAU
+		rock.scale = Vector3(0.92 + 0.16 * _h2(int(round(w.x * 7.0)), 3), 0.94 + 0.16 * v, 0.92 + 0.14 * _h2(5, int(round(w.z * 9.0))))
 		g.add_child(rock)
+		# Второй камень поменьше — жила выглядит естественнее, чем один шар.
+		var rock2 := MeshInstance3D.new()
+		rock2.mesh = _res_rock_mesh()
+		rock2.material_override = rock.material_override
+		rock2.position = Vector3(0.22 + 0.06 * v, 0.075, 0.10 - 0.12 * v)
+		rock2.rotation.y = v * 7.0
+		rock2.scale = Vector3(0.5, 0.46 + 0.1 * v, 0.56)
+		g.add_child(rock2)
 		# Снежная шапка на камнях холмов и гор — как в html-примере.
 		if c.terrain.find("hill") >= 0 or c.terrain.find("mountain") >= 0:
 			var snow := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.13
-			sm.height = 0.2
-			var smat := StandardMaterial3D.new()
-			smat.albedo_color = Color("eef2f6")
-			smat.roughness = 0.8
-			snow.material_override = smat
-			snow.mesh = sm
+			snow.mesh = _res_snow_mesh()
+			snow.material_override = _res_mat("snow", Color("eef2f6"), 0.8)
 			snow.position = Vector3(0.0, 0.4, 0.0)
 			g.add_child(snow)
 	else:
 		# Прочие ресурсы — золотая жила (октаэдр-стиль: приплюснутый золотой кристалл).
 		var nugget := MeshInstance3D.new()
-		var nm := SphereMesh.new()
-		nm.radius = 0.14
-		nm.height = 0.22
-		var nmat := StandardMaterial3D.new()
-		nmat.albedo_color = Color("d9a43c")
-		nmat.metallic = 0.55
-		nmat.roughness = 0.35
-		nugget.material_override = nmat
-		nugget.mesh = nm
+		nugget.mesh = _res_gold_mesh()
+		nugget.material_override = _res_mat("gold", Color("d9a43c"), 0.35, 0.55)
 		nugget.position.y = 0.16
 		g.add_child(nugget)
 	g.position = Vector3(w.x, top_y, w.z)
 	_terrain_root.add_child(g)
+
+## Кэш материала ресурса: один StandardMaterial3D на ключ (а не на каждый гекс).
+func _res_mat(key: String, color: Color, roughness: float = 0.95, metallic: float = 0.0) -> StandardMaterial3D:
+	if _res_mats.has(key):
+		return _res_mats[key] as StandardMaterial3D
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = roughness
+	m.metallic = metallic
+	_res_mats[key] = m
+	return m
+
+## Кэш меша ресурса (строится один раз).
+func _res_tree_trunk() -> Mesh:
+	if _res_meshes.has("tree_trunk"):
+		return _res_meshes["tree_trunk"] as Mesh
+	var tm: CylinderMesh = CylinderMesh.new()
+	tm.top_radius = 0.045
+	tm.bottom_radius = 0.08
+	tm.height = 0.34
+	tm.radial_segments = 6
+	tm.rings = 1
+	_res_meshes["tree_trunk"] = tm
+	return tm
+
+func _res_tree_cone(tier: int) -> Mesh:
+	var key: String = "tree_cone_%d" % tier
+	if _res_meshes.has(key):
+		return _res_meshes[key] as Mesh
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = 0.002
+	cm.radial_segments = 7
+	cm.rings = 1
+	match tier:
+		0:
+			cm.bottom_radius = 0.37
+			cm.height = 0.56
+		1:
+			cm.bottom_radius = 0.29
+			cm.height = 0.50
+		_:
+			cm.bottom_radius = 0.20
+			cm.height = 0.42
+	_res_meshes[key] = cm
+	return cm
+
+func _res_rock_mesh() -> Mesh:
+	if _res_meshes.has("rock"):
+		return _res_meshes["rock"] as Mesh
+	var rm: SphereMesh = SphereMesh.new()
+	rm.radius = 0.27
+	rm.height = 0.50
+	rm.radial_segments = 8
+	rm.rings = 5
+	_res_meshes["rock"] = rm
+	return rm
+
+func _res_snow_mesh() -> Mesh:
+	if _res_meshes.has("snow"):
+		return _res_meshes["snow"] as Mesh
+	var sm: SphereMesh = SphereMesh.new()
+	sm.radius = 0.13
+	sm.height = 0.2
+	sm.radial_segments = 8
+	sm.rings = 4
+	_res_meshes["snow"] = sm
+	return sm
+
+func _res_gold_mesh() -> Mesh:
+	if _res_meshes.has("gold"):
+		return _res_meshes["gold"] as Mesh
+	var nm: SphereMesh = SphereMesh.new()
+	nm.radius = 0.14
+	nm.height = 0.22
+	nm.radial_segments = 8
+	nm.rings = 4
+	_res_meshes["gold"] = nm
+	return nm
+
+# ---------------------------------------------------------------- детали поверхности
+
+## Накопить «садик» на крышке гекса: травинки, цветы, камешки. В конце rebuild
+## всё собирается в 3 MultiMesh — сотни клеток и соседние острова дёшевы.
+func _queue_ground_details(c: SectorCell, w: Vector3, top_y: float, tv: int) -> void:
+	var fam: String = PlanetTiles.terrain_family(c.terrain)
+	if fam == "" or fam == "water":
+		return
+	var rng: DetRng = DetRng.new(WorldState.fnv1a_32("ground|%s|%d|%d" % [c.terrain, int(round(w.x * 16.0)), int(round(w.z * 16.0))]))
+	var gy: float = top_y + PlanetTiles.CAP_TOP_OFFSET
+	var pal: Dictionary = PlanetTiles.PALETTES.get(fam, PlanetTiles.PALETTES["land"]) as Dictionary
+	var light: Color = pal["light"] as Color
+	var dark: Color = pal["dark"] as Color
+	var warm: Color = pal["warm"] as Color
+	var base: Color = pal["base"] as Color
+	# --- травяные пучки (каждый — несколько отдельных травинок-конусов)
+	var tufts: int = 0
+	match fam:
+		"land":
+			tufts = 2 + int(rng.randf() * 2.0)
+		"lowland":
+			tufts = 3 + int(rng.randf() * 2.0)
+		"forest":
+			tufts = 2 + int(rng.randf() * 2.0)
+		"hills":
+			tufts = 2 + int(rng.randf() * 2.0)
+		"sand":
+			tufts = 1 if rng.randf() < 0.35 else 0
+	for _t: int in range(tufts):
+		var ang: float = rng.randf() * TAU
+		var rad: float = 0.16 + sqrt(rng.randf()) * 0.68
+		var cx: float = w.x + cos(ang) * rad
+		var cz: float = w.z + sin(ang) * rad
+		var blades: int = 3 + int(rng.randf() * 2.99)
+		for _b: int in range(blades):
+			var col: Color = light.lerp(base, rng.randf() * 0.55).lerp(warm, rng.randf() * 0.35).lerp(dark, rng.randf() * 0.18)
+			if fam == "forest":
+				col = light.lerp(dark, 0.12 + rng.randf() * 0.4)
+			_detail_items["blade"].append({
+				"pos": Vector3(cx + (rng.randf() - 0.5) * 0.16, gy - 0.004, cz + (rng.randf() - 0.5) * 0.16),
+				"yaw": rng.randf() * TAU,
+				"lean": Vector2((rng.randf() - 0.5) * 0.85, (rng.randf() - 0.5) * 0.85),
+				"scale": (0.62 + rng.randf() * 0.62) * (0.9 if fam == "hills" else 1.0),
+				"color": col,
+			})
+	# --- цветы
+	var fchance: float = 0.0
+	match fam:
+		"lowland":
+			fchance = 0.62
+		"land":
+			fchance = 0.4
+		"forest":
+			fchance = 0.1
+		"hills":
+			fchance = 0.1
+	if rng.randf() < fchance:
+		var fcnt: int = 1 + int(rng.randf() * 2.0)
+		for _f: int in range(fcnt):
+			var angf: float = rng.randf() * TAU
+			var radf: float = 0.2 + sqrt(rng.randf()) * 0.62
+			var colf: Color = Color("f4ecc9")
+			var fr: float = rng.randf()
+			if fr > 0.55:
+				colf = Color("f6d66a") if fr > 0.78 else Color("d8c4ef")
+			if fam == "hills":
+				colf = Color("f0e2ac") if rng.randf() < 0.6 else Color("efe6d2")
+			_detail_items["flower"].append({
+				"pos": Vector3(w.x + cos(angf) * radf, gy + 0.062, w.z + sin(angf) * radf),
+				"scale": 0.7 + rng.randf() * 0.55,
+				"color": colf,
+			})
+	# --- камешки
+	var pchance: float = 0.0
+	match fam:
+		"hills":
+			pchance = 0.85
+		"mountain":
+			pchance = 0.9
+		"land":
+			pchance = 0.16
+		"lowland":
+			pchance = 0.1
+		"sand":
+			pchance = 0.3
+		"forest":
+			pchance = 0.22
+	if rng.randf() < pchance:
+		var pcnt: int = 1 + int(rng.randf() * 2.0)
+		for _p: int in range(pcnt):
+			var angp: float = rng.randf() * TAU
+			var radp: float = 0.22 + sqrt(rng.randf()) * 0.6
+			var grey: Color = Color("9a968c").lerp(Color("6f6b63"), rng.randf() * 0.7)
+			if fam == "mountain":
+				grey = Color("a9adb4").lerp(Color("70747d"), rng.randf() * 0.7)
+			elif fam == "hills":
+				grey = Color("b7a98c").lerp(Color("7e725d"), rng.randf() * 0.65)
+			_detail_items["pebble"].append({
+				"pos": Vector3(w.x + cos(angp) * radp, gy + 0.03, w.z + sin(angp) * radp),
+				"yaw": rng.randf() * TAU,
+				"scale": 0.55 + rng.randf() * 0.9,
+				"color": grey,
+			})
+
+func _build_ground_details() -> void:
+	for kind: String in ["blade", "flower", "pebble"]:
+		var items: Array = _detail_items.get(kind, []) as Array
+		if items.is_empty():
+			continue
+		var mesh: Mesh = PlanetTiles.detail_mesh(kind)
+		var mat: StandardMaterial3D = PlanetTiles.detail_material(kind)
+		var mm: MultiMesh = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = items.size()
+		for i: int in range(items.size()):
+			var it: Dictionary = items[i] as Dictionary
+			var pos: Vector3 = it["pos"] as Vector3
+			var sc: float = float(it.get("scale", 1.0))
+			var basis: Basis
+			if kind == "blade":
+				var lean: Vector2 = it.get("lean", Vector2.ZERO) as Vector2
+				var rot: Basis = Basis.from_euler(Vector3(lean.x, float(it.get("yaw", 0.0)), lean.y))
+				basis = rot.scaled(Vector3(1.0, sc, 1.0))
+				pos += rot * Vector3(0.0, 0.08 * sc, 0.0)
+			elif kind == "flower":
+				basis = Basis.IDENTITY.scaled(Vector3(sc, sc, sc))
+			else:
+				basis = Basis(Vector3.UP, float(it.get("yaw", 0.0))).scaled(Vector3(sc * 1.25, sc * 0.75, sc * 1.05))
+			mm.set_instance_transform(i, Transform3D(basis, pos))
+			mm.set_instance_color(i, it["color"] as Color)
+		var inst: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		inst.name = "GroundDetails_" + kind
+		inst.multimesh = mm
+		inst.material_override = mat
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_terrain_root.add_child(inst)
 
 func _place_camera() -> void:
 	var d: float = 60.0

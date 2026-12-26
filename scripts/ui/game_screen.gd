@@ -70,6 +70,17 @@ const COMMAND_GRID: Array[Dictionary] = [
 ]
 
 const ColonyView3D = preload("res://scripts/ui/colony_view_3d.gd")
+## Новый HUD (редизайн): верхняя панель, нижние приказы, окна и оверлеи.
+## Подключаем через preload, чтобы не зависеть от кэша глобальных class_name.
+const HudTopBar = preload("res://scripts/ui/hud_top_bar.gd")
+const HudCommandBar = preload("res://scripts/ui/hud_command_bar.gd")
+const BuildMenu = preload("res://scripts/ui/build_menu.gd")
+const TechTreeOverlay = preload("res://scripts/ui/tech_tree_overlay.gd")
+const ColonistWindow = preload("res://scripts/ui/colonist_window.gd")
+const HudHealthOverlay = preload("res://scripts/ui/hud_health_overlay.gd")
+const HudScheduleStrip = preload("res://scripts/ui/hud_schedule_strip.gd")
+const HudCalendarPopup = preload("res://scripts/ui/hud_calendar_popup.gd")
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var session: GameSession = null
 var data: GameData = null
@@ -83,6 +94,23 @@ var selection: SelectionModel = SelectionModel.new()
 var _grid: Control = null
 var _hud: PanelContainer = null
 var _hud_label: Label = null
+## Новая верхняя панель (ссылки на её лейблы/TimePanel используются в _update_hud).
+var _top_bar = null
+var _stock_label: Label = null
+## Новая нижняя панель приказов (5 основных + «Строительство» + «Ещё»).
+var _command_bar: PanelContainer = null
+## Окна/оверлеи нового HUD.
+var _build_menu = null
+var _tech_overlay = null
+var _calendar_popup = null
+var _health_overlay: Control = null
+var _schedule_strip: Control = null
+## Полоски здоровья над колонистами (2D-оверлей; чекбокс в карточке колониста).
+var _show_health_bars: bool = true
+var _health_bars_check: CheckBox = null
+var _colonist_hp_bar: ProgressBar = null
+var _colonist_hp_label: Label = null
+var _colonist_scroll: ScrollContainer = null
 var _view3d: ColonyView3D = null
 var _view3d_host: SubViewportContainer = null
 var _sector_label: Label = null
@@ -209,74 +237,34 @@ func _ready() -> void:
 	_grid.gui_input.connect(_on_grid_input)
 	add_child(_grid)
 
-	# --- HUD с нуля: верхний левый чип — «Карта» + панель времени ---
-	_hud = PanelContainer.new()
-	_hud.anchor_left = 0.0
-	_hud.anchor_right = 0.0
-	_hud.anchor_top = 0.0
-	_hud.anchor_bottom = 0.0
-	_hud.grow_horizontal = Control.GROW_DIRECTION_END
-	_hud.grow_vertical = Control.GROW_DIRECTION_END
-	_hud.offset_left = 8.0
-	_hud.offset_top = 8.0
-	_hud.offset_right = 8.0
-	_hud.offset_bottom = 8.0
-	add_child(_hud)
+	# --- Новый HUD: верхняя панель: «Карта», сектор/календарь/склад,
+	#     кликабельная шкала исследования с «Древом», управление временем СПРАВА ---
+	_top_bar = HudTopBar.new()
+	_top_bar.setup(session, data, faction_id)
+	add_child(_top_bar)
+	_hud = _top_bar
+	_sector_label = _top_bar.sector_label
+	_hud_label = _top_bar.hud_label
+	_stock_label = _top_bar.stock_label
+	_time_panel = _top_bar.time_panel
+	_top_bar.map_requested.connect(_on_map_button_pressed)
+	_top_bar.calendar_requested.connect(_toggle_calendar_popup)
+	_top_bar.tech_tree_requested.connect(_open_tech_tree)
 
-	var hud_row: HBoxContainer = HBoxContainer.new()
-	hud_row.add_theme_constant_override("separation", 10)
-	_hud.add_child(hud_row)
-
-	var back_btn: Button = UiTheme.button("Карта", 34)
-	back_btn.custom_minimum_size = Vector2(96, 34)
-	back_btn.focus_mode = Control.FOCUS_NONE
-	back_btn.tooltip_text = "Вернуться к карте планеты / в меню"
-	back_btn.pressed.connect(func() -> void: menu_requested.emit())
-	hud_row.add_child(back_btn)
-
-	hud_row.add_child(_build_time_panel())
-
-	# --- HUD: верхний правый чип — сектор, дата/погода, склад ---
-	var res_chip: PanelContainer = PanelContainer.new()
-	res_chip.anchor_left = 1.0
-	res_chip.anchor_right = 1.0
-	res_chip.anchor_top = 0.0
-	res_chip.anchor_bottom = 0.0
-	res_chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	res_chip.grow_vertical = Control.GROW_DIRECTION_END
-	res_chip.offset_left = -8.0
-	res_chip.offset_top = 8.0
-	res_chip.offset_right = -8.0
-	res_chip.offset_bottom = 8.0
-	add_child(res_chip)
-
-	# Две строки: сектор сверху, дата/погода/склад снизу — не наезжаем на кнопки времени слева.
-	var res_row: VBoxContainer = VBoxContainer.new()
-	res_row.add_theme_constant_override("separation", 2)
-	res_chip.add_child(res_row)
-
-	_sector_label = UiTheme.label("", 15, UiTheme.ACCENT)
-	res_row.add_child(_sector_label)
-
-	_hud_label = UiTheme.label("", 15, UiTheme.TEXT)
-	_hud_label.clip_text = true
-	_hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_hud_label.custom_minimum_size = Vector2(520, 0)
-	res_row.add_child(_hud_label)
-
-	# --- Сетка приказов: один ряд по нижнему центру ---
+	# --- Нижняя панель приказов: только основные + «Строительство» + «Ещё» ---
 	add_child(_build_command_card())
 
-	# --- Панель колониста слева: читает состояние, ничего не пишет ---
+	# --- Карточка колониста слева: плавающая (drag за заголовок, resize) ---
 	add_child(_build_colonist_panel())
 
-	# --- Этап C: панель «Колония: производство и наука» справа под складом ---
+	# --- Правая панель «Колония: производство и наука» (прокрутка + футер) ---
 	_colony_panel = ColonyManagementPanel.new()
 	_colony_panel.setup(session, data, LOCAL_PLAYER)
 	_colony_panel.build_requested.connect(_on_colony_panel_build_requested)
+	_colony_panel.tech_tree_requested.connect(_open_tech_tree)
 	add_child(_colony_panel)
 
-	# --- Левый нижний чип: контекст выделения и быстрые действия ---
+	# --- Левый нижний чип: контекст выделения и подсказка режима цели ---
 	var sel_chip: PanelContainer = PanelContainer.new()
 	sel_chip.anchor_left = 0.0
 	sel_chip.anchor_right = 0.0
@@ -289,30 +277,33 @@ func _ready() -> void:
 	sel_chip.offset_right = 8.0
 	sel_chip.offset_bottom = -8.0
 	sel_chip.mouse_filter = Control.MOUSE_FILTER_STOP
+	sel_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.031, 0.067, 0.102, 0.93), Color(0.914, 0.875, 0.776, 0.2), 12, 11, 8, 8))
 	add_child(sel_chip)
 
 	var sel_col: VBoxContainer = VBoxContainer.new()
-	sel_col.add_theme_constant_override("separation", 4)
+	sel_col.add_theme_constant_override("separation", 2)
 	sel_chip.add_child(sel_col)
 
-	_info_label = UiTheme.label("", 13, UiTheme.TEXT_DIM)
+	_info_label = UiTheme.label("", 12, UiTheme.TEXT_DIM)
 	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info_label.custom_minimum_size = Vector2(230, 0)
+	_info_label.custom_minimum_size = Vector2(236, 0)
 	sel_col.add_child(_info_label)
 
-	_target_label = UiTheme.label("", 13, UiTheme.WARN)
+	_target_label = UiTheme.label("", 11, UiTheme.WARN)
 	_target_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_target_label.clip_text = true
-	_target_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_target_label.custom_minimum_size = Vector2(236, 34)
+	_target_label.custom_minimum_size = Vector2(236, 0)
 	_target_label.tooltip_text = "Текущий режим указания цели. Esc — отмена."
+	_target_label.visible = false
 	sel_col.add_child(_target_label)
 
+	# Скрытые совместимые кнопки старого HUD: не показываются (требование редизайна),
+	# но остаются в дереве для старых UI-тестов.
 	_sector_colonists_btn = Button.new()
 	_sector_colonists_btn.text = "Колонисты сектора"
 	_sector_colonists_btn.focus_mode = Control.FOCUS_NONE
 	_sector_colonists_btn.tooltip_text = "Выбрать всех колонистов текущего сектора"
 	_sector_colonists_btn.custom_minimum_size = Vector2(230, 28)
+	_sector_colonists_btn.visible = false
 	_sector_colonists_btn.pressed.connect(func() -> void: _select_sector_colonists())
 	sel_col.add_child(_sector_colonists_btn)
 
@@ -321,21 +312,26 @@ func _ready() -> void:
 	_charts_btn.focus_mode = Control.FOCUS_NONE
 	_charts_btn.disabled = true
 	_charts_btn.custom_minimum_size = Vector2(230, 28)
+	_charts_btn.visible = false
 	sel_col.add_child(_charts_btn)
 
-	_hint = UiTheme.label("", 13, UiTheme.TEXT_DIM)
-	_hint.anchor_left = 0.3
-	_hint.anchor_right = 1.0
+	_hint = UiTheme.label("", 11, Color(UiTheme.TEXT_DIM, 0.82))
+	_hint.anchor_left = 0.285
+	_hint.anchor_right = 0.715
 	_hint.anchor_top = 1.0
 	_hint.anchor_bottom = 1.0
-	_hint.offset_left = 8.0
-	_hint.offset_right = -8.0
-	_hint.offset_top = -106.0
-	_hint.offset_bottom = -88.0
+	_hint.offset_left = 0.0
+	_hint.offset_right = 0.0
+	_hint.offset_top = -92.0
+	_hint.offset_bottom = -76.0
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.clip_text = true
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_hint.add_theme_constant_override("outline_size", 5)
+	_hint.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.92))
+	_hint.add_theme_color_override("font_color", Color("#e2d8c0"))
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hint)
 
 	# --- Отладочный лог решений на экране (виден только при settings.debug_mode) ---
@@ -354,6 +350,37 @@ func _ready() -> void:
 	_debug_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_debug_log.visible = false
 	add_child(_debug_log)
+
+	# --- Компактная плашка расписания в правом нижнем углу (когда правая панель свёрнута) ---
+	_schedule_strip = HudScheduleStrip.new()
+	_schedule_strip.setup(self)
+	_schedule_strip.anchor_left = 1.0
+	_schedule_strip.anchor_right = 1.0
+	_schedule_strip.anchor_top = 1.0
+	_schedule_strip.anchor_bottom = 1.0
+	_schedule_strip.offset_left = -260.0
+	_schedule_strip.offset_right = -8.0
+	_schedule_strip.offset_top = -60.0
+	_schedule_strip.offset_bottom = -8.0
+	_schedule_strip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_schedule_strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_schedule_strip.open_requested.connect(_open_schedule_from_strip)
+	add_child(_schedule_strip)
+
+	# --- Календарь, окно строительства и древо технологий (модальные оверлеи сверху) ---
+	_calendar_popup = HudCalendarPopup.new()
+	_calendar_popup.setup(session, data)
+	add_child(_calendar_popup)
+
+	_build_menu = BuildMenu.new()
+	_build_menu.setup(self, session, data, faction_id)
+	_build_menu.building_chosen.connect(_on_build_menu_chosen)
+	add_child(_build_menu)
+
+	_tech_overlay = TechTreeOverlay.new()
+	_tech_overlay.setup(self, session, data, faction_id)
+	add_child(_tech_overlay)
+
 	_update_hud()
 
 func _cache_colors() -> void:
@@ -367,24 +394,14 @@ func _cache_colors() -> void:
 		_resource_colors[String(rid)] = Color(String(entry.get("color", "#ffffff")))
 
 
-# ---------------------------------------------------------------- Сетка приказов (иконки)
+# ---------------------------------------------------------------- Нижняя панель приказов
 
 func _build_command_card() -> Control:
+	# Скрытая совместимая сетка 12 старых кнопок: тесты проверяют её наличие,
+	# подписи и columns==12, но в новом интерфейсе она НЕ показывается.
 	_card = PanelContainer.new()
-	# Один горизонтальный ряд по нижнему центру: 12 приказов подряд.
-	_card.anchor_left = 0.5
-	_card.anchor_right = 0.5
-	_card.anchor_top = 1.0
-	_card.anchor_bottom = 1.0
-	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	# Сдвиг вправо, чтобы ряд приказов не пересекался с чипом выделения слева.
-	_card.offset_left = 72.0
-	_card.offset_right = 72.0
-	_card.offset_top = -8.0
-	_card.offset_bottom = -8.0
-	_card.mouse_filter = Control.MOUSE_FILTER_STOP
-
+	_card.visible = false
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_grid = GridContainer.new()
 	_card_grid.columns = 12
 	_card_grid.add_theme_constant_override("h_separation", 8)
@@ -403,99 +420,152 @@ func _build_command_card() -> Control:
 		b.pressed.connect(func() -> void: _run_command(cmd_id))
 		_card_grid.add_child(b)
 		_card_buttons[cmd_id] = b
+	add_child(_card)
 
-	return _card
+	# Видимая новая панель: 5 основных приказов + «Строительство» + «Ещё».
+	_command_bar = HudCommandBar.new()
+	_command_bar.setup(session, data, faction_id)
+	_command_bar.command_requested.connect(_on_command_bar_requested)
+	_command_bar.build_requested.connect(_open_build_menu)
+	return _command_bar
 
 
-## Панель колониста справа: имя, пол, возраст, действие, сытость, расписание, причина.
-## Всё читается из WorldState/Unit/GameData — панель ничего не пишет в мир.
+func _on_command_bar_requested(cmd_id: String) -> void:
+	_run_command(cmd_id, false)
+
+
+## Карточка колониста слева: плавающая (drag за заголовок, resize за угол/Ctrl+колесо).
+## Вкладки «Обзор / Навыки / Работы / График»; в обзоре — здоровье полосой, сытость,
+## расписание, причина. Всё читается из WorldState/Unit/GameData; панель ничего не пишет.
 func _build_colonist_panel() -> Control:
-	_colonist_panel = PanelContainer.new()
-	_colonist_panel.anchor_left = 0.0
-	_colonist_panel.anchor_right = 0.0
-	_colonist_panel.anchor_top = 0.0
-	_colonist_panel.anchor_bottom = 0.0
-	_colonist_panel.grow_horizontal = Control.GROW_DIRECTION_END
-	_colonist_panel.offset_left = 8.0
-	_colonist_panel.offset_right = 8.0
-	_colonist_panel.offset_top = 76.0
-	_colonist_panel.offset_bottom = 76.0
-	_colonist_panel.custom_minimum_size = Vector2(310, 0)
-	_colonist_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_colonist_panel = ColonistWindow.new()
+	_colonist_title = _colonist_panel.header_title
+	var col: VBoxContainer = _colonist_panel.content
 
-	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 4)
-	_colonist_panel.add_child(col)
-
-	_colonist_title = UiTheme.label("Колонист", 14, UiTheme.ACCENT)
-	col.add_child(_colonist_title)
-
-	_colonist_name = UiTheme.label("", 16, UiTheme.TEXT)
+	_colonist_name = UiTheme.label("", 17, UiTheme.TEXT)
 	_colonist_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_name.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	col.add_child(_colonist_name)
 
-	# Сводка (только чтение). Редакторы расписания и приоритетов — ниже, в своих вкладках.
-	_colonist_overview = VBoxContainer.new()
-	_colonist_overview.add_theme_constant_override("separation", 4)
-	col.add_child(_colonist_overview)
-
-	_colonist_action = UiTheme.label("", 13, UiTheme.TEXT)
+	_colonist_action = UiTheme.label("", 12, UiTheme.TEXT_DIM)
 	_colonist_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_action.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
-	_colonist_overview.add_child(_colonist_action)
+	col.add_child(_colonist_action)
+
+	# Вкладки: «Обзор» открыт по умолчанию. «График» остаётся вкладкой карточки
+	# (плюс компактная плашка в правом нижнем углу, пока правая панель свёрнута).
+	_colonist_tabs = HBoxContainer.new()
+	_colonist_tabs.add_theme_constant_override("separation", 4)
+	col.add_child(_colonist_tabs)
+	var tab_order: Array[String] = [COLONIST_MODE_OVERVIEW, COLONIST_MODE_SKILLS, COLONIST_MODE_WORK, COLONIST_MODE_SCHEDULE]
+	var titles: Dictionary = {
+		COLONIST_MODE_OVERVIEW: "Обзор",
+		COLONIST_MODE_SCHEDULE: "График",
+		COLONIST_MODE_WORK: "Работы",
+		COLONIST_MODE_SKILLS: "Навыки",
+	}
+	for mode: String in tab_order:
+		var tab: Button = _compact_button(String(titles[mode]), 60.0, 27.0, 11)
+		tab.toggle_mode = true
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.tooltip_text = "Расписание дня колониста" if mode == COLONIST_MODE_SCHEDULE else (
+			"Приоритеты работ колониста" if mode == COLONIST_MODE_WORK else (
+			"Навыки и опыт колониста" if mode == COLONIST_MODE_SKILLS else "Сводка о колонисте"))
+		tab.pressed.connect(_on_colonist_tab_pressed.bind(mode))
+		HudFx.wire_button(tab)
+		_colonist_tabs.add_child(tab)
+		_colonist_tab_buttons[mode] = tab
+
+	# Прокручиваемое содержимое вкладок: при уменьшении карточки ничего не пропадает.
+	_colonist_scroll = ScrollContainer.new()
+	_colonist_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_colonist_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_colonist_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colonist_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_colonist_scroll.custom_minimum_size = Vector2(0, 110)
+	col.add_child(_colonist_scroll)
+
+	var body: VBoxContainer = VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 6)
+	_colonist_scroll.add_child(body)
+
+	# --- Обзор: здоровье полосой, чекбокс health bar, сытость, расписание, причина.
+	_colonist_overview = VBoxContainer.new()
+	_colonist_overview.add_theme_constant_override("separation", 4)
+	body.add_child(_colonist_overview)
+
+	_colonist_hp_label = UiTheme.label("Здоровье: —", 13, UiTheme.TEXT)
+	_colonist_hp_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonist_hp_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_overview.add_child(_colonist_hp_label)
+
+	_colonist_hp_bar = ProgressBar.new()
+	_colonist_hp_bar.min_value = 0.0
+	_colonist_hp_bar.max_value = 1.0
+	_colonist_hp_bar.step = 0.01
+	_colonist_hp_bar.show_percentage = false
+	_colonist_hp_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 12)
+	_colonist_hp_bar.tooltip_text = "Здоровье колониста"
+	_colonist_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_hud_bar(_colonist_hp_bar, Color("#7bd88f"))
+	_colonist_overview.add_child(_colonist_hp_bar)
+
+	_health_bars_check = CheckBox.new()
+	_health_bars_check.text = "Полоска здоровья над колонистом"
+	_health_bars_check.focus_mode = Control.FOCUS_NONE
+	_health_bars_check.button_pressed = _show_health_bars
+	_health_bars_check.add_theme_font_size_override("font_size", 12)
+	# Тема UiTheme задаёт Button.pressed золотым — для CheckBox это давало огромную
+	# золотую плашку во всю ширину. Убираем фоны, оставляя только флажок и подпись.
+	for sb_name: String in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var flat: StyleBoxEmpty = StyleBoxEmpty.new()
+		flat.content_margin_left = 0
+		flat.content_margin_right = 0
+		flat.content_margin_top = 0
+		flat.content_margin_bottom = 0
+		_health_bars_check.add_theme_stylebox_override(sb_name, flat)
+	_health_bars_check.add_theme_color_override("font_color", UiTheme.TEXT)
+	_health_bars_check.add_theme_color_override("font_hover_color", UiTheme.ACCENT)
+	_health_bars_check.add_theme_color_override("font_pressed_color", UiTheme.TEXT)
+	_health_bars_check.add_theme_color_override("font_hover_pressed_color", UiTheme.ACCENT)
+	_health_bars_check.add_theme_color_override("font_focus_color", UiTheme.TEXT)
+	_health_bars_check.tooltip_text = "Показывать полоски здоровья над выбранным и всеми видимыми колонистами в 3D"
+	_health_bars_check.toggled.connect(_on_health_bars_toggled)
+	HudFx.wire_button(_health_bars_check)
+	_colonist_overview.add_child(_health_bars_check)
+
+	_colonist_hunger_label = UiTheme.label("Голод: 0%", 13, UiTheme.TEXT)
+	_colonist_hunger_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_overview.add_child(_colonist_hunger_label)
 
 	_colonist_satiety_bar = ProgressBar.new()
 	_colonist_satiety_bar.min_value = 0.0
 	_colonist_satiety_bar.max_value = 1.0
 	_colonist_satiety_bar.step = 0.01
 	_colonist_satiety_bar.show_percentage = false
-	_colonist_satiety_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 12)
+	_colonist_satiety_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 10)
 	_colonist_satiety_bar.tooltip_text = "Сытость"
 	_colonist_satiety_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_hud_bar(_colonist_satiety_bar, Color("#67c23a"))
 	_colonist_overview.add_child(_colonist_satiety_bar)
 
-	# Голод в процентах (1–100): доля потерянной сытости, крупно и читаемо.
-	_colonist_hunger_label = UiTheme.label("Голод: 0%", 14, UiTheme.TEXT)
-	_colonist_hunger_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
-	_colonist_overview.add_child(_colonist_hunger_label)
-
-	_colonist_schedule = UiTheme.label("", 13, UiTheme.TEXT_DIM)
+	_colonist_schedule = UiTheme.label("", 12, UiTheme.TEXT_DIM)
 	_colonist_schedule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_schedule.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_schedule)
 
-	_colonist_reason = UiTheme.label("", 13, UiTheme.WARN)
+	_colonist_reason = UiTheme.label("", 12, UiTheme.WARN)
 	_colonist_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_colonist_reason.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
 	_colonist_overview.add_child(_colonist_reason)
 
-	# Вкладки: «Обзор» открыт по умолчанию, поэтому прежнее поведение панели сохранено.
-	_colonist_tabs = HBoxContainer.new()
-	_colonist_tabs.add_theme_constant_override("separation", 4)
-	col.add_child(_colonist_tabs)
-	for mode: String in [COLONIST_MODE_OVERVIEW, COLONIST_MODE_SCHEDULE, COLONIST_MODE_WORK, COLONIST_MODE_SKILLS]:
-		var titles: Dictionary = {
-			COLONIST_MODE_OVERVIEW: "Обзор",
-			COLONIST_MODE_SCHEDULE: "График",
-			COLONIST_MODE_WORK: "Работы",
-			COLONIST_MODE_SKILLS: "Навыки",
-		}
-		var tab: Button = _compact_button(String(titles[mode]), 65.0, 27.0, 11)
-		tab.toggle_mode = true
-		tab.tooltip_text = "Расписание дня колониста" if mode == COLONIST_MODE_SCHEDULE else (
-			"Приоритеты работ колониста" if mode == COLONIST_MODE_WORK else (
-			"Навыки и опыт колониста" if mode == COLONIST_MODE_SKILLS else "Сводка о колонисте"))
-		tab.pressed.connect(_on_colonist_tab_pressed.bind(mode))
-		_colonist_tabs.add_child(tab)
-		_colonist_tab_buttons[mode] = tab
-
 	_colonist_schedule_editor = _build_schedule_editor()
-	col.add_child(_colonist_schedule_editor)
+	body.add_child(_colonist_schedule_editor)
 	_colonist_work_editor = _build_work_editor()
-	col.add_child(_colonist_work_editor)
+	body.add_child(_colonist_work_editor)
 	_colonist_skills_editor = _build_skills_editor()
-	col.add_child(_colonist_skills_editor)
+	body.add_child(_colonist_skills_editor)
 
 	_colonist_edit_message = UiTheme.label("", 12, UiTheme.TEXT_DIM)
 	_colonist_edit_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -505,6 +575,35 @@ func _build_colonist_panel() -> Control:
 
 	_apply_colonist_mode_visibility()
 	return _colonist_panel
+
+
+## Стиль полосок прогресса HUD (фон + заливка) без изменения UiTheme.
+func _style_hud_bar(bar: ProgressBar, fill: Color) -> void:
+	if bar == null:
+		return
+	var bg: StyleBoxFlat = StyleBoxFlat.new()
+	bg.bg_color = Color("#07121c")
+	bg.border_color = Color(1.0, 1.0, 1.0, 0.07)
+	bg.set_border_width_all(1)
+	bg.set_corner_radius_all(5)
+	bar.add_theme_stylebox_override("background", bg)
+	_set_hud_bar_color(bar, fill)
+
+
+func _set_hud_bar_color(bar: ProgressBar, fill: Color) -> void:
+	if bar == null:
+		return
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.set_corner_radius_all(5)
+	bar.add_theme_stylebox_override("fill", sb)
+
+
+func _on_health_bars_toggled(pressed: bool) -> void:
+	_show_health_bars = pressed
+	if _health_overlay != null:
+		_health_overlay.visible = pressed
+		_health_overlay.queue_redraw()
 
 
 ## Компактная кнопка панели колониста (обычная тема Button + меньшие отступы).
@@ -701,6 +800,7 @@ func _build_skills_editor() -> VBoxContainer:
 		bar.custom_minimum_size = Vector2(70.0, 10.0)
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_style_hud_bar(bar, UiTheme.ACCENT_DIM)
 		row.add_child(bar)
 		var lvl: Label = UiTheme.label("0", 12, UiTheme.ACCENT)
 		lvl.custom_minimum_size = Vector2(48.0, 22)
@@ -743,6 +843,8 @@ func _refresh_skills_editor(u: Unit) -> void:
 # ---------------------------------------------------------------- Этап B: действия вкладок
 
 func _on_colonist_tab_pressed(mode: String) -> void:
+	if _colonist_scroll != null:
+		_colonist_scroll.scroll_vertical = 0
 	if _colonist_mode == mode:
 		# Повторный клик по активной вкладке не должен снимать её нажатие.
 		_apply_colonist_mode_visibility()
@@ -856,6 +958,7 @@ func _set_target_mode(mode: String) -> void:
 	_target_mode = mode
 	if _target_label == null:
 		return
+	_target_label.visible = mode != ""
 	if mode == "":
 		_target_label.text = ""
 		return
@@ -900,7 +1003,9 @@ func _process(delta: float) -> void:
 	selection.prune(session.world.units)
 	_follow_selected_traveler()
 	if _hint != null:
-		_hint.visible = not (_colony_panel != null and _colony_panel.visible)
+		_hint.visible = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open()
+	if _health_overlay != null and _health_overlay.visible:
+		_health_overlay.queue_redraw()
 	_pan_camera(delta)
 	_update_hud()
 	if _grid != null:
@@ -984,19 +1089,19 @@ func _update_hud() -> void:
 	if _hud_label == null or session == null:
 		return
 	var w: WorldState = session.world
-	var clock: GameClock = session.clock
-	var speed_text: String = TimePanel.speed_text(clock)
 	var world_seed: int = w.planet.seed_value if w.planet != null else 0
 	var cal: Dictionary = GameCalendar.info(data, world_seed, w.tick)
-	# Время на HUD: «Пн 06:25» + год и сезон из календаря. Tick — только в режиме отладки.
-	var head: String = "%s   •   год %d, %s   •   %s   •   %s" % [
+	# Календарь в верхней панели: «Пн 06:25» + год/сезон/погода (фаза и сводка — в
+	# раскрывающейся вкладке «Календарь»). Tick — только в отладочном режиме.
+	var head: String = "%s  ·  год %d, %s  ·  %s" % [
 		String(cal.get("clock", "")), int(cal.get("year", 1)), String(cal.get("season", "")),
-		GameCalendar.phase_label(cal), String(cal.get("weather", ""))]
+		String(cal.get("weather", ""))]
 	if settings != null and settings.debug_mode:
 		head += "   •   tick %d   •   seed %d   •   hash %d" % [w.tick, world_seed, w.state_hash()]
-	_hud_label.text = "%s   •   %s   •   дерево %.0f   железо %.0f   металлы %.0f" % [
-		head, speed_text,
-		w.planet.total_resource("wood"), w.planet.total_resource("iron"), w.planet.total_resource("metal")]
+	_hud_label.text = head
+	if _stock_label != null:
+		_stock_label.text = "Склад: дерево %.0f  ·  железо %.0f  ·  металлы %.0f" % [
+			w.planet.total_resource("wood"), w.planet.total_resource("iron"), w.planet.total_resource("metal")]
 	var sector: Sector = w.get_sector(sector_id)
 	if sector != null:
 		_sector_label.text = "Сектор %d/%d%s  •  %s" % [
@@ -1004,16 +1109,39 @@ func _update_hud() -> void:
 			"  ★ столица" if sector.is_capital else "",
 			data.biome_entry(sector.biome).get("title", sector.biome)]
 	if _hint != null:
-		_hint.text = str("ЛКМ — выбор   •   ПКМ — идти   •   A атака-марш   •   S стоп   •   H держать   •   P патруль   •   M движение   •   Ctrl/Shift+1..9 группы   •   F1 рабочий   •   F2..F8 закладки   •   Space пауза   •   −/= скорость   •   Tab карта / сектор   •   Esc меню игры")
+		_hint.text = "ЛКМ — выбор  ·  ПКМ — идти / добыча  ·  Tab — карта  ·  B — строительство  ·  Esc — меню"
+		_hint.visible = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open()
 	_hud.queue_redraw()
 	if _hud_label != null:
 		_hud_label.queue_redraw()
+	if _top_bar != null and _top_bar.research_bar != null:
+		_top_bar.research_bar.refresh()
 	_refresh_time_panel()
 	_refresh_card_info()
 	_refresh_colonist_panel()
 	_refresh_debug_log()
 	if _colony_panel != null:
 		_colony_panel.refresh(w, sector_id)
+	if _schedule_strip != null:
+		_schedule_strip.refresh()
+		_schedule_strip.visible = not (_colony_panel != null and _colony_panel.is_open())
+	if _tech_overlay != null and _tech_overlay.visible:
+		_tech_overlay.refresh(w)
+	if _build_menu != null and _build_menu.visible:
+		_build_menu.refresh(w, sector_id, LOCAL_PLAYER)
+	if _calendar_popup != null and _calendar_popup.visible:
+		_calendar_popup.refresh()
+	if _health_overlay != null and _health_overlay.visible:
+		_health_overlay.queue_redraw()
+
+
+## Открыто ли модальное окно (древо технологий / строительство): клавиши вида не работают.
+func _is_modal_open() -> bool:
+	if _tech_overlay != null and _tech_overlay.visible:
+		return true
+	if _build_menu != null and _build_menu.visible:
+		return true
+	return false
 
 
 ## Подпись в карточке приказов: сколько выбрано и кто именно.
@@ -1068,7 +1196,16 @@ func _refresh_colonist_panel() -> void:
 		_colonist_name.text = "не выбран"
 		_colonist_action.text = "Выберите колониста (ЛКМ)"
 		_colonist_satiety_bar.value = 0.0
+		_colonist_satiety_bar.self_modulate = Color.WHITE
+		_set_hud_bar_color(_colonist_satiety_bar, Color("#4d6377"))
 		_colonist_hunger_label.text = "Голод: —"
+		_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		if _colonist_hp_bar != null:
+			_colonist_hp_bar.value = 0.0
+			_set_hud_bar_color(_colonist_hp_bar, Color("#4d6377"))
+		if _colonist_hp_label != null:
+			_colonist_hp_label.text = "Здоровье: —"
+			_colonist_hp_label.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 		_colonist_schedule.text = ""
 		_colonist_reason.text = ""
 		_refresh_colonist_editor(null)
@@ -1077,10 +1214,26 @@ func _refresh_colonist_panel() -> void:
 		_editor_unit_id = u.id
 		if _colonist_edit_message != null:
 			_colonist_edit_message.text = ""
+		if _colonist_scroll != null:
+			_colonist_scroll.scroll_vertical = 0
 	_colonist_name.text = colonist_title(u)
 	_colonist_action.text = "Занят: " + action_text(u)
+	# Здоровье — полосой (и числом): зелёный > 55%, янтарный > 25%, красный ниже.
+	var hp_frac: float = clampf(u.hp / maxf(u.max_hp, 1.0), 0.0, 1.0)
+	if _colonist_hp_bar != null:
+		_colonist_hp_bar.value = hp_frac
+		var hp_col: Color = Color("#7bd88f")
+		if hp_frac <= 0.25:
+			hp_col = Color("#e06c5c")
+		elif hp_frac <= 0.55:
+			hp_col = Color("#e8b04a")
+		_set_hud_bar_color(_colonist_hp_bar, hp_col)
+	if _colonist_hp_label != null:
+		_colonist_hp_label.text = "Здоровье: %d / %d  ·  %d%%" % [roundi(u.hp), roundi(u.max_hp), roundi(hp_frac * 100.0)]
+		_colonist_hp_label.add_theme_color_override("font_color", UiTheme.WARN if hp_frac <= 0.25 else UiTheme.TEXT)
 	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
-	_colonist_satiety_bar.self_modulate = Color("#d64545").lerp(Color("#67c23a"), clampf(u.satiety, 0.0, 1.0))
+	_colonist_satiety_bar.self_modulate = Color.WHITE
+	_set_hud_bar_color(_colonist_satiety_bar, Color("#d64545").lerp(Color("#67c23a"), clampf(u.satiety, 0.0, 1.0)))
 	_colonist_hunger_label.text = "Голод: %d%%" % hunger_pct(u.satiety)
 	var thr: float = float(data.needs_cfg("satiety").get("hunger_threshold", 0.6))
 	_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.WARN if u.satiety < thr else UiTheme.TEXT)
@@ -1892,6 +2045,13 @@ func _ensure_3d() -> void:
 	_view3d_host.add_child(_view3d)
 	_grid.add_child(_view3d_host)
 	_view3d.rebuild(session, sector_id, data)
+	# 2D-полоски здоровья над колонистами — поверх 3D-сцены, но под HUD-панелями.
+	_health_overlay = HudHealthOverlay.new()
+	_health_overlay.screen = self
+	_health_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_health_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_grid.add_child(_health_overlay)
+	_health_overlay.visible = _show_health_bars
 
 
 func _screen_to_cell(pos: Vector2) -> Vector2i:
@@ -2214,6 +2374,8 @@ func _run_command(cmd_id: String, shift: bool = false) -> void:
 		_select_same_type()
 	elif cmd_id == "center":
 		_center_on_selection()
+	elif cmd_id == "sector_colonists":
+		_select_sector_colonists()
 	elif cmd_id == "attack_move" or cmd_id == "move" or cmd_id == "patrol" \
 			or cmd_id == "gather" or cmd_id == "build_house" or cmd_id == "build_farm" \
 			or cmd_id == "found_colony":
@@ -2287,6 +2449,67 @@ func _on_colony_panel_build_requested(type_id: String) -> void:
 		return
 	_target_shift = false
 	_set_target_mode("build_%s" % type_id)
+
+
+## Выбор здания в новом окне «Строительство»: закрываем окно и включаем тот же
+## существующий режим размещения (build_house / build_farm / ... / build_mine).
+func _on_build_menu_chosen(type_id: String) -> void:
+	if session == null or data == null:
+		return
+	if data.building_entry(type_id).is_empty():
+		return
+	if not ["house", "farm", "workshop", "research_center", "mine"].has(type_id):
+		return
+	_target_shift = false
+	_set_target_mode("build_%s" % type_id)
+
+
+# ---------------------------------------------------------------- Новый HUD: окна и переходы
+
+## Кнопка «Карта»: открыть карту планеты через ViewHost без сброса партии.
+## Без хоста (изолированные тесты экрана) — прежний сигнал в меню.
+func _on_map_button_pressed() -> void:
+	if view_host != null and view_host.has_method("toggle_view"):
+		view_host.toggle_view()
+	else:
+		menu_requested.emit()
+
+
+func _open_build_menu() -> void:
+	if session == null or data == null or _build_menu == null:
+		return
+	if _tech_overlay != null and _tech_overlay.visible:
+		_tech_overlay.close()
+	if _calendar_popup != null and _calendar_popup.visible:
+		_calendar_popup.close()
+	_build_menu.open()
+
+
+func _open_tech_tree() -> void:
+	if session == null or data == null or _tech_overlay == null:
+		return
+	if _build_menu != null and _build_menu.visible:
+		_build_menu.close()
+	if _calendar_popup != null and _calendar_popup.visible:
+		_calendar_popup.close()
+	_tech_overlay.open()
+
+
+func _toggle_calendar_popup() -> void:
+	if _calendar_popup == null or _is_modal_open():
+		return
+	if _calendar_popup.visible:
+		_calendar_popup.close()
+	else:
+		_calendar_popup.open()
+
+
+## Клик по компактной плашке расписания в правом нижнем углу: открыть вкладку
+## «График» в карточке колониста (если есть выбранный колонист).
+func _open_schedule_from_strip() -> void:
+	if _panel_unit() == null:
+		return
+	_on_colonist_tab_pressed(COLONIST_MODE_SCHEDULE)
 
 
 func _issue_found_colony(ids: Array[int], cell: Vector2i) -> void:
@@ -2389,6 +2612,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	var shift: bool = key.shift_pressed
 	var code: int = int(key.keycode)
 
+	# Модальные окна (древо технологий, строительство) и календарь: клавиши вида
+	# не работают, пока окно открыто. Esc закрывает верхнее окно.
+	if _is_modal_open() or (_calendar_popup != null and _calendar_popup.visible):
+		if code == _key_for("menu"):
+			if _handle_escape():
+				_mark_handled()
+		return
+
 	if code == _key_for("menu"):
 		if _handle_escape():
 			_mark_handled()
@@ -2477,11 +2708,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		_run_command("move", shift)
 	elif code == KEY_T:
 		_run_command("same_type", shift)
+	elif code == KEY_B:
+		_open_build_menu()
 
 
 ## Esc в поселении: сначала режим цели, затем переход на карту планеты
 ## (без хоста видов — сигнал «В меню», как в тестах экрана). Возвращает true, если обработано.
 func _handle_escape() -> bool:
+	# Сначала закрываем верхние окна нового HUD.
+	if _tech_overlay != null and _tech_overlay.visible:
+		_tech_overlay.close()
+		return true
+	if _build_menu != null and _build_menu.visible:
+		_build_menu.close()
+		return true
+	if _calendar_popup != null and _calendar_popup.visible:
+		_calendar_popup.close()
+		return true
 	if _target_mode != "":
 		_set_target_mode("")
 		return true

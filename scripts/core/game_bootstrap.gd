@@ -8,11 +8,11 @@ extends RefCounted
 ## слот 1 -> player_id 2 и т.д. Фракция слота хранится в world.slots[i].faction.
 
 
-static func create_world(seed_value: int = -1, data: GameData = null, slots: Array[Dictionary] = []) -> WorldState:
+static func create_world(seed_value: int = -1, data: GameData = null, slots: Array[Dictionary] = [], gen_settings: WorldGenSettings = null) -> WorldState:
 	var d: GameData = data if data != null else GameData.get_instance()
 	var s: int = seed_value if seed_value >= 0 else d.default_seed()
 	var world: WorldState = WorldState.new()
-	world.planet = PlanetGenerator.generate(s, d)
+	world.planet = PlanetGenerator.generate(s, d, gen_settings)
 	world.rng = DetRng.new(s ^ 0x5A5A5A5A)
 	world.tick = 0
 	apply_slots(world, slots, d)

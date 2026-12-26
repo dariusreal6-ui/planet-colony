@@ -9,8 +9,14 @@ extends PanelContainer
 ## Панель свёрнута в одну кнопку в правом верхнем углу под складом; открывается по клику.
 
 signal build_requested(type_id: String)
+## Открыть модальное древо технологий (кнопка на вкладке «Наука»).
+signal tech_tree_requested
 
 const INNER_W: float = 330.0
+## Верхняя панель HUD заканчивается на y=78; панель начинается ниже и не наезжает на неё.
+const TOP_OFFSET: float = 88.0
+## Нижний отступ: оставляем место для нижней панели приказов (y≈662..712).
+const BOTTOM_GAP: float = 74.0
 const BUILDABLE: Array[String] = ["workshop", "research_center", "mine"]
 const TAB_PRODUCTION: String = "production"
 const TAB_RESEARCH: String = "research"
@@ -38,6 +44,9 @@ var _empty_buildings_label: Label = null
 var _building_rows: Dictionary = {}  # building_id -> {"root", "title", "status", "buttons"}
 var _building_sig: String = ""
 var _research_stock_label: Label = null
+var _research_current_label: Label = null
+var _research_current_bar: ProgressBar = null
+var _tech_tree_btn: Button = null
 var _tech_buttons: Dictionary = {}
 var _feedback_label: Label = null
 
@@ -61,8 +70,8 @@ func _build() -> void:
 	grow_vertical = Control.GROW_DIRECTION_END
 	offset_left = -8.0
 	offset_right = -8.0
-	offset_top = 58.0
-	offset_bottom = 58.0
+	offset_top = TOP_OFFSET
+	offset_bottom = TOP_OFFSET
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -81,8 +90,9 @@ func _build() -> void:
 	var scroll: ScrollContainer = ScrollContainer.new()
 	_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(INNER_W + 16.0, 500.0)
+	scroll.custom_minimum_size = Vector2(INNER_W + 16.0, 0.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_child(scroll)
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 7)
@@ -160,6 +170,24 @@ func _build_production_box() -> VBoxContainer:
 func _build_research_box() -> VBoxContainer:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
+	# Краткая сводка текущего исследования + доступ к древу (та же команда START_RESEARCH).
+	_research_current_label = UiTheme.label("", 12, UiTheme.TEXT)
+	_research_current_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_research_current_label.custom_minimum_size = Vector2(INNER_W, 0)
+	box.add_child(_research_current_label)
+	_research_current_bar = ProgressBar.new()
+	_research_current_bar.min_value = 0.0
+	_research_current_bar.max_value = 1.0
+	_research_current_bar.step = 0.0
+	_research_current_bar.show_percentage = false
+	_research_current_bar.custom_minimum_size = Vector2(INNER_W, 12)
+	_research_current_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_style_progress(_research_current_bar, UiTheme.ACCENT)
+	box.add_child(_research_current_bar)
+	_tech_tree_btn = _small_button("Древо технологий  ▸", INNER_W, 32.0, 12)
+	_tech_tree_btn.tooltip_text = "Открыть древо технологий: узлы, зависимости, стоимость и прогресс исследований"
+	_tech_tree_btn.pressed.connect(func() -> void: tech_tree_requested.emit())
+	box.add_child(_tech_tree_btn)
 	_research_stock_label = UiTheme.label("", 12, UiTheme.TEXT_DIM)
 	_research_stock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_research_stock_label.custom_minimum_size = Vector2(INNER_W, 0)
@@ -178,6 +206,28 @@ func _build_research_box() -> VBoxContainer:
 		# Текст и доступность обновляются в _refresh_research по состоянию мира.
 		tb.text = String(entry.get("title", tech_id))
 	return box
+
+
+## Единый стиль полосок прогресса панели (фон/заливка). Не меняет UiTheme.
+func _style_progress(bar: ProgressBar, fill_color: Color) -> void:
+	if bar == null:
+		return
+	var bg: StyleBoxFlat = UiTheme.box(Color("#07121c"), Color(1.0, 1.0, 1.0, 0.07), 5)
+	bg.content_margin_left = 0
+	bg.content_margin_right = 0
+	bg.content_margin_top = 0
+	bg.content_margin_bottom = 0
+	bar.add_theme_stylebox_override("background", bg)
+	_set_progress_color(bar, fill_color)
+
+
+func _set_progress_color(bar: ProgressBar, fill_color: Color) -> void:
+	if bar == null:
+		return
+	var fill: StyleBoxFlat = StyleBoxFlat.new()
+	fill.bg_color = fill_color
+	fill.set_corner_radius_all(5)
+	bar.add_theme_stylebox_override("fill", fill)
 
 
 # ---------------------------------------------------------------- Управление панелью
@@ -201,6 +251,17 @@ func _apply_open_state() -> void:
 	if _header_btn == null:
 		return
 	_header_btn.text = "Колония: производство и наука  %s" % ("▾" if _open else "▸")
+	# Развёрнутая панель тянется до низа, но не заходит на нижнюю панель приказов;
+	# содержимое прокручивается, футер с сообщением всегда виден над нижним краем.
+	anchor_top = 0.0
+	if _open:
+		anchor_bottom = 1.0
+		offset_top = TOP_OFFSET
+		offset_bottom = -BOTTOM_GAP
+	else:
+		anchor_bottom = 0.0
+		offset_top = TOP_OFFSET
+		offset_bottom = TOP_OFFSET
 	if _body != null:
 		_body.visible = _open
 	# В свёрнутой панели не оставляем пустую высокую область прокрутки.
@@ -433,6 +494,22 @@ func _refresh_research(world: WorldState) -> void:
 	var active: String = world.active_research(player_id)
 	var stock: float = world.player_stock_of(player_id, "research")
 	_research_stock_label.text = "Очки исследований на складе: %.1f" % stock
+	if _research_current_label != null and _research_current_bar != null:
+		if active == "":
+			_research_current_label.text = "Сейчас ничего не изучается. Выберите технологию ниже или откройте древо."
+			_research_current_label.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+			_research_current_bar.value = 0.0
+			_set_progress_color(_research_current_bar, UiTheme.ACCENT_DIM)
+		else:
+			var active_entry: Dictionary = data.tech_entry(active)
+			var active_need: float = maxf(float(active_entry.get("time", 60.0)), 0.001)
+			var active_done: float = world.research_progress(player_id, active)
+			var active_frac: float = clampf(active_done / active_need, 0.0, 1.0)
+			var active_pct: int = clampi(roundi(active_frac * 100.0), 1, 100)
+			_research_current_label.text = "Изучается: «%s» — %d%%" % [String(active_entry.get("title", active)), active_pct]
+			_research_current_label.add_theme_color_override("font_color", UiTheme.ACCENT)
+			_research_current_bar.value = active_frac
+			_set_progress_color(_research_current_bar, UiTheme.ACCENT)
 	for tech_id: Variant in _tech_buttons.keys():
 		var tid: String = String(tech_id)
 		var tb: Button = _tech_buttons[tech_id] as Button

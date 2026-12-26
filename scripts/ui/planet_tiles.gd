@@ -1,0 +1,810 @@
+extends RefCounted
+## Процедурная «материальная» графика гекс-плиток 3D-вида поселения.
+## Всё создаётся ОДИН раз (детерминированно, без внешних ассетов) и кэшируется:
+##  * albedo + normal-текстуры для травы/леса/низин/холмов/гор/песка (FastNoiseLite
+##    + ручные штрихи травы, цветы, листва, камешки, трещины, снежные пятна);
+##  * albedo + normal для боковин колонн (земля/сухая почва/скала со слоями);
+##  * бевел-крышка гекса (ArrayMesh с чуть скошенной тёмной кромкой — читаемые швы);
+##  * шейдер воды (рябь/блики) и материалы для моря;
+##  * крошечные процедурные детали на поверхности (травинки, цветы, камешки) — MultiMesh.
+## Текстуры проецируются в мировых координатах (triplanar), поэтому соседние гексы
+## и соседние острова образуют непрерывную поверхность без тысяч уникальных текстур.
+## Модуль только визуальный: WorldState/симуляцию не трогает.
+
+const TEX_SIZE: int = 128
+## Масштаб мирового triplanar: сколько повторов текстуры на мировую единицу.
+const TOP_SCALE: float = 0.72
+const SIDE_SCALE: float = 0.92
+## Варианты оттенка (по клетке) — 3 материала на тип рельефа, не больше.
+const VARIANT_TINTS: Array[Color] = [
+	Color(1.0, 1.0, 1.0),
+	Color(0.90, 0.94, 0.88),
+	Color(1.0, 0.955, 0.875),
+]
+const SIDE_TINTS: Array[Color] = [
+	Color(1.0, 1.0, 1.0),
+	Color(0.92, 0.94, 0.91),
+	Color(1.0, 0.96, 0.90),
+]
+## Сдвиги выборки текстуры для 3 вариантов: каждый гекс показывает свой «кусок»
+## бесшовной текстуры, поэтому рисунок не повторяется клетка-в-клетку.
+const TOP_OFFSETS: Array[Vector3] = [
+	Vector3(0.0, 0.0, 0.0),
+	Vector3(0.37, 0.23, 0.61),
+	Vector3(0.68, 0.52, 0.19),
+]
+const SIDE_OFFSETS: Array[Vector3] = [
+	Vector3(0.0, 0.0, 0.0),
+	Vector3(0.29, 0.41, 0.53),
+	Vector3(0.61, 0.17, 0.34),
+]
+
+## Параметры бевел-крышки (координаты локальные, начало — центр крышки).
+const CAP_RADIUS: float = 1.035
+const CAP_INNER_RADIUS: float = 0.965
+const CAP_TOP_Y: float = 0.025
+const CAP_RIM_Y: float = 0.0
+const CAP_TOP_OFFSET: float = 0.028 + CAP_TOP_Y
+
+const WATER_SHADER = preload("res://scripts/ui/water_tile.gdshader")
+
+## Палитры albedo. Цвета подобраны как конечный albedo (свет солнца/ambient
+## умножается уже в рендере): чуть глубже и спокойнее, чем «кислотные» плоские цвета.
+static var PALETTES: Dictionary = {
+	"land": {
+		"base": Color("718d48"), "light": Color("9bb65a"), "dark": Color("4e6b35"),
+		"warm": Color("aaaa5f"), "accent": Color("f0e5a4"), "accent2": Color("f4d268"),
+		"side": "soil", "rough": 0.93,
+	},
+	"lowland": {
+		"base": Color("618a50"), "light": Color("8bb169"), "dark": Color("40653f"),
+		"warm": Color("9aad63"), "accent": Color("f0e9ce"), "accent2": Color("d2c1e8"),
+		"side": "soil", "rough": 0.9,
+	},
+	"forest": {
+		"base": Color("3d6236"), "light": Color("658943"), "dark": Color("25422b"),
+		"warm": Color("818d48"), "accent": Color("a98248"), "accent2": Color("c89d55"),
+		"side": "soil", "rough": 0.95,
+	},
+	"hills": {
+		"base": Color("8f7b50"), "light": Color("b39d66"), "dark": Color("675638"),
+		"warm": Color("7d7d4a"), "accent": Color("b9af98"), "accent2": Color("655d4c"),
+		"side": "dry", "rough": 0.96,
+	},
+	"mountain": {
+		"base": Color("80838b"), "light": Color("b0b3ba"), "dark": Color("545860"),
+		"warm": Color("9a9a6d"), "accent": Color("e3e8ed"), "accent2": Color("9fabb9"),
+		"side": "rock", "rough": 0.88,
+	},
+	"sand": {
+		"base": Color("c1aa70"), "light": Color("dcc68b"), "dark": Color("9a8054"),
+		"warm": Color("d2ba82"), "accent": Color("f1e8ce"), "accent2": Color("927b59"),
+		"side": "dry", "rough": 0.95,
+	},
+}
+
+static var SIDE_PALETTES: Dictionary = {
+	"soil": {
+		"base": Color("56422f"), "light": Color("7d6042"), "dark": Color("352820"),
+		"accent": Color("8a7e6c"), "accent2": Color("2f241a"),
+	},
+	"dry": {
+		"base": Color("76643f"), "light": Color("9f8457"), "dark": Color("51422b"),
+		"accent": Color("a89f8c"), "accent2": Color("423726"),
+	},
+	"rock": {
+		"base": Color("636770"), "light": Color("8f939b"), "dark": Color("3e424a"),
+		"accent": Color("a1a5ac"), "accent2": Color("292c32"),
+	},
+}
+
+static var _tex: Dictionary = {}
+static var _mats: Dictionary = {}
+static var _detail_meshes: Dictionary = {}
+static var _detail_mats: Dictionary = {}
+static var _cap_mesh_res: ArrayMesh = null
+static var _water_mat: ShaderMaterial = null
+static var _sea_mat: ShaderMaterial = null
+static var _tipped: Dictionary = {}
+
+# ---------------------------------------------------------------- типы рельефа
+
+## Семейство рельефа для текстуры/материала. Неизвестный тип → "" (плоский fallback).
+static func terrain_family(terrain_id: String) -> String:
+	var t: String = terrain_id.to_lower()
+	if t.find("water") >= 0 or t.find("river") >= 0 or t.find("lake") >= 0 or t.find("sea") >= 0 or t.find("ocean") >= 0:
+		return "water"
+	if t.find("forest") >= 0 or t.find("wood") >= 0 or t.find("jungle") >= 0 or t.find("taiga") >= 0:
+		return "forest"
+	if t.find("mountain") >= 0 or t.find("rock") >= 0 or t.find("peak") >= 0 or t.find("cliff") >= 0:
+		return "mountain"
+	if t.find("hill") >= 0 or t.find("highland") >= 0:
+		return "hills"
+	if t.find("sand") >= 0 or t.find("beach") >= 0 or t.find("desert") >= 0 or t.find("dune") >= 0:
+		return "sand"
+	if t.find("low") >= 0 or t.find("swamp") >= 0 or t.find("marsh") >= 0 or t.find("meadow") >= 0 or t.find("grass") >= 0:
+		return "lowland"
+	if t.find("land") >= 0 or t.find("plain") >= 0 or t.find("soil") >= 0 or t.find("earth") >= 0:
+		return "land"
+	return ""
+
+static func _palette(family: String) -> Dictionary:
+	return PALETTES.get(family, PALETTES["land"]) as Dictionary
+
+static func _side_kind(family: String) -> String:
+	var pal: Dictionary = _palette(family)
+	var k: String = String(pal.get("side", "soil"))
+	return k if SIDE_PALETTES.has(k) else "soil"
+
+static func _seed_of(tag: String) -> int:
+	return WorldState.fnv1a_32("planet_tiles|" + tag)
+
+# ---------------------------------------------------------------- материалы (кэш)
+
+## Верхняя крышка гекса. family — из terrain_family(); variant 0..2 — оттенок клетки.
+static func top_material(terrain_id: String, variant: int = 0) -> StandardMaterial3D:
+	var fam: String = terrain_family(terrain_id)
+	if fam == "" or fam == "water":
+		return _fallback_material(terrain_id)
+	var v: int = posmod(variant, VARIANT_TINTS.size())
+	var key: String = "top|%s|%d" % [fam, v]
+	if _mats.has(key):
+		return _mats[key] as StandardMaterial3D
+	var m: StandardMaterial3D = _new_tile_material(fam, false, v)
+	m.albedo_color = VARIANT_TINTS[v]
+	m.roughness = float(_palette(fam).get("rough", 0.94))
+	_mats[key] = m
+	return m
+
+## Боковина колонны. Материал общий для всех клеток семейства (3 оттенка).
+static func side_material(terrain_id: String, variant: int = 0) -> StandardMaterial3D:
+	var fam: String = terrain_family(terrain_id)
+	if fam == "" or fam == "water":
+		return _fallback_material(terrain_id)
+	var kind: String = _side_kind(fam)
+	var v: int = posmod(variant, SIDE_TINTS.size())
+	var key: String = "side|%s|%d" % [kind, v]
+	if _mats.has(key):
+		return _mats[key] as StandardMaterial3D
+	var m: StandardMaterial3D = _new_tile_material(kind, true, v)
+	m.albedo_color = SIDE_TINTS[v]
+	m.roughness = 0.98
+	_mats[key] = m
+	return m
+
+## Плоский запасной материал для неизвестного типа рельефа (без текстуры).
+static func _fallback_material(tag: String) -> StandardMaterial3D:
+	var key: String = "fallback|" + tag
+	if _mats.has(key):
+		return _mats[key] as StandardMaterial3D
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_color = Color("8fae5e")
+	m.roughness = 0.95
+	_mats[key] = m
+	return m
+
+static func _new_tile_material(kind: String, side: bool, variant: int = 0) -> StandardMaterial3D:
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	var vi: int = posmod(variant, TOP_OFFSETS.size())
+	if side:
+		m.albedo_texture = _side_albedo(kind)
+		m.normal_enabled = true
+		m.normal_texture = _side_normal(kind)
+		m.normal_scale = 0.85
+		m.uv1_scale = Vector3(SIDE_SCALE, SIDE_SCALE, SIDE_SCALE)
+		m.uv1_offset = SIDE_OFFSETS[vi]
+		m.vertex_color_use_as_albedo = false
+	else:
+		m.albedo_texture = _top_albedo(kind)
+		m.normal_enabled = true
+		m.normal_texture = _top_normal(kind)
+		m.normal_scale = 0.9
+		m.uv1_scale = Vector3(TOP_SCALE, TOP_SCALE, TOP_SCALE)
+		m.uv1_offset = TOP_OFFSETS[vi]
+		# Крышка — наш ArrayMesh с вершинными цветами (тёмный скос-кромка).
+		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = true
+	m.metallic = 0.0
+	m.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	m.uv1_triplanar = true
+	# Триплан в локальных координатах гекса + сдвиг на вариант: свои «куски»
+	# бесшовной текстуры на клетку (world-triplanar давал бы один и тот же узор).
+	m.uv1_world_triplanar = false
+	m.uv1_triplanar_sharpness = 6.0
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+## Бевел-крышка гекса: плоский верх + скошенная тёмная кромка (читаемые швы).
+## Нормали заданы явно (плоский верх / наклонный скос), вершины не общие.
+static func cap_mesh() -> ArrayMesh:
+	if _cap_mesh_res != null:
+		return _cap_mesh_res
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n: int = 6
+	var inner: Array[Vector3] = []
+	var outer: Array[Vector3] = []
+	var nrm: Array[Vector3] = []
+	for k: int in range(n):
+		var ang: float = deg_to_rad(90.0 - 60.0 * float(k))
+		var radial: Vector3 = Vector3(cos(ang), 0.0, sin(ang))
+		inner.append(radial * CAP_INNER_RADIUS + Vector3(0.0, CAP_TOP_Y, 0.0))
+		outer.append(radial * CAP_RADIUS + Vector3(0.0, CAP_RIM_Y, 0.0))
+		# Нормаль скоса: наклон наружу (dr=0.07, dy=0.025 → ~19.7°).
+		nrm.append((radial * 0.34 + Vector3(0.0, 0.94, 0.0)).normalized())
+	var top_col: Color = Color(1.0, 1.0, 0.985)
+	var ring_col: Color = Color(0.93, 0.93, 0.90)
+	var bev_in_col: Color = Color(0.80, 0.80, 0.76)
+	var bev_out_col: Color = Color(0.52, 0.52, 0.48)
+	for k2: int in range(n):
+		var k3: int = (k2 + 1) % n
+		# Верхняя грань (веер от центра), нормаль строго вверх.
+		st.set_normal(Vector3.UP)
+		st.set_color(top_col)
+		st.set_uv(Vector2(0.5, 0.5))
+		st.add_vertex(Vector3(0.0, CAP_TOP_Y, 0.0))
+		st.set_normal(Vector3.UP)
+		st.set_color(ring_col)
+		st.set_uv(Vector2(0.5 + inner[k3].x * 0.5, 0.5 + inner[k3].z * 0.5))
+		st.add_vertex(inner[k3])
+		st.set_normal(Vector3.UP)
+		st.set_color(ring_col)
+		st.set_uv(Vector2(0.5 + inner[k2].x * 0.5, 0.5 + inner[k2].z * 0.5))
+		st.add_vertex(inner[k2])
+		# Скос: две треугольные грани (лицевая сторона — сверху, как у крышки).
+		st.set_normal(nrm[k2])
+		st.set_color(bev_in_col)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(inner[k2])
+		st.set_normal(nrm[k3])
+		st.set_color(bev_in_col)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(inner[k3])
+		st.set_normal(nrm[k3])
+		st.set_color(bev_out_col)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(outer[k3])
+		st.set_normal(nrm[k2])
+		st.set_color(bev_in_col)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(inner[k2])
+		st.set_normal(nrm[k3])
+		st.set_color(bev_out_col)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(outer[k3])
+		st.set_normal(nrm[k2])
+		st.set_color(bev_out_col)
+		st.set_uv(Vector2(0.0, 0.0))
+		st.add_vertex(outer[k2])
+	_cap_mesh_res = st.commit()
+	return _cap_mesh_res
+
+# ---------------------------------------------------------------- вода
+
+## Материал водяных гексов (полупрозрачный, с рябью и бликами).
+static func water_material() -> ShaderMaterial:
+	if _water_mat != null:
+		return _water_mat
+	_water_mat = _new_water_material(
+		Color(0.030, 0.115, 0.215), Color(0.090, 0.285, 0.450),
+		Color(1.0, 0.88, 0.62), 0.85, 0.34, 0.50, 0.07, 0.88, 2.2)
+	return _water_mat
+
+## Материал моря вокруг острова (чуть глубже и спокойнее плиток).
+static func sea_material() -> ShaderMaterial:
+	if _sea_mat != null:
+		return _sea_mat
+	_sea_mat = _new_water_material(
+		Color(0.018, 0.070, 0.150), Color(0.050, 0.195, 0.345),
+		Color(1.0, 0.86, 0.60), 0.60, 0.28, 0.45, 0.04, 0.96, 2.2)
+	return _sea_mat
+
+static func _new_water_material(deep: Color, shallow: Color, glint: Color, wscale: float, wspeed: float, glint_s: float, foam_s: float, opacity: float, ripple: float) -> ShaderMaterial:
+	var m: ShaderMaterial = ShaderMaterial.new()
+	m.shader = WATER_SHADER
+	m.set_shader_parameter("deep_color", deep)
+	m.set_shader_parameter("shallow_color", shallow)
+	m.set_shader_parameter("glint_color", glint)
+	m.set_shader_parameter("wave_scale", wscale)
+	m.set_shader_parameter("wave_speed", wspeed)
+	m.set_shader_parameter("glint_strength", glint_s)
+	m.set_shader_parameter("foam_strength", foam_s)
+	m.set_shader_parameter("opacity", opacity)
+	m.set_shader_parameter("ripple_strength", ripple)
+	return m
+
+# ---------------------------------------------------------------- детали на земле
+
+## Меши для MultiMesh-деталей: "blade" (травинка-конус), "flower" (бутон), "pebble".
+static func detail_mesh(kind: String) -> Mesh:
+	if _detail_meshes.has(kind):
+		return _detail_meshes[kind] as Mesh
+	var mesh: Mesh = null
+	match kind:
+		"blade":
+			var c: CylinderMesh = CylinderMesh.new()
+			c.top_radius = 0.0
+			c.bottom_radius = 0.017
+			c.height = 0.16
+			c.radial_segments = 4
+			c.rings = 1
+			mesh = c
+		"flower":
+			var f: SphereMesh = SphereMesh.new()
+			f.radius = 0.034
+			f.height = 0.045
+			f.radial_segments = 6
+			f.rings = 3
+			mesh = f
+		_:
+			var p: SphereMesh = SphereMesh.new()
+			p.radius = 0.052
+			p.height = 0.075
+			p.radial_segments = 6
+			p.rings = 3
+			mesh = p
+	_detail_meshes[kind] = mesh
+	return mesh
+
+## Материал деталей: albedo = цвет экземпляра MultiMesh (вершинный цвет).
+static func detail_material(kind: String) -> StandardMaterial3D:
+	if _detail_mats.has(kind):
+		return _detail_mats[kind] as StandardMaterial3D
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.metallic = 0.0
+	match kind:
+		"blade":
+			m.roughness = 0.95
+		"flower":
+			m.roughness = 0.8
+		_:
+			m.roughness = 0.98
+	_detail_mats[kind] = m
+	return m
+
+# ---------------------------------------------------------------- генерация текстур
+
+static func _top_albedo(family: String) -> ImageTexture:
+	var key: String = "top_a|" + family
+	if _tex.has(key):
+		return _tex[key] as ImageTexture
+	var img: Image = _make_albedo(family)
+	var t: ImageTexture = ImageTexture.create_from_image(img)
+	_tex[key] = t
+	return t
+
+static func _top_normal(family: String) -> ImageTexture:
+	var key: String = "top_n|" + family
+	if _tex.has(key):
+		return _tex[key] as ImageTexture
+	var tex: ImageTexture = _make_normal(_top_albedo(family).get_image(), 2.6)
+	_tex[key] = tex
+	return tex
+
+static func _side_albedo(kind: String) -> ImageTexture:
+	var key: String = "side_a|" + kind
+	if _tex.has(key):
+		return _tex[key] as ImageTexture
+	var img: Image = _make_side_albedo(kind)
+	var t: ImageTexture = ImageTexture.create_from_image(img)
+	_tex[key] = t
+	return t
+
+static func _side_normal(kind: String) -> ImageTexture:
+	var key: String = "side_n|" + kind
+	if _tex.has(key):
+		return _tex[key] as ImageTexture
+	var tex: ImageTexture = _make_normal(_side_albedo(kind).get_image(), 2.2)
+	_tex[key] = tex
+	return tex
+
+## Бесшовный слой шума (FastNoiseLite.get_seamless_image) в [0,1], 128×128.
+static func _noise_layer(seed_v: int, freq: float, type_id: int, fractal_type: int, octaves: int) -> PackedFloat32Array:
+	var n: FastNoiseLite = FastNoiseLite.new()
+	n.seed = seed_v
+	n.noise_type = type_id
+	n.frequency = freq
+	n.fractal_type = fractal_type
+	n.fractal_octaves = maxi(octaves, 1)
+	n.fractal_gain = 0.5
+	n.fractal_lacunarity = 2.0
+	if type_id == FastNoiseLite.TYPE_CELLULAR:
+		n.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
+		n.cellular_jitter = 0.9
+	if fractal_type == FastNoiseLite.FRACTAL_RIDGED:
+		n.fractal_gain = 0.55
+		n.fractal_lacunarity = 2.1
+	var img: Image = n.get_seamless_image(TEX_SIZE, TEX_SIZE, false, false, 0.18, true)
+	img.convert(Image.FORMAT_RGB8)
+	var data: PackedByteArray = img.get_data()
+	var out: PackedFloat32Array = PackedFloat32Array()
+	out.resize(TEX_SIZE * TEX_SIZE)
+	for i: int in range(TEX_SIZE * TEX_SIZE):
+		out[i] = float(data[i * 3]) / 255.0
+	return out
+
+static func _mix3(dark: Color, base: Color, light: Color, t: float) -> Color:
+	if t < 0.5:
+		return dark.lerp(base, clampf(t * 2.0, 0.0, 1.0))
+	return base.lerp(light, clampf((t - 0.5) * 2.0, 0.0, 1.0))
+
+## Albedo-текстура поверхности (бесшовная, 128×128, с мип-уровнями).
+static func _make_albedo(family: String) -> Image:
+	var pal: Dictionary = _palette(family)
+	var sv: int = _seed_of("albedo|" + family)
+	var macro: PackedFloat32Array = _noise_layer(sv + 11, 0.018, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, FastNoiseLite.FRACTAL_FBM, 3)
+	var mid: PackedFloat32Array = _noise_layer(sv + 23, 0.055, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, FastNoiseLite.FRACTAL_FBM, 3)
+	var fine: PackedFloat32Array = _noise_layer(sv + 37, 0.17, FastNoiseLite.TYPE_SIMPLEX, FastNoiseLite.FRACTAL_FBM, 2)
+	var cell: PackedFloat32Array = _noise_layer(sv + 41, 0.085, FastNoiseLite.TYPE_CELLULAR, FastNoiseLite.FRACTAL_NONE, 1)
+	var ridge: PackedFloat32Array = _noise_layer(sv + 53, 0.032, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, FastNoiseLite.FRACTAL_RIDGED, 3)
+	var img: Image = Image.create_empty(TEX_SIZE, TEX_SIZE, false, Image.FORMAT_RGB8)
+	var base: Color = pal["base"] as Color
+	var light: Color = pal["light"] as Color
+	var dark: Color = pal["dark"] as Color
+	var warm: Color = pal["warm"] as Color
+	var accent: Color = pal["accent"] as Color
+	var accent2: Color = pal["accent2"] as Color
+	for y: int in range(TEX_SIZE):
+		var v: float = float(y) / float(TEX_SIZE)
+		for x: int in range(TEX_SIZE):
+			var i: int = y * TEX_SIZE + x
+			var c: Color = base
+			match family:
+				"forest":
+					var t: float = clampf(0.5 + (macro[i] - 0.5) * 1.15 + (mid[i] - 0.5) * 0.58, 0.0, 1.0)
+					c = _mix3(dark, base, light, t)
+					# мох: тёплые зелёно-жёлтые пятна
+					var moss_w: float = smoothstep(0.50, 0.80, mid[i] * 0.6 + ridge[i] * 0.4)
+					c = c.lerp(warm, moss_w * 0.34)
+					# тёмный гумус между «кочками»
+					c = c.lerp(dark, smoothstep(0.50, 0.86, cell[i]) * 0.30)
+					c = c.lerp(light, smoothstep(0.64, 0.94, 1.0 - fine[i]) * 0.22)
+				"mountain":
+					var facet: float = clampf(0.5 + (ridge[i] - 0.5) * 1.45 + (macro[i] - 0.5) * 0.42 + (mid[i] - 0.5) * 0.28, 0.0, 1.0)
+					c = _mix3(dark, base, light, facet)
+					# прожилки и тёплый лишайник
+					c = c.lerp(light, smoothstep(0.62, 0.86, mid[i]) * 0.2)
+					c = c.lerp(warm, smoothstep(0.70, 0.90, 1.0 - ridge[i]) * smoothstep(0.45, 0.7, cell[i]) * 0.22)
+					c = c.lerp(dark, smoothstep(0.58, 0.90, 1.0 - fine[i]) * 0.24)
+					# снежные пятна на светлых гребнях
+					var snow_w: float = smoothstep(0.62, 0.84, macro[i] * 0.55 + ridge[i] * 0.45)
+					snow_w = clampf(snow_w * (0.8 + fine[i] * 0.35), 0.0, 1.0)
+					c = c.lerp(accent, snow_w * 0.86)
+					c = c.lerp(accent2, snow_w * (1.0 - fine[i]) * 0.22)
+				"hills":
+					var t2: float = clampf(0.5 + (macro[i] - 0.5) * 1.0 + (mid[i] - 0.5) * 0.5, 0.0, 1.0)
+					c = _mix3(dark, base, light, t2)
+					# сухая трава на склонах
+					var grass_w: float = smoothstep(0.48, 0.78, mid[i] * 0.55 + (1.0 - macro[i]) * 0.45)
+					c = c.lerp(warm, grass_w * 0.42)
+					c = c.lerp(dark, smoothstep(0.58, 0.88, fine[i]) * 0.24)
+					c = c.lerp(light, smoothstep(0.66, 0.93, 1.0 - fine[i]) * 0.2)
+				"sand":
+					var rip: float = 0.5 + 0.5 * sin(v * TAU * 5.0 + (macro[i] - 0.5) * 7.0 + (mid[i] - 0.5) * 3.0)
+					var t3: float = clampf(0.28 + rip * 0.42 + (macro[i] - 0.5) * 0.5, 0.0, 1.0)
+					c = _mix3(dark, base, light, t3)
+					c = c.lerp(dark, smoothstep(0.64, 0.9, fine[i]) * 0.18)
+					c = c.lerp(dark, smoothstep(0.64, 0.88, 1.0 - fine[i]) * 0.12)
+				_:
+					# land / lowland — луговая трава
+					var t4: float = clampf(0.5 + (macro[i] - 0.5) * 1.05 + (mid[i] - 0.5) * 0.55, 0.0, 1.0)
+					c = _mix3(dark, base, light, t4)
+					var dry_w: float = smoothstep(0.52, 0.80, mid[i] * 0.55 + macro[i] * 0.45)
+					if family == "lowland":
+						dry_w *= 0.55
+					c = c.lerp(warm, dry_w * 0.34)
+					# сырые тёмные ложбинки низин
+					if family == "lowland":
+						c = c.lerp(dark, smoothstep(0.55, 0.86, 1.0 - macro[i]) * 0.26)
+					c = c.lerp(dark, smoothstep(0.58, 0.88, fine[i]) * 0.28)
+					c = c.lerp(light, smoothstep(0.63, 0.92, 1.0 - fine[i]) * 0.24)
+			img.set_pixel(x, y, c)
+	var rng: DetRng = DetRng.new(_seed_of("decor|" + family))
+	match family:
+		"forest":
+			_decor_forest(img, pal, rng)
+		"mountain":
+			_decor_mountain(img, pal, rng)
+		"hills":
+			_decor_hills(img, pal, rng)
+		"sand":
+			_decor_sand(img, pal, rng)
+		"lowland":
+			_decor_grass(img, pal, rng, 190, 46)
+			_decor_flowers(img, pal, rng, 16, 12)
+		_:
+			_decor_grass(img, pal, rng, 160, 34)
+			_decor_flowers(img, pal, rng, 10, 8)
+	img.generate_mipmaps()
+	return img
+
+## Albedo-текстура боковины колонны: слоистая земля/сухая почва/скала.
+static func _make_side_albedo(kind: String) -> Image:
+	var pal: Dictionary = SIDE_PALETTES.get(kind, SIDE_PALETTES["soil"]) as Dictionary
+	var sv: int = _seed_of("side|" + kind)
+	var macro: PackedFloat32Array = _noise_layer(sv + 3, 0.022, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, FastNoiseLite.FRACTAL_FBM, 3)
+	var mid: PackedFloat32Array = _noise_layer(sv + 7, 0.065, FastNoiseLite.TYPE_SIMPLEX_SMOOTH, FastNoiseLite.FRACTAL_FBM, 3)
+	var fine: PackedFloat32Array = _noise_layer(sv + 13, 0.19, FastNoiseLite.TYPE_SIMPLEX, FastNoiseLite.FRACTAL_FBM, 2)
+	var img: Image = Image.create_empty(TEX_SIZE, TEX_SIZE, false, Image.FORMAT_RGB8)
+	var base: Color = pal["base"] as Color
+	var light: Color = pal["light"] as Color
+	var dark: Color = pal["dark"] as Color
+	var accent: Color = pal["accent"] as Color
+	for y: int in range(TEX_SIZE):
+		var v: float = float(y) / float(TEX_SIZE)
+		for x: int in range(TEX_SIZE):
+			var i: int = y * TEX_SIZE + x
+			# Горизонтальные слои (периодичны по y), слегка волнистые от шума.
+			var band: float = 0.5 + 0.5 * sin(v * TAU * 3.0 + (macro[i] - 0.5) * 6.0 + (mid[i] - 0.5) * 2.2)
+			var t: float = clampf(0.34 + (band - 0.5) * 0.72 + (macro[i] - 0.5) * 0.55 + (mid[i] - 0.5) * 0.35, 0.0, 1.0)
+			var c: Color = _mix3(dark, base, light, t)
+			c = c.lerp(dark, smoothstep(0.55, 0.88, fine[i]) * 0.28)
+			c = c.lerp(light, smoothstep(0.68, 0.93, 1.0 - fine[i]) * 0.18)
+			# редкие светлые прожилки
+			c = c.lerp(accent, smoothstep(0.74, 0.95, mid[i]) * 0.14)
+			img.set_pixel(x, y, c)
+	var rng: DetRng = DetRng.new(_seed_of("side_decor|" + kind))
+	_decor_side(img, kind, pal, rng)
+	img.generate_mipmaps()
+	return img
+
+## Нормаль-карта из яркости albedo (микрорельеф: травинки, трещины, камешки).
+static func _make_normal(albedo_img: Image, strength: float) -> ImageTexture:
+	var s: int = TEX_SIZE
+	var lum: PackedFloat32Array = PackedFloat32Array()
+	lum.resize(s * s)
+	var data: PackedByteArray = albedo_img.get_data()
+	for i: int in range(s * s):
+		lum[i] = (float(data[i * 3]) * 0.30 + float(data[i * 3 + 1]) * 0.59 + float(data[i * 3 + 2]) * 0.11) / 255.0
+	var out: Image = Image.create_empty(s, s, false, Image.FORMAT_RGB8)
+	for y: int in range(s):
+		var ym: int = (y - 1 + s) % s
+		var yp: int = (y + 1) % s
+		for x: int in range(s):
+			var xm: int = (x - 1 + s) % s
+			var xp: int = (x + 1) % s
+			var dx: float = (lum[y * s + xp] - lum[y * s + xm]) * strength
+			var dy: float = (lum[yp * s + x] - lum[ym * s + x]) * strength
+			var n: Vector3 = Vector3(-dx, -dy, 1.0).normalized()
+			out.set_pixel(x, y, Color(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, n.z * 0.5 + 0.5))
+	out.generate_mipmaps()
+	return ImageTexture.create_from_image(out)
+
+# ---------------------------------------------------------------- рисование деталей
+
+static func _set_wrap(img: Image, x: int, y: int, c: Color, a: float = 1.0) -> void:
+	var px: int = posmod(x, TEX_SIZE)
+	var py: int = posmod(y, TEX_SIZE)
+	if a >= 0.995:
+		img.set_pixel(px, py, c)
+	else:
+		var old: Color = img.get_pixel(px, py)
+		img.set_pixel(px, py, old.lerp(c, clampf(a, 0.0, 1.0)))
+
+## Короткий штрих (травинка/веточка/трещинка) с переносом через край текстуры.
+static func _stroke(img: Image, x0: float, y0: float, dx: float, dy: float, length: float, col: Color, alpha: float) -> void:
+	var steps: int = maxi(1, int(ceil(length)))
+	for i: int in range(steps + 1):
+		var t: float = length * float(i) / float(steps)
+		_set_wrap(img, int(round(x0 + dx * t)), int(round(y0 + dy * t)), col, alpha)
+		# лёгкая «толщина» у основания
+		if i < 2:
+			_set_wrap(img, int(round(x0 + dx * t)) + 1, int(round(y0 + dy * t)), col, alpha * 0.45)
+
+## Мягкое круглое пятно (мох, камешек, снег, бутон) с переносом через край.
+static func _blob(img: Image, cx: float, cy: float, r: float, col: Color, alpha: float) -> void:
+	var x0: int = int(floor(cx - r))
+	var x1: int = int(ceil(cx + r))
+	var y0: int = int(floor(cy - r))
+	var y1: int = int(ceil(cy + r))
+	for yy: int in range(y0, y1 + 1):
+		for xx: int in range(x0, x1 + 1):
+			var dx: float = float(xx) - cx
+			var dy: float = float(yy) - cy
+			var d: float = sqrt(dx * dx + dy * dy)
+			if d <= r + 0.2:
+				var a: float = alpha * clampf(1.25 - d / maxf(r, 0.001), 0.0, 1.0)
+				_set_wrap(img, xx, yy, col, minf(a, 1.0))
+
+static func _decor_grass(img: Image, pal: Dictionary, rng: DetRng, strokes: int, tufts: int) -> void:
+	var light: Color = pal["light"] as Color
+	var base: Color = pal["base"] as Color
+	var dark: Color = pal["dark"] as Color
+	# тонкие одиночные травинки
+	for i: int in range(strokes):
+		var x: float = rng.randf() * float(TEX_SIZE)
+		var y: float = rng.randf() * float(TEX_SIZE)
+		var ang: float = -PI * 0.5 + (rng.randf() - 0.5) * 1.15
+		var ln: float = 2.5 + rng.randf() * 4.6
+		var c: Color = light.lerp(base, rng.randf() * 0.65).lerp(dark, rng.randf() * 0.35)
+		_stroke(img, x, y, cos(ang), sin(ang), ln, c, 0.28 + rng.randf() * 0.34)
+	# пучки-кочки (несколько штрихов из одной точки)
+	for i2: int in range(tufts):
+		var cx: float = rng.randf() * float(TEX_SIZE)
+		var cy: float = rng.randf() * float(TEX_SIZE)
+		var cnt: int = 3 + int(rng.randf() * 2.99)
+		for k: int in range(cnt):
+			var a2: float = -PI * 0.5 + (rng.randf() - 0.5) * 1.55
+			var l2: float = 3.0 + rng.randf() * 4.2
+			var c2: Color = dark.lerp(base, 0.3 + rng.randf() * 0.45)
+			_stroke(img, cx + (rng.randf() - 0.5) * 2.4, cy + (rng.randf() - 0.5) * 1.8, cos(a2), sin(a2), l2, c2, 0.34 + rng.randf() * 0.24)
+
+static func _decor_flowers(img: Image, pal: Dictionary, rng: DetRng, count: int, clusters: int) -> void:
+	var a1: Color = pal["accent"] as Color
+	var a2: Color = pal["accent2"] as Color
+	for i: int in range(clusters):
+		var cx: float = rng.randf() * float(TEX_SIZE)
+		var cy: float = rng.randf() * float(TEX_SIZE)
+		var n: int = 1 + int(rng.randf() * 2.0)
+		for k: int in range(n):
+			var fx: float = cx + (rng.randf() - 0.5) * 5.0
+			var fy: float = cy + (rng.randf() - 0.5) * 5.0
+			var col: Color = a1 if rng.randf() < 0.62 else a2
+			var r: float = 0.85 + rng.randf() * 0.7
+			_blob(img, fx + 0.6, fy + 0.6, r + 0.9, Color(0.10, 0.15, 0.08), 0.5)
+			_blob(img, fx, fy, r, col, 0.92)
+			_set_wrap(img, int(round(fx)), int(round(fy)), col.lightened(0.28), 0.7)
+
+static func _decor_forest(img: Image, pal: Dictionary, rng: DetRng) -> void:
+	var light: Color = pal["light"] as Color
+	var dark: Color = pal["dark"] as Color
+	var warm: Color = pal["warm"] as Color
+	var a1: Color = pal["accent"] as Color
+	var a2: Color = pal["accent2"] as Color
+	# мшистые подушки
+	for i: int in range(16):
+		_blob(img, rng.randf() * float(TEX_SIZE), rng.randf() * float(TEX_SIZE), 3.5 + rng.randf() * 5.0, warm.lightened(0.12), 0.2)
+	# опавшая листва/хвоя: короткие цветные мазки
+	for i2: int in range(150):
+		var x: float = rng.randf() * float(TEX_SIZE)
+		var y: float = rng.randf() * float(TEX_SIZE)
+		var ang: float = rng.randf() * TAU
+		var ln: float = 1.4 + rng.randf() * 2.6
+		var r: float = rng.randf()
+		var c: Color = a1 if r < 0.36 else (a2 if r < 0.62 else (warm if r < 0.82 else dark))
+		_stroke(img, x, y, cos(ang), sin(ang), ln, c.lerp(dark, rng.randf() * 0.25), 0.32 + rng.randf() * 0.34)
+	# сухие веточки
+	for i3: int in range(15):
+		var x3: float = rng.randf() * float(TEX_SIZE)
+		var y3: float = rng.randf() * float(TEX_SIZE)
+		var a3: float = rng.randf() * TAU
+		_stroke(img, x3, y3, cos(a3), sin(a3), 4.0 + rng.randf() * 5.5, dark.lerp(a1, 0.35), 0.55)
+	# яркие травинки и молодые побеги
+	for i4: int in range(38):
+		var x4: float = rng.randf() * float(TEX_SIZE)
+		var y4: float = rng.randf() * float(TEX_SIZE)
+		var a4: float = -PI * 0.5 + (rng.randf() - 0.5) * 1.5
+		_stroke(img, x4, y4, cos(a4), sin(a4), 2.0 + rng.randf() * 3.4, light.lerp(warm, rng.randf() * 0.5), 0.34 + rng.randf() * 0.3)
+	# редкие маленькие грибы/ягоды (цветные точки)
+	for i5: int in range(5):
+		var fx: float = rng.randf() * float(TEX_SIZE)
+		var fy: float = rng.randf() * float(TEX_SIZE)
+		_blob(img, fx, fy + 0.7, 1.4, dark.darkened(0.25), 0.55)
+		_blob(img, fx, fy, 1.0, (Color("e2c48a") if i5 % 2 == 0 else a1.lightened(0.15)), 0.9)
+
+static func _decor_hills(img: Image, pal: Dictionary, rng: DetRng) -> void:
+	var light: Color = pal["light"] as Color
+	var base: Color = pal["base"] as Color
+	var dark: Color = pal["dark"] as Color
+	var warm: Color = pal["warm"] as Color
+	var accent: Color = pal["accent"] as Color
+	# сухие травинки
+	for i: int in range(175):
+		var x: float = rng.randf() * float(TEX_SIZE)
+		var y: float = rng.randf() * float(TEX_SIZE)
+		var ang: float = -PI * 0.5 + (rng.randf() - 0.5) * 1.3
+		var ln: float = 2.2 + rng.randf() * 3.8
+		var c: Color = light.lerp(warm, rng.randf() * 0.65).lerp(dark, rng.randf() * 0.35)
+		_stroke(img, x, y, cos(ang), sin(ang), ln, c, 0.36 + rng.randf() * 0.34)
+	# кочки сухой травы
+	for i2: int in range(30):
+		var cx: float = rng.randf() * float(TEX_SIZE)
+		var cy: float = rng.randf() * float(TEX_SIZE)
+		for k: int in range(3):
+			var a2: float = -PI * 0.5 + (rng.randf() - 0.5) * 1.5
+			_stroke(img, cx + (rng.randf() - 0.5) * 2.2, cy + (rng.randf() - 0.5) * 1.5, cos(a2), sin(a2), 3.0 + rng.randf() * 3.5, dark.lerp(warm, 0.55), 0.42)
+	# камешки: тень + тело + блик
+	for i3: int in range(24):
+		var px: float = rng.randf() * float(TEX_SIZE)
+		var py: float = rng.randf() * float(TEX_SIZE)
+		var r: float = 1.0 + rng.randf() * 1.9
+		_blob(img, px + 0.9, py + 1.0, r + 0.5, Color(0.13, 0.11, 0.08), 0.45)
+		var stone: Color = accent.lerp(dark, rng.randf() * 0.55)
+		_blob(img, px, py, r, stone, 0.92)
+		_blob(img, px - r * 0.28, py - r * 0.32, r * 0.45, stone.lightened(0.28), 0.8)
+	# трещинки
+	for i4: int in range(8):
+		var x4: float = rng.randf() * float(TEX_SIZE)
+		var y4: float = rng.randf() * float(TEX_SIZE)
+		var a4: float = (rng.randf() - 0.5) * 1.4
+		_stroke(img, x4, y4, cos(a4), sin(a4), 4.0 + rng.randf() * 5.0, dark.darkened(0.3), 0.42)
+
+static func _decor_mountain(img: Image, pal: Dictionary, rng: DetRng) -> void:
+	var light: Color = pal["light"] as Color
+	var dark: Color = pal["dark"] as Color
+	var warm: Color = pal["warm"] as Color
+	var accent: Color = pal["accent"] as Color
+	# снежные потёки/пятна
+	for i: int in range(30):
+		var sx: float = rng.randf() * float(TEX_SIZE)
+		var sy: float = rng.randf() * float(TEX_SIZE)
+		var a: float = -PI * 0.5 + (rng.randf() - 0.5) * 0.8
+		_stroke(img, sx, sy, cos(a), sin(a), 3.0 + rng.randf() * 6.0, accent, 0.30 + rng.randf() * 0.35)
+		_blob(img, sx, sy, 1.4 + rng.randf() * 1.6, accent, 0.45)
+	# трещины: ломаные тёмные линии
+	for i2: int in range(16):
+		var x: float = rng.randf() * float(TEX_SIZE)
+		var y: float = rng.randf() * float(TEX_SIZE)
+		var a2: float = rng.randf() * TAU
+		var segs: int = 3 + int(rng.randf() * 4.0)
+		for k: int in range(segs):
+			var l: float = 2.5 + rng.randf() * 3.0
+			a2 += (rng.randf() - 0.5) * 1.1
+			_stroke(img, x, y, cos(a2), sin(a2), l, dark.darkened(0.35), 0.55)
+			x += cos(a2) * l
+			y += sin(a2) * l
+	# лишайник и мелкая крошка
+	for i3: int in range(42):
+		var lx: float = rng.randf() * float(TEX_SIZE)
+		var ly: float = rng.randf() * float(TEX_SIZE)
+		_blob(img, lx, ly, 0.8 + rng.randf() * 1.4, warm.lerp(light, rng.randf() * 0.5), 0.42)
+	for i4: int in range(60):
+		var cx: float = rng.randf() * float(TEX_SIZE)
+		var cy: float = rng.randf() * float(TEX_SIZE)
+		_set_wrap(img, int(cx), int(cy), (light if rng.randf() < 0.5 else dark), 0.5)
+
+static func _decor_sand(img: Image, pal: Dictionary, rng: DetRng) -> void:
+	var dark: Color = pal["dark"] as Color
+	var light: Color = pal["light"] as Color
+	for i: int in range(70):
+		var x: float = rng.randf() * float(TEX_SIZE)
+		var y: float = rng.randf() * float(TEX_SIZE)
+		_set_wrap(img, int(x), int(y), dark if rng.randf() < 0.6 else light, 0.45)
+	for i2: int in range(12):
+		var px: float = rng.randf() * float(TEX_SIZE)
+		var py: float = rng.randf() * float(TEX_SIZE)
+		var r: float = 0.8 + rng.randf() * 1.3
+		_blob(img, px + 0.7, py + 0.8, r + 0.4, Color(0.14, 0.11, 0.07), 0.4)
+		_blob(img, px, py, r, light.lerp(dark, rng.randf() * 0.5), 0.9)
+
+static func _decor_side(img: Image, kind: String, pal: Dictionary, rng: DetRng) -> void:
+	var light: Color = pal["light"] as Color
+	var dark: Color = pal["dark"] as Color
+	var accent: Color = pal["accent"] as Color
+	var acc2: Color = pal["accent2"] as Color
+	# мелкие камешки/вкрапления
+	for i: int in range(26):
+		var x: float = rng.randf() * float(TEX_SIZE)
+		var y: float = rng.randf() * float(TEX_SIZE)
+		var r: float = 0.8 + rng.randf() * 1.6
+		_blob(img, x + 0.8, y + 0.8, r + 0.4, Color(0.05, 0.04, 0.035), 0.4)
+		var c: Color = accent.lerp(dark, rng.randf() * 0.55)
+		_blob(img, x, y, r, c, 0.8)
+		_blob(img, x - r * 0.25, y - r * 0.3, r * 0.4, c.lightened(0.25), 0.6)
+	# трещины (особенно у скалы)
+	var cracks: int = 12 if kind == "rock" else 6
+	for i2: int in range(cracks):
+		var x2: float = rng.randf() * float(TEX_SIZE)
+		var y2: float = rng.randf() * float(TEX_SIZE)
+		var a2: float = (rng.randf() - 0.5) * 1.1
+		var segs: int = 3 + int(rng.randf() * 3.0)
+		for k: int in range(segs):
+			var l: float = 3.0 + rng.randf() * 4.0
+			a2 += (rng.randf() - 0.5) * 0.8
+			_stroke(img, x2, y2, cos(a2), sin(a2), l, acc2, 0.6)
+			x2 += cos(a2) * l
+			y2 += sin(a2) * l
+	# корешки/прожилки
+	var roots: int = 8 if kind == "soil" else 3
+	for i3: int in range(roots):
+		var x3: float = rng.randf() * float(TEX_SIZE)
+		var y3: float = rng.randf() * float(TEX_SIZE)
+		var a3: float = -PI * 0.5 + (rng.randf() - 0.5) * 1.3
+		_stroke(img, x3, y3, cos(a3), sin(a3), 3.0 + rng.randf() * 5.0, dark.darkened(0.25), 0.55)
+	# светлая крошка
+	for i4: int in range(34):
+		var sx: float = rng.randf() * float(TEX_SIZE)
+		var sy: float = rng.randf() * float(TEX_SIZE)
+		_set_wrap(img, int(sx), int(sy), light if rng.randf() < 0.5 else accent, 0.45)

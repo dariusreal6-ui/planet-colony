@@ -18,10 +18,10 @@ var transport: LocalTransport = null
 var slots: Array[Dictionary] = []
 
 
-func _init(seed_value: int = -1, p_data: GameData = null, p_slots: Array[Dictionary] = []) -> void:
+func _init(seed_value: int = -1, p_data: GameData = null, p_slots: Array[Dictionary] = [], gen_settings: WorldGenSettings = null) -> void:
 	data = p_data if p_data != null else GameData.get_instance()
 	slots = p_slots.duplicate(true)
-	world = GameBootstrap.create_world(seed_value, data, slots)
+	world = GameBootstrap.create_world(seed_value, data, slots, gen_settings)
 	sim = GameBootstrap.create_simulation(world, data)
 	# Процессор команд сессии — тот же объект, что использует шаг 0 тика.
 	commands = sim.commands

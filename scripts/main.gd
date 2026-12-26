@@ -20,6 +20,8 @@ var _background: Control = null
 var _current_screen: String = ""
 var _local_player_id: int = 0
 var _seed_arg: int = -1
+var _gen_settings: WorldGenSettings = null
+var _new_game_dialog: Control = null
 
 
 func _ready() -> void:
@@ -125,6 +127,24 @@ func _show_background(visible_now: bool) -> void:
 # ---------------------------------------------------------------- Обработчики
 
 func _on_single_player() -> void:
+	if _seed_arg < 0:
+		if _new_game_dialog != null:
+			return
+		var dlg: Control = load("res://scripts/ui/new_game_dialog.gd").new()
+		_new_game_dialog = dlg
+		add_child(dlg)
+		dlg.start_requested.connect(func(s: WorldGenSettings) -> void:
+			_gen_settings = s
+			_new_game_dialog = null
+			_begin_single_player())
+		dlg.cancelled.connect(func() -> void:
+			_new_game_dialog = null)
+		dlg.open(_gen_settings)
+		return
+	_begin_single_player()
+
+
+func _begin_single_player() -> void:
 	_show_loading()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -192,7 +212,8 @@ func _on_quit() -> void:
 
 
 func _start_session() -> void:
-	session = GameSession.new(_seed_arg)
+	var chosen_seed: int = _seed_arg if _seed_arg >= 0 else (_gen_settings.world_seed if _gen_settings != null else -1)
+	session = GameSession.new(chosen_seed, null, [], _gen_settings)
 	go_to(SCREEN_GAME)
 
 

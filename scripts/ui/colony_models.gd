@@ -927,7 +927,10 @@ static func populate_colonist(root: Node3D, role: String, variant: int, equipmen
 	root.add_child(rig)
 	var look: Dictionary = _outfit(role)
 	var v: int = absi(variant)
-	var skin_key: String = _cm(SKIN_TONES[v % SKIN_TONES.size()], "skin", 0.82)
+	var skin_col: Color = SKIN_TONES[v % SKIN_TONES.size()]
+	var skin_key: String = _cm(skin_col, "skin", 0.82)
+	var skin_shade_key: String = _cm(skin_col.darkened(0.14), "skin_shade", 0.86)
+	var lip_key: String = _cm(skin_col.darkened(0.34), "lip", 0.9)
 	var hair_key: String = _cm(HAIR_TONES[(v / 3 + v) % HAIR_TONES.size()], "hair", 0.92)
 	var body_mat: String = String(look.get("body", "blue_cloth"))
 	var sleeve_mat: String = String(look.get("sleeve", body_mat))
@@ -953,11 +956,24 @@ static func populate_colonist(root: Node3D, role: String, variant: int, equipmen
 		_box(leg, Vector3(0.082, 0.21, 0.095), Vector3(0.0, -0.105, 0.0), trousers_mat)
 		_box(leg, Vector3(0.09, 0.065, 0.13), Vector3(0.0, -0.225, 0.018), "boot")
 		_box(leg, Vector3(0.094, 0.022, 0.075), Vector3(0.0, -0.20, 0.055), "leather")
+		# подошва и голенище — ботинок перестаёт быть «кирпичиком»
+		_box(leg, Vector3(0.094, 0.02, 0.138), Vector3(0.0, -0.266, 0.02), "leather")
+		_box(leg, Vector3(0.088, 0.03, 0.10), Vector3(0.0, -0.178, 0.004), "leather")
 	# --- торс, пояс, элементы одежды
 	_mi(rig, _capsule_mesh(0.105, 0.34, 10, 5), body_mat, Vector3(0.0, 0.44, 0.0))
 	_box(rig, Vector3(0.25, 0.065, 0.135), Vector3(0.0, 0.585, 0.0), sleeve_mat)
 	_box(rig, Vector3(0.215, 0.045, 0.155), Vector3(0.0, 0.305, 0.0), "leather")
 	_box(rig, Vector3(0.042, 0.034, 0.03), Vector3(0.0, 0.305, 0.079), "brass")
+	# шея, воротник, скруглённые плечи и подол туники — силуэт «человека», не кегли
+	_cyl(rig, 0.036, 0.040, 0.08, Vector3(0.0, 0.625, 0.0), skin_key, 8)
+	_torus(rig, 0.050, 0.082, Vector3(0.0, 0.611, 0.0), accent_mat)
+	for sh: int in [-1, 1]:
+		_sphere(rig, 0.056, 0.105, Vector3(0.144 * float(sh), 0.548, 0.0), sleeve_mat, 8, 5)
+	_box(rig, Vector3(0.218, 0.062, 0.152), Vector3(0.0, 0.282, 0.0), body_mat)
+	# поясная сумка с клапаном — читаемая деталь снаряжения вблизи
+	_box(rig, Vector3(0.066, 0.082, 0.056), Vector3(0.106, 0.274, 0.044), "backpack")
+	_box(rig, Vector3(0.072, 0.026, 0.062), Vector3(0.106, 0.305, 0.044), "leather")
+	_sphere(rig, 0.012, 0.024, Vector3(0.106, 0.296, 0.074), "brass", 6, 4)
 	# передник/жилет/халат/табард — цветовой код роли спереди
 	match role:
 		"scientist":
@@ -965,36 +981,73 @@ static func populate_colonist(root: Node3D, role: String, variant: int, equipmen
 			_box(rig, Vector3(0.155, 0.20, 0.028), Vector3(0.0, 0.43, 0.100), "white_coat")
 			_box(rig, Vector3(0.045, 0.045, 0.025), Vector3(0.05, 0.495, 0.114), accent_mat)
 			_box(rig, Vector3(0.105, 0.022, 0.028), Vector3(0.0, 0.695, 0.093), "glasses")
+			# лацканы халата, нагрудный карман и ручка
+			_box(rig, Vector3(0.03, 0.15, 0.03), Vector3(-0.058, 0.545, 0.083), "white_coat", Vector3(0.0, 0.0, 13.0))
+			_box(rig, Vector3(0.03, 0.15, 0.03), Vector3(0.058, 0.545, 0.083), "white_coat", Vector3(0.0, 0.0, -13.0))
+			_box(rig, Vector3(0.058, 0.042, 0.026), Vector3(-0.062, 0.352, 0.108), "white")
+			_box(rig, Vector3(0.012, 0.058, 0.016), Vector3(-0.078, 0.378, 0.108), "brass")
+			_box(rig, Vector3(0.13, 0.022, 0.028), Vector3(0.0, 0.585, 0.092), accent_mat)
 		"builder":
 			_box(rig, Vector3(0.16, 0.19, 0.03), Vector3(0.0, 0.44, 0.101), "highvis")
 			_box(rig, Vector3(0.16, 0.03, 0.032), Vector3(0.0, 0.37, 0.102), "cream")
+			_box(rig, Vector3(0.17, 0.026, 0.03), Vector3(0.0, 0.365, -0.098), "highvis")
+			_box(rig, Vector3(0.035, 0.11, 0.035), Vector3(0.058, 0.52, 0.098), "cream")
 		"cook":
 			_box(rig, Vector3(0.145, 0.23, 0.03), Vector3(0.0, 0.385, 0.103), accent_mat)
 			_box(rig, Vector3(0.10, 0.028, 0.035), Vector3(0.0, 0.535, 0.09), accent_mat)
+			_box(rig, Vector3(0.105, 0.036, 0.04), Vector3(0.0, 0.592, 0.062), "apron_red")
+			_box(rig, Vector3(0.045, 0.06, 0.03), Vector3(0.0, 0.40, 0.116), "cream")
 		"artisan":
 			_box(rig, Vector3(0.15, 0.235, 0.032), Vector3(0.0, 0.38, 0.103), "apron")
 			_box(rig, Vector3(0.16, 0.028, 0.036), Vector3(0.0, 0.53, 0.10), "cream")
+			_box(rig, Vector3(0.06, 0.07, 0.03), Vector3(0.055, 0.36, 0.118), "leather")
+			_box(rig, Vector3(0.022, 0.075, 0.022), Vector3(-0.06, 0.50, 0.113), "wood_light", Vector3(0.0, 0.0, 24.0))
 		"medic":
 			_box(rig, Vector3(0.155, 0.20, 0.03), Vector3(0.0, 0.43, 0.101), "white_coat")
 			_box(rig, Vector3(0.10, 0.032, 0.02), Vector3(0.0, 0.465, 0.12), "apron_red")
 			_box(rig, Vector3(0.032, 0.10, 0.02), Vector3(0.0, 0.465, 0.12), "apron_red")
+			# медицинская сумка на поясе с крестом
+			_box(rig, Vector3(0.085, 0.095, 0.055), Vector3(-0.105, 0.287, 0.055), "white")
+			_box(rig, Vector3(0.045, 0.018, 0.02), Vector3(-0.105, 0.30, 0.086), "apron_red")
+			_box(rig, Vector3(0.018, 0.045, 0.02), Vector3(-0.105, 0.30, 0.086), "apron_red")
+			_box(rig, Vector3(0.06, 0.035, 0.03), Vector3(0.055, 0.56, 0.083), "apron_red")
 		"porter":
 			# рюкзак с ковриком — всегда за спиной
 			_box(rig, Vector3(0.18, 0.215, 0.105), Vector3(0.0, 0.455, -0.145), "backpack")
 			_box(rig, Vector3(0.16, 0.035, 0.11), Vector3(0.0, 0.545, -0.145), "leather")
 			_cyl(rig, 0.038, 0.038, 0.21, Vector3(0.0, 0.60, -0.16), "bedroll", 8, Vector3(0.0, 0.0, 90.0))
 			_box(rig, Vector3(0.145, 0.035, 0.03), Vector3(0.0, 0.43, 0.103), accent_mat)
+			# лямки рюкзака спереди
+			_box(rig, Vector3(0.032, 0.20, 0.03), Vector3(-0.077, 0.50, 0.09), "leather", Vector3(-8.0, 0.0, 4.0))
+			_box(rig, Vector3(0.032, 0.20, 0.03), Vector3(0.077, 0.50, 0.09), "leather", Vector3(-8.0, 0.0, -4.0))
+			_box(rig, Vector3(0.07, 0.04, 0.035), Vector3(0.0, 0.565, 0.085), "brass")
 		"farmer":
 			_box(rig, Vector3(0.11, 0.032, 0.03), Vector3(0.0, 0.545, 0.075), accent_mat)
+			# комбинезон: нагрудник, лямки и карман
+			_box(rig, Vector3(0.135, 0.155, 0.03), Vector3(0.0, 0.432, 0.102), "steel_blue")
+			_box(rig, Vector3(0.03, 0.17, 0.03), Vector3(-0.052, 0.552, 0.072), "steel_blue", Vector3(-16.0, 0.0, 0.0))
+			_box(rig, Vector3(0.03, 0.17, 0.03), Vector3(0.052, 0.552, 0.072), "steel_blue", Vector3(-16.0, 0.0, 0.0))
+			_box(rig, Vector3(0.072, 0.055, 0.03), Vector3(0.036, 0.408, 0.12), "leather")
+			_sphere(rig, 0.012, 0.024, Vector3(-0.045, 0.474, 0.12), "brass", 6, 4)
+			_sphere(rig, 0.012, 0.024, Vector3(0.045, 0.474, 0.12), "brass", 6, 4)
 		"warrior":
 			_box(rig, Vector3(0.145, 0.24, 0.03), Vector3(0.0, 0.43, 0.102), "tabard_red")
 			_box(rig, Vector3(0.06, 0.06, 0.025), Vector3(0.0, 0.49, 0.114), "cream")
 			_box(rig, Vector3(0.105, 0.022, 0.028), Vector3(0.0, 0.675, 0.097), "glasses")
+			# наплечники и пояс из пластин
+			for sh2: int in [-1, 1]:
+				_sphere(rig, 0.067, 0.095, Vector3(0.148 * float(sh2), 0.566, 0.0), "armor_light", 8, 5)
+				_box(rig, Vector3(0.092, 0.028, 0.115), Vector3(0.148 * float(sh2), 0.602, 0.0), "metal_dark")
+			_box(rig, Vector3(0.075, 0.085, 0.032), Vector3(-0.06, 0.27, 0.075), "armor", Vector3(0.0, 0.0, -10.0))
+			_box(rig, Vector3(0.075, 0.085, 0.032), Vector3(0.06, 0.27, 0.075), "armor", Vector3(0.0, 0.0, 10.0))
 		"miner":
 			_box(rig, Vector3(0.16, 0.035, 0.03), Vector3(0.0, 0.50, 0.10), accent_mat)
 			_box(rig, Vector3(0.16, 0.035, 0.03), Vector3(0.0, 0.41, 0.101), accent_mat)
+			_box(rig, Vector3(0.07, 0.075, 0.04), Vector3(-0.085, 0.30, 0.068), "leather")
+			_box(rig, Vector3(0.185, 0.03, 0.03), Vector3(0.0, 0.36, -0.098), "highvis")
 		_:
 			_box(rig, Vector3(0.08, 0.035, 0.03), Vector3(0.0, 0.535, 0.085), accent_mat)
+			_box(rig, Vector3(0.105, 0.04, 0.035), Vector3(0.0, 0.598, 0.062), accent_mat)
 	if armour != "":
 		_box(rig, Vector3(0.19, 0.16, 0.04), Vector3(0.0, 0.46, 0.095), "armor_light")
 		_box(rig, Vector3(0.20, 0.04, 0.05), Vector3(0.0, 0.39, 0.095), "metal_dark")
@@ -1014,6 +1067,17 @@ static func populate_colonist(root: Node3D, role: String, variant: int, equipmen
 	_sphere(rig, 0.10, 0.15, Vector3(0.0, 0.718, -0.014), hair_key, 10, 6)
 	_sphere(rig, 0.0135, 0.027, Vector3(-0.034, 0.695, 0.086), "eye", 6, 4)
 	_sphere(rig, 0.0135, 0.027, Vector3(0.034, 0.695, 0.086), "eye", 6, 4)
+	# нос, брови, рот и уши — лицо читается не только двумя точками глаз
+	_sphere(rig, 0.017, 0.036, Vector3(0.0, 0.678, 0.094), skin_shade_key, 7, 4)
+	_box(rig, Vector3(0.036, 0.009, 0.012), Vector3(-0.035, 0.722, 0.085), hair_key, Vector3(0.0, 0.0, -7.0))
+	_box(rig, Vector3(0.036, 0.009, 0.012), Vector3(0.035, 0.722, 0.085), hair_key, Vector3(0.0, 0.0, 7.0))
+	_box(rig, Vector3(0.034, 0.009, 0.012), Vector3(0.0, 0.650, 0.089), lip_key)
+	_sphere(rig, 0.021, 0.044, Vector3(-0.094, 0.692, 0.0), skin_shade_key, 7, 4)
+	_sphere(rig, 0.021, 0.044, Vector3(0.094, 0.692, 0.0), skin_shade_key, 7, 4)
+	# борода у части колонистов (детерминированно по варианту)
+	if v % 5 == 0 and (role == "farmer" or role == "miner" or role == "porter" or role == "warrior" or role == "builder" or role == "artisan"):
+		_sphere(rig, 0.050, 0.052, Vector3(0.0, 0.636, 0.058), hair_key, 8, 4)
+		_box(rig, Vector3(0.078, 0.022, 0.028), Vector3(0.0, 0.654, 0.088), hair_key)
 	# --- головные уборы
 	match hat:
 		"hardhat":
@@ -1045,6 +1109,14 @@ static func populate_colonist(root: Node3D, role: String, variant: int, equipmen
 			_box(rig, Vector3(0.10, 0.035, 0.03), Vector3(0.0, 0.748, 0.082), hair_key)
 			if v % 2 == 0:
 				_sphere(rig, 0.045, 0.08, Vector3(0.0, 0.735, -0.095), hair_key, 8, 5)
+	# волосы из-под уборов (затылок/виски) и боковые пряди у причёсок
+	if hat != "helmet" and hat != "chef":
+		_sphere(rig, 0.070, 0.085, Vector3(0.0, 0.668, -0.066), hair_key, 8, 5)
+	if hat == "hair":
+		_box(rig, Vector3(0.032, 0.105, 0.070), Vector3(-0.086, 0.692, -0.012), hair_key)
+		_box(rig, Vector3(0.032, 0.105, 0.070), Vector3(0.086, 0.692, -0.012), hair_key)
+		if v % 3 == 0:
+			_box(rig, Vector3(0.135, 0.16, 0.036), Vector3(0.0, 0.645, -0.090), hair_key)
 	# --- инструменты/оружие
 	if role_tool == "pickaxe" or tool == "pickaxe":
 		var back_tool := Node3D.new()
