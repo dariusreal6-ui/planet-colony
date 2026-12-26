@@ -37,6 +37,13 @@ const DEBUG_LOG_LINES: int = 8
 ## Сетка приказов: слева направо, сверху вниз — клавиши левой части клавиатуры
 ## зеркально повторяют расположение иконок (этап 4, Grid Layout).
 ## id — внутренний код действия, hotkey — буква-подсказка, icon — имя файла в assets/icons.
+## Короткие подписи кнопок приказов (текст вместо иконок, как в веб-прототипе).
+const COMMAND_SHORT: Dictionary = {
+	"gather": "Добыча", "move": "Идти", "hold": "Держать", "patrol": "Патруль",
+	"attack_move": "Атака", "stop": "Стоп", "build_house": "Дом", "build_farm": "Ферма",
+	"idle_worker": "Рабочий", "same_type": "Свои", "center": "Центр", "found_colony": "Колония",
+}
+
 const COMMAND_GRID: Array[Dictionary] = [
 	{"id": "gather", "hotkey": "Q", "icon": "icon_mining", "title": "Добыча (колонист)"},
 	{"id": "move", "hotkey": "W", "icon": "icon_pickup", "title": "Движение [M] — идти без боя"},
@@ -268,14 +275,14 @@ func _ready() -> void:
 	sel_col.add_child(_charts_btn)
 
 	_hint = UiTheme.label("", 13, UiTheme.TEXT_DIM)
-	_hint.anchor_left = 0.62
+	_hint.anchor_left = 0.3
 	_hint.anchor_right = 1.0
 	_hint.anchor_top = 1.0
 	_hint.anchor_bottom = 1.0
 	_hint.offset_left = 8.0
 	_hint.offset_right = -8.0
-	_hint.offset_top = -32.0
-	_hint.offset_bottom = -10.0
+	_hint.offset_top = -88.0
+	_hint.offset_bottom = -70.0
 	_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hint.clip_text = true
@@ -340,7 +347,9 @@ func _build_command_card() -> Control:
 		b.command_id = cmd_id
 		b.hotkey = String(entry.get("hotkey", ""))
 		b.tooltip_text = String(entry.get("title", ""))
-		b.icon = IconLibrary.texture(faction_id, String(entry.get("icon", "")))
+		b.title_text = String(COMMAND_SHORT.get(cmd_id, cmd_id))
+		b.text = b.title_text
+		b.add_theme_font_size_override("font_size", 11)
 		b.pressed.connect(func() -> void: _run_command(cmd_id))
 		_card_grid.add_child(b)
 		_card_buttons[cmd_id] = b
@@ -536,7 +545,7 @@ func _update_hud() -> void:
 			"  ★ столица" if sector.is_capital else "",
 			data.biome_entry(sector.biome).get("title", sector.biome)]
 	if _hint != null:
-		_hint.text = "ЛКМ — выбор   •   ПКМ — идти   •   A атака-марш   •   S стоп   •   H держать   •   P патруль   •   M движение   •   Ctrl/Shift+1..9 группы   •   F1 рабочий   •   F2..F8 закладки   •   Space пауза   •   −/= скорость   •   Tab карта / сектор   •   Esc меню игры"
+		_hint.text = str("ЛКМ — выбор   •   ПКМ — идти   •   A атака-марш   •   S стоп   •   H держать   •   P патруль   •   M движение   •   Ctrl/Shift+1..9 группы   •   F1 рабочий   •   F2..F8 закладки   •   Space пауза   •   −/= скорость   •   Tab карта / сектор   •   Esc меню игры").left(120)
 	_hud.queue_redraw()
 	if _hud_label != null:
 		_hud_label.queue_redraw()
@@ -598,7 +607,7 @@ func _refresh_colonist_panel() -> void:
 	_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.WARN if u.satiety < thr else UiTheme.TEXT)
 	_colonist_schedule.text = schedule_text(u)
 	var reason: String = _colonist_reason_text(u)
-	_colonist_reason.text = ("Причина: " + reason) if reason != "" else ""
+	_colonist_reason.text = reason
 
 
 ## Строка «Иван, муж., 27 лет» (или «Поселенец» для юнита без имени).
@@ -1389,15 +1398,6 @@ func _on_grid_input(event: InputEvent) -> void:
 
 
 func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
-	if _view3d != null and session != null:
-		var sec3: Sector = session.world.get_sector(sector_id)
-		if sec3 != null:
-			var c3: Vector2i = _view3d.pick_cell(pos)
-			var uid3: int = _view3d.unit_at(pos) if c3.x >= 0 else -1
-			if uid3 >= 0:
-				var u3: Unit = session.world.units.get(uid3, null) as Unit
-				if u3 != null and u3.sector_id == sector_id and u3.cell == c3:
-					pos = _unit_screen_pos(sec3, u3)
 	_dragging = _dragging and _press_pos.distance_to(pos) > DRAG_THRESHOLD
 	if _dragging:
 		_finish_drag_select(shift)

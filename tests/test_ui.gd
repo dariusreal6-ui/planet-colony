@@ -674,7 +674,7 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	t.check(screen._card != null and screen._card_grid != null, "сетка приказов создана")
 	t.equal(screen._card_buttons.size(), GameScreen.COMMAND_GRID.size(), "в сетке приказов все кнопки")
 	var b_attack: Button = screen._card_buttons.get("attack_move", null) as Button
-	t.check(b_attack != null and b_attack.icon != null, "кнопка атака-марша с иконкой")
+	t.check(b_attack != null and b_attack.text == "Атака", "кнопка атака-марша с текстовой подписью")
 	# Подсказка с клавишей: буква сетки Q/W/E/R ... зеркалит расположение 4x3.
 	var grid_cols: int = screen._card_grid.columns
 	t.equal(grid_cols, 12, "сетка приказов — один ряд из 12 кнопок")

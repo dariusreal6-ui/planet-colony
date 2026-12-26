@@ -5,14 +5,17 @@ extends Button
 
 var hotkey: String = ""
 var command_id: String = ""
+## Короткая текстовая подпись приказа (вместо иконки).
+var title_text: String = ""
 
 
 func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
-	custom_minimum_size = Vector2(56, 56)
-	expand_icon = true
-	if "icon_max_width" in self:
-		set("icon_max_width", 36)
+	custom_minimum_size = Vector2(62, 40)
+	clip_text = true
+	text = title_text
+	add_theme_font_size_override("font_size", 11)
+	add_theme_color_override("font_color", UiTheme.TEXT)
 	draw.connect(_draw_badge)
 
 
