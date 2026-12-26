@@ -20,6 +20,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_cross_border_combat() and ok
 	ok = _test_carry_state() and ok
 	ok = _test_mine_placement() and ok
+	ok = _test_mine_extraction() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -690,7 +691,47 @@ static func _test_mine_placement() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 13. UI панели управления
+# ---------------------------------------------------------------- 13. Экономика R: добыча руды и истощение гекса
+
+static func _test_mine_extraction() -> bool:
+	var t: MiniTest = MiniTest.new("Экономика R: шахтёр входит в рудник, добывает руду в руки и истощает гекс")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = TestStage5._flat_session()
+	var w: WorldState = session.world
+	var colony: Colony = TestBehavior._base(session)
+	var ore: Vector2i = Vector2i(6, 6)
+	TestBehavior._add_resource_cell(w, ore, "iron", 12.0)
+	var b: Building = w.add_building(colony, "mine", 0, ore, 0.0)
+	b.complete = true
+	var c: SectorCell = w.get_sector(0).cell_at_vec(ore)
+	c.occupant_id = b.id
+	c.occupant_kind = "building"
+	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(4, 4), {"mining": 1})
+	u.carry_capacity = 20
+	u.priorities["mining"] = 2
+	TestBehavior._step_at_hour(session, 10)
+	t.equal(u.order_kind, Unit.ORDER_MINE, "рудник имеет приоритет для шахтёра: назначен ORDER_MINE")
+	t.equal(u.order_task_id, b.id, "приказ привязан к зданию рудника")
+	t.check(u.auto_order, "назначение на рудник автоматическое")
+	var iron0: float = colony.stock_of("iron")
+	var guard: int = 0
+	while b.recipe_progress > 0.0 or u.carry_amount < 12:
+		session.sim.step(0.1)
+		guard += 1
+		if guard > 400 or b.exhausted:
+			break
+	t.check(guard < 400, "добыча завершилась за разумное время (%d тиков)" % guard)
+	t.equal(u.carry_type, "iron", "шахтёр физически несёт железную руду")
+	t.check(u.carry_amount >= 12, "в руках накопилась вся добытая руда (%d)" % u.carry_amount)
+	t.near(c.amount, 0.0, 1e-6, "конечный запас гекса опустошён")
+	t.check(b.exhausted, "рудник помечен исчерпанным")
+	t.check(c.entry_blocked and not c.can_unit_enter(), "в истощённый рудник нельзя войти новым юнитам")
+	t.equal(u.order_kind, Unit.ORDER_NONE, "после истощения приказ шахтёра завершён")
+	t.near(colony.stock_of("iron"), iron0, 1e-6, "руда пока в руках, а не телепортирована на склад")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 14. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])

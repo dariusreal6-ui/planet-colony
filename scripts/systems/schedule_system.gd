@@ -94,6 +94,8 @@ func _auto_order_valid(world: WorldState, u: Unit, block: String) -> bool:
 			base_ok = block == Unit.BLOCK_WORK and _produce_valid(world, u)
 		Unit.ORDER_ODD_JOB:
 			base_ok = block == Unit.BLOCK_WORK and _odd_valid(u)
+		Unit.ORDER_MINE:
+			base_ok = block == Unit.BLOCK_WORK and _mine_valid(world, u)
 	if not base_ok:
 		return false
 	if _is_work_kind(u.order_kind):
@@ -173,6 +175,17 @@ func _odd_valid(u: Unit) -> bool:
 	return u.skill_level(skill) < int(entry.get("max_level", 1))
 
 
+func _mine_valid(world: WorldState, u: Unit) -> bool:
+	var b: Building = world.get_building(u.order_task_id)
+	if b == null or b.type_id != "mine" or not b.complete or b.exhausted:
+		return false
+	var sector: Sector = world.get_sector(b.sector_id)
+	if sector == null:
+		return false
+	var c: SectorCell = sector.cell_at_vec(b.cell)
+	return c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal")
+
+
 # ---------------------------------------------------------------- Сон и отдых
 
 func _go_to_colony(world: WorldState, u: Unit, kind: String) -> void:
@@ -241,6 +254,16 @@ func _try_start(world: WorldState, u: Unit, work_type: String, entry: Dictionary
 
 ## Добыча: ближайшая достижимая точка своего сектора; сначала точки, где меньше работников.
 func _assign_mining(world: WorldState, u: Unit) -> bool:
+	var mine_b: Building = _operational_mine(world, u)
+	if mine_b != null:
+		u.clear_orders()
+		u.order_kind = Unit.ORDER_MINE
+		u.order_task_id = mine_b.id
+		u.order_cell = mine_b.cell
+		if _movement != null and _movement.issue_move(world, u, mine_b.cell):
+			u.auto_order = true
+			return true
+		u.clear_orders()
 	var candidates: Array[Dictionary] = _mining_candidates(world, u)
 	if candidates.is_empty():
 		return false
@@ -268,6 +291,25 @@ func _assign_mining(world: WorldState, u: Unit) -> bool:
 			return true
 		u.clear_orders()
 	return false
+
+
+## Готовый неисчерпанный рудник своей колонии в своём секторе (первый по id).
+func _operational_mine(world: WorldState, u: Unit) -> Building:
+	var ids: Array = world.buildings.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var b: Building = world.buildings[key] as Building
+		if b == null or b.type_id != "mine" or not b.complete or b.exhausted or b.sector_id != u.sector_id:
+			continue
+		var colony: Colony = world.get_colony(b.colony_id)
+		if colony == null or colony.owner != u.owner:
+			continue
+		if u.colony_id != 0 and u.colony_id != colony.id:
+			continue
+		var c: SectorCell = world.get_sector(b.sector_id).cell_at_vec(b.cell)
+		if c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal"):
+			return b
+	return null
 
 
 ## Кандидаты на автоматическую добычу без изменения мира и без поиска пути.
@@ -535,7 +577,7 @@ func _odd_available(u: Unit, entry: Dictionary) -> bool:
 
 func _is_work_kind(kind: String) -> bool:
 	return kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD \
-		or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_ODD_JOB
+		or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_MINE
 
 
 ## Вид работы, которой соответствует текущий автоматический приказ ("" — неизвестно).
@@ -546,6 +588,8 @@ func _current_work_type(world: WorldState, u: Unit) -> String:
 			return "mining"
 		Unit.ORDER_BUILD:
 			return "construction"
+		Unit.ORDER_MINE:
+			return "mining"
 		Unit.ORDER_ODD_JOB:
 			for wt: String in ids:
 				var odd: Dictionary = _data.work_type_entry(wt)
@@ -611,7 +655,7 @@ func _higher_work_possible(world: WorldState, u: Unit) -> bool:
 func _work_available(world: WorldState, u: Unit, work_type: String, entry: Dictionary) -> bool:
 	match work_type:
 		"mining":
-			return not _mining_candidates(world, u).is_empty()
+			return _operational_mine(world, u) != null or not _mining_candidates(world, u).is_empty()
 		"construction":
 			return _first_construction_candidate(world, u) != null
 		"haul", "clean":

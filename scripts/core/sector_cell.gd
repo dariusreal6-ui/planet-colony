@@ -23,6 +23,8 @@ var occupant_kind: String = ""
 ## Для здания occupant_id/occupant_kind хранят само здание, unit_ids — вошедших юнитов.
 const MAX_UNITS_PER_CELL: int = 6
 var unit_ids: Array[int] = []
+## Исчерпанный рудник закрыт для входа новых юнитов; вышедшие могут покинуть клетку.
+var entry_blocked: bool = false
 
 ## Задел под туман войны (этап 3): id фракций, видевших клетку.
 var explored_by: Array[int] = []
@@ -61,7 +63,7 @@ func is_walkable() -> bool:
 
 
 func can_unit_enter(limit: int = MAX_UNITS_PER_CELL) -> bool:
-	if not passable:
+	if not passable or entry_blocked:
 		return false
 	# Старые данные могли выставить occupant_id юнита напрямую, без списка.
 	if occupant_kind == "unit" and occupant_id != 0 and not unit_ids.has(occupant_id):

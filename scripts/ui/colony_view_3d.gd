@@ -31,7 +31,7 @@ var _mid: Vector3 = Vector3.ZERO
 var _built_sid: int = -1
 var _built_data: GameData = null
 var _pick_sector: Sector = null
-var _struct_sig: Vector2i = Vector2i(-1, -1)
+var _struct_sig: Vector3i = Vector3i(-1, -1, -1)
 var _geo_cache: Dictionary = {}
 var _unit_mat: StandardMaterial3D = null
 var _head_mat: StandardMaterial3D = null
@@ -216,7 +216,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 					continue
 				_add_column(nx, ny, nc, _world_of(float(nx), float(ny)) - _mid + shift, data)
 	_place_camera()
-	_struct_sig = Vector2i(-1, -1)
+	_struct_sig = Vector3i(-1, -1, -1)
 	_sync_structures(session.world, sid)
 
 func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData) -> void:
@@ -384,12 +384,16 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			visible_sectors.append(nb_id)
 	var n_colonies: int = 0
 	var n_buildings: int = 0
+	var n_exhausted: int = 0
 	for cid: int in world.colonies:
 		var col0: Colony = world.colonies[cid] as Colony
 		if col0 != null and visible_sectors.has(col0.sector_id):
 			n_colonies += 1
 			n_buildings += col0.buildings.size()
-	var sig := Vector2i(n_colonies, n_buildings)
+			for eb: Building in col0.buildings:
+				if eb != null and eb.exhausted:
+					n_exhausted += 1
+	var sig := Vector3i(n_colonies, n_buildings, n_exhausted)
 	if sig == _struct_sig:
 		return
 	_struct_sig = sig
@@ -411,6 +415,8 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			var bw: Vector3 = _world_of(float(b.cell.x), float(b.cell.y)) - _mid + shift
 			var bm := _make_building_mesh(b.type_id, b.complete)
 			bm.position = Vector3(bw.x, _column_h(cs, b.cell.x, b.cell.y, _built_data) * STEP, bw.z)
+			if b.exhausted:
+				_tint_exhausted(bm)
 			_struct_root.add_child(bm)
 
 
@@ -424,6 +430,18 @@ func _sector_shift(world: WorldState, target_sid: int) -> Vector3:
 		return Vector3.ZERO
 	var o: Vector2 = HexGrid.to_pixel((b.hex_pos - a.hex_pos) * WorldCoords.SPAN, 1.0)
 	return Vector3(o.x, 0.0, o.y)
+
+
+## Этап R: истощённое добывающее здание темнеет и становится серо-бурым.
+func _tint_exhausted(node: Node) -> void:
+	for ch: Node in node.get_children():
+		var mi: MeshInstance3D = ch as MeshInstance3D
+		if mi != null:
+			var mat: StandardMaterial3D = StandardMaterial3D.new()
+			mat.albedo_color = Color("4d4740")
+			mat.roughness = 0.95
+			mi.material_override = mat
+		_tint_exhausted(ch)
 
 func _column_h_member(cell: Vector2i) -> float:
 	if _pick_sector == null:

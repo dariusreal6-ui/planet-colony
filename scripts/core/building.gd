@@ -18,3 +18,5 @@ var recipe_id: String = ""
 var idle_reason: String = ""
 ## Накопленный прогресс рецепта в секундах.
 var recipe_progress: float = 0.0
+## Этап R: добывающее здание (рудник) исчерпало конечный запас гекса.
+var exhausted: bool = false

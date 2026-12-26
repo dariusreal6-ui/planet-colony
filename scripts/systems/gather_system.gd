@@ -22,6 +22,9 @@ func tick(world: WorldState, dt: float) -> void:
 	ids.sort()
 	for key: Variant in ids:
 		var u: Unit = world.units[key]
+		if u.order_kind == Unit.ORDER_MINE:
+			_mine_one(world, u, dt)
+			continue
 		if u.order_kind != Unit.ORDER_GATHER:
 			continue
 		_gather_one(world, u, dt)
@@ -69,3 +72,48 @@ func _gather_one(world: WorldState, u: Unit, dt: float) -> void:
 	u.add_skill_xp(skill, taken, _data)
 	if cell.amount <= 0.0:
 		u.clear_work_order()
+
+
+## Этап R: шахтёр внутри рудника добывает руду в руки (до carry_capacity штук).
+## Дробный прогресс копится в Building.recipe_progress; гекс истощается по-настоящему.
+func _mine_one(world: WorldState, u: Unit, dt: float) -> void:
+	var b: Building = world.get_building(u.order_task_id)
+	if b == null or b.type_id != "mine" or not b.complete or b.exhausted:
+		u.clear_work_order()
+		return
+	var sector: Sector = world.get_sector(b.sector_id)
+	if sector == null:
+		u.clear_work_order()
+		return
+	var cell: SectorCell = sector.cell_at_vec(b.cell)
+	if cell == null or cell.amount <= 0.0 or (cell.resource != "iron" and cell.resource != "metal"):
+		_exhaust_mine(cell, b, u)
+		return
+	if u.cell != b.cell:
+		return
+	if u.carry_is_full() or (u.carry_amount > 0 and u.carry_type != cell.resource):
+		return
+	var level: int = u.skill_level("mining")
+	if level <= 0:
+		return
+	var rate: float = _data.skill_rate_per_level("mining") * float(level) * float(u.stats(_data).get("work_speed", 1.0))
+	b.recipe_progress += minf(rate * dt, cell.amount)
+	var whole: int = int(floor(b.recipe_progress + 1e-6))
+	if whole > 0:
+		whole = mini(whole, int(floor(cell.amount + 1e-6)))
+	var put: int = u.carry_add(cell.resource, whole)
+	if put > 0:
+		cell.take_resource(float(put))
+		b.recipe_progress = maxf(0.0, b.recipe_progress - float(put))
+		u.add_skill_xp("mining", float(put), _data)
+	if cell.amount <= 1e-6:
+		cell.amount = 0.0
+		_exhaust_mine(cell, b, u)
+
+
+func _exhaust_mine(cell: SectorCell, b: Building, u: Unit) -> void:
+	if cell != null:
+		cell.entry_blocked = true
+	b.exhausted = true
+	b.recipe_progress = 0.0
+	u.clear_work_order()

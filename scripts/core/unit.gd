@@ -23,6 +23,8 @@ const ORDER_SLEEP: String = "sleep"
 const ORDER_REST: String = "rest"
 ## Этап E: многошаговый переход в целевой сектор по графу соседних гексов.
 const ORDER_TRAVEL: String = "travel"
+## Этап R: работа шахтёра внутри рудника.
+const ORDER_MINE: String = "mine"
 
 ## Миграция навыков этапа 5: старые id -> новые (набор из 12 навыков skills.json).
 const SKILL_MIGRATION: Dictionary = {"gather": "mining", "build": "construction"}
