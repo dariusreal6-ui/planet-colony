@@ -22,6 +22,7 @@ var unit: Unit = null
 var _time: float = 0.0
 var _next_blink: float = 3.4
 var _blink_until: float = -1.0
+var _redraw_acc: float = 0.0
 
 
 func _ready() -> void:
@@ -46,10 +47,20 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_time += delta
+	var needs_redraw: bool = false
 	if _time >= _next_blink and _blink_until < 0.0:
 		_blink_until = _time + 0.12
 		_next_blink = _time + 3.1 + fmod(float((unit.id if unit != null else 1) * 13) * 0.071, 1.9)
-	queue_redraw()
+		needs_redraw = true
+	elif _blink_until > 0.0 and _time >= _blink_until:
+		_blink_until = -1.0
+		needs_redraw = true
+	# Аватар — не 60 fps: 12 кадров/с достаточно для покачивания/дыхания, а моргание
+	# и смена колониста перерисовываются сразу. Экономит десятки векторных draw-call'ов.
+	_redraw_acc += delta
+	if needs_redraw or _redraw_acc >= 0.083:
+		_redraw_acc = 0.0
+		queue_redraw()
 
 
 func _ellipse(c: Vector2, rx: float, ry: float, color: Color, segments: int = 28) -> void:

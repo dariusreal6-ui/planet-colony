@@ -19,6 +19,8 @@ var session: GameSession = null
 var data: GameData = null
 var _rects: Array[Rect2] = []
 var _hover: int = -1
+var _last_sig: String = ""
+var _acc: float = 0.0
 
 
 func setup(p_session: GameSession, p_data: GameData = null) -> void:
@@ -75,13 +77,25 @@ func _cell_at(pos: Vector2) -> int:
 	return -1
 
 
-func _process(_delta: float) -> void:
-	if is_visible_in_tree():
-		refresh()
+func _process(delta: float) -> void:
+	# Состояние темпа/даты меняется редко: проверяем 5 раз/с, а не перерисовываем
+	# пять StyleBox'ов и текст каждый кадр. Наведение/нажатия перерисовывают сразу.
+	_acc += delta
+	if _acc >= 0.2:
+		_acc = 0.0
+		if is_visible_in_tree():
+			refresh()
 
 
 func refresh() -> void:
-	queue_redraw()
+	if session == null or session.world == null or data == null:
+		queue_redraw()
+		return
+	var day_index: int = int(session.world.tick / maxi(1, data.ticks_per_day()))
+	var sig: String = "%s|%.2f|%d" % [str(session.clock.paused), session.clock.speed, day_index]
+	if sig != _last_sig:
+		_last_sig = sig
+		queue_redraw()
 
 
 func _update_tooltip() -> void:

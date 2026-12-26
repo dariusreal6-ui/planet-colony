@@ -5,6 +5,7 @@ extends Control
 ## colony_view_3d.gd. Включается/выключается чекбоксом в карточке колониста.
 
 var screen = null
+var _font_cache: Font = null
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 
@@ -37,9 +38,12 @@ func _draw() -> void:
 	var world: WorldState = screen.session.world
 	if world == null:
 		return
-	var font: Font = get_theme_font("font", "Label")
-	if font == null:
-		font = ThemeDB.fallback_font
+	# Шрифт кэшируем: _draw вызывается до 30 раз/с, get_theme_font каждый раз не нужен.
+	if _font_cache == null:
+		_font_cache = get_theme_font("font", "Label")
+		if _font_cache == null:
+			_font_cache = ThemeDB.fallback_font
+	var font: Font = _font_cache
 	var view: Vector2 = size
 	var zscale: float = bar_scale()
 	for key: Variant in world.units.keys():

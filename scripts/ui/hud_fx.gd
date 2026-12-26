@@ -84,22 +84,33 @@ static func _on_panel_exit(control: Control) -> void:
 
 static func _tween_mod(control: Control, target: Color, duration: float) -> void:
 	var prev: Variant = control.get_meta("hud_fx_mod_tween", null)
-	if prev is Tween and (prev as Tween).is_valid():
+	if prev is Tween and is_instance_valid(prev) and (prev as Tween).is_valid():
 		(prev as Tween).kill()
 	var tw: Tween = control.create_tween()
 	tw.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(control, "modulate", target, duration)
 	control.set_meta("hud_fx_mod_tween", tw)
+	tw.finished.connect(_clear_tween_meta.bind(control, "hud_fx_mod_tween", tw))
 
 
 static func _tween_scale(button: Control, target: Vector2, duration: float) -> void:
 	var prev: Variant = button.get_meta("hud_fx_scale_tween", null)
-	if prev is Tween and (prev as Tween).is_valid():
+	if prev is Tween and is_instance_valid(prev) and (prev as Tween).is_valid():
 		(prev as Tween).kill()
 	var tw: Tween = button.create_tween()
 	tw.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(button, "scale", target, duration)
 	button.set_meta("hud_fx_scale_tween", tw)
+	tw.finished.connect(_clear_tween_meta.bind(button, "hud_fx_scale_tween", tw))
+
+
+## Убирает ссылку на завершившийся tween из метаданных кнопки: в профиле больше
+## не висят 9× hud_fx_mod_tween/hud_fx_scale_tween, и старые Tween не удерживаются.
+static func _clear_tween_meta(control: Control, key: String, tw: Tween) -> void:
+	if not is_instance_valid(control):
+		return
+	if control.get_meta(key, null) == tw:
+		control.remove_meta(key)
 
 
 ## Тёмная "ghost"-кнопка с акцентной рамкой (Древо, сброс, закрыть).

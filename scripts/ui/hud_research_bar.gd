@@ -37,26 +37,37 @@ func setup(p_session: GameSession, p_data: GameData) -> void:
 	refresh()
 
 
+var _last_sig: String = ""
+
+
 func refresh() -> void:
 	var world: WorldState = session.world if session != null else null
 	if world == null or data == null:
 		return
 	var active: String = world.active_research(1)
 	_active = active
+	var tip: String = ""
 	if active == "":
 		_frac = 0.0
 		_done = 0.0
 		_need = 1.0
 		_pct = 0
-		tooltip_text = "Исследование не выбрано. Нажмите, чтобы открыть древо технологий и выбрать."
+		tip = "Исследование не выбрано. Нажмите, чтобы открыть древо технологий и выбрать."
 	else:
 		var entry: Dictionary = data.tech_entry(active)
 		_need = maxf(float(entry.get("time", 60.0)), 0.001)
 		_done = world.research_progress(1, active)
 		_frac = clampf(_done / _need, 0.0, 1.0)
 		_pct = clampi(roundi(_frac * 100.0), 1, 100)
-		tooltip_text = "%s — %d%%\nПрогресс %.1f / %.1f с работы исследователей.\nНажмите, чтобы открыть древо технологий." % [
+		tip = "%s — %d%%\nПрогресс %.1f / %.1f с работы исследователей.\nНажмите, чтобы открыть древо технологий." % [
 			String(entry.get("title", active)), _pct, _done, _need]
+	# Перерисовываем только когда изменилось целое число процентов/название:
+	# шкала не мигает каждый кадр, а тултип не пересобирается впустую.
+	var sig: String = "%s|%d|%d|%d" % [active, _pct, roundi(_done * 10.0), roundi(_need)]
+	if sig == _last_sig:
+		return
+	_last_sig = sig
+	tooltip_text = tip
 	queue_redraw()
 
 

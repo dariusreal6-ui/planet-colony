@@ -53,6 +53,11 @@ const COLONIST_MODE_WORK: String = "work"
 const COLONIST_MODE_SKILLS: String = "skills"
 ## Внутренняя ширина содержимого панели колониста (пиксели).
 const COLONIST_INNER_W: float = 252.0
+## Тяжёлые текстовые/панельные обновления HUD — не чаще 10 Гц (карточка, панель
+## колонии, редакторы, подписи). 3D-синхронизация и health overlay остаются плавными.
+const HUD_REFRESH_INTERVAL: float = 0.1
+## Полоски здоровья под ногами перерисовываются 30 раз/с (достаточно плавно).
+const HEALTH_REDRAW_INTERVAL: float = 1.0 / 30.0
 
 const COMMAND_GRID: Array[Dictionary] = [
 	{"id": "gather", "hotkey": "Q", "icon": "icon_mining", "title": "Добыча (колонист)"},
@@ -213,6 +218,8 @@ var _last_group_time: float = -100.0
 var _last_click_time: float = -100.0
 var _last_click_cell: Vector2i = Vector2i(-1, -1)
 var _now: float = 0.0
+var _hud_refresh_acc: float = 0.0
+var _health_redraw_acc: float = 0.0
 
 ## Хост видов (этап 6): если задан — Esc/Enter переключают вид через него
 ## (поселение <-> карта планеты) без загрузки; null — экран работает сам (тесты).
@@ -1122,11 +1129,21 @@ func _process(delta: float) -> void:
 	_follow_selected_traveler()
 	if _hint != null:
 		_hint.visible = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open()
+	# Health overlay — 30 Гц, а не каждый кадр (позиции юнитов меняются плавно).
 	if _health_overlay != null and _health_overlay.visible:
-		_health_overlay.queue_redraw()
+		_health_redraw_acc += delta
+		if _health_redraw_acc >= HEALTH_REDRAW_INTERVAL:
+			_health_redraw_acc = 0.0
+			_health_overlay.queue_redraw()
 	_pan_camera(delta)
-	_update_hud()
-	if _grid != null:
+	# HUD-текст/панели — throttle 10 Гц: _refresh_colonist_panel и панель колонии
+	# пересоздавали стили/строки каждый кадр и съедали ~25 мс/кадр.
+	_hud_refresh_acc += delta
+	if _hud_refresh_acc >= HUD_REFRESH_INTERVAL:
+		_hud_refresh_acc = 0.0
+		_update_hud()
+	# В 3D-режиме 2D-сетка не рисуется (_draw_grid сразу выходит), перерисовка не нужна.
+	if _grid != null and _view3d == null:
 		_grid.queue_redraw()
 
 
@@ -1216,27 +1233,32 @@ func _update_hud() -> void:
 		String(cal.get("weather", ""))]
 	if settings != null and settings.debug_mode:
 		head += "   •   tick %d   •   seed %d   •   hash %d" % [w.tick, world_seed, w.state_hash()]
-	_hud_label.text = head
+	if _hud_label.text != head:
+		_hud_label.text = head
 	if _stock_label != null:
 		var own_colony: Colony = w.colony_in_sector(sector_id)
+		var stock_text: String = "Склад: нет своей колонии в секторе"
 		if own_colony != null and own_colony.owner == LOCAL_PLAYER:
-			_stock_label.text = "Склад: дерево %.0f  ·  железо %.0f  ·  металлы %.0f  ·  доски %.0f" % [
+			stock_text = "Склад: дерево %.0f  ·  железо %.0f  ·  металлы %.0f  ·  доски %.0f" % [
 				own_colony.stock_of("wood"), own_colony.stock_of("iron"),
 				own_colony.stock_of("metal"), own_colony.stock_of("planks")]
-		else:
-			_stock_label.text = "Склад: нет своей колонии в секторе"
+		if _stock_label.text != stock_text:
+			_stock_label.text = stock_text
 	var sector: Sector = w.get_sector(sector_id)
 	if sector != null:
-		_sector_label.text = "Сектор %d/%d%s  •  %s" % [
+		var sector_text: String = "Сектор %d/%d%s  •  %s" % [
 			sector.id + 1, w.planet.sectors.size(),
 			"  ★ столица" if sector.is_capital else "",
 			data.biome_entry(sector.biome).get("title", sector.biome)]
+		if _sector_label.text != sector_text:
+			_sector_label.text = sector_text
 	if _hint != null:
-		_hint.text = "ЛКМ — выбор  ·  ПКМ — идти / добыча  ·  Tab — карта  ·  B — строительство  ·  Esc — меню"
-		_hint.visible = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open()
-	_hud.queue_redraw()
-	if _hud_label != null:
-		_hud_label.queue_redraw()
+		var hint_text: String = "ЛКМ — выбор  ·  ПКМ — идти / добыча  ·  Tab — карта  ·  B — строительство  ·  Esc — меню"
+		if _hint.text != hint_text:
+			_hint.text = hint_text
+		var hint_vis: bool = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open()
+		if _hint.visible != hint_vis:
+			_hint.visible = hint_vis
 	if _top_bar != null and _top_bar.research_bar != null:
 		_top_bar.research_bar.refresh()
 	_refresh_time_panel()
@@ -1386,9 +1408,18 @@ func _refresh_colonist_panel() -> void:
 func _refresh_colonist_editor(u: Unit) -> void:
 	if _schedule_hour_buttons.is_empty() or _colonist_edit_message == null:
 		return
-	_refresh_schedule_editor(u)
-	_refresh_work_editor(u)
-	_refresh_skills_editor(u)
+	# Обновляем только видимую вкладку: скрытые «График»/«Работы»/«Навыки» не
+	# перебирают десятки кнопок и StyleBox'ов каждый вызов. При переключении вкладки
+	# _on_colonist_tab_pressed сразу вызывает это обновление для новой вкладки.
+	match _colonist_mode:
+		COLONIST_MODE_SCHEDULE:
+			_refresh_schedule_editor(u)
+		COLONIST_MODE_WORK:
+			_refresh_work_editor(u)
+		COLONIST_MODE_SKILLS:
+			_refresh_skills_editor(u)
+		_:
+			pass
 	_refresh_edit_message(u)
 	_apply_colonist_mode_visibility()
 
