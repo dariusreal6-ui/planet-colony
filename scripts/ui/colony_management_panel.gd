@@ -310,8 +310,12 @@ func _rebuild_building_rows(wanted: Array[Building]) -> void:
 			grid.add_child(rb)
 			buttons[rid] = rb
 		holder.add_child(grid)
+		var dis: Button = _small_button("Разобрать", 160.0, 24.0, 11)
+		dis.tooltip_text = "Разобрать готовое здание. Внутри не должно быть колонистов; вернётся половина стоимости."
+		dis.pressed.connect(_on_dismantle_pressed.bind(b.id))
+		holder.add_child(dis)
 		_buildings_box.add_child(holder)
-		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "buttons": buttons}
+		_building_rows[b.id] = {"root": holder, "title": title_lbl, "status": status_lbl, "buttons": buttons, "dismantle": dis}
 
 
 func _effective_recipe(b: Building) -> String:
@@ -451,7 +455,7 @@ func _format_cost(cost: Dictionary, empty_text: String = "бесплатно") -
 func _refresh_feedback(world: WorldState) -> void:
 	var r: Dictionary = session.commands.last_result
 	var typ: String = String(r.get("type", ""))
-	if r.is_empty() or (typ != Command.BUILD and typ != Command.SET_RECIPE and typ != Command.START_RESEARCH):
+	if r.is_empty() or (typ != Command.BUILD and typ != Command.SET_RECIPE and typ != Command.START_RESEARCH and typ != Command.DISMANTLE_BUILDING):
 		return
 	var ok: bool = bool(r.get("ok", false))
 	_feedback_label.add_theme_color_override("font_color", UiTheme.ACCENT if ok else UiTheme.WARN)
@@ -463,6 +467,8 @@ func _refresh_feedback(world: WorldState) -> void:
 		elif typ == Command.SET_RECIPE:
 			var recipe: Dictionary = data.recipe_entry(String(r.get("recipe_id", "")))
 			_feedback_label.text = "Рецепт выбран: «%s». Работники с нужным приоритетом возьмутся за цикл." % String(recipe.get("title", r.get("recipe_id", "")))
+		elif typ == Command.DISMANTLE_BUILDING:
+			_feedback_label.text = "Здание разобрано. Материалы возвращены на склад."
 		else:
 			var tech: Dictionary = data.tech_entry(String(r.get("tech_id", "")))
 			_feedback_label.text = "Исследование начато: «%s». Очки и материалы списаны со склада." % String(tech.get("title", r.get("tech_id", "")))
@@ -486,6 +492,10 @@ func _failure_text(typ: String, reason: String) -> String:
 		return "сначала нужна указанная технология."
 	if reason == "not built":
 		return "здание ещё не достроено."
+	if reason == "workers inside":
+		return "внутри ещё колонисты — сначала выведите их."
+	if reason == "no building":
+		return "здание не найдено."
 	if reason == "unknown building":
 		return "здание не найдено."
 	if reason == "unknown recipe" or reason.begins_with("unknown recipe"):
@@ -527,3 +537,9 @@ func _on_research_pressed(tech_id: String) -> void:
 	if session == null:
 		return
 	session.commands.enqueue(Command.make_start_research(player_id, tech_id))
+
+
+func _on_dismantle_pressed(building_id: int) -> void:
+	if session == null:
+		return
+	session.commands.enqueue(Command.make_dismantle_building(player_id, building_id))

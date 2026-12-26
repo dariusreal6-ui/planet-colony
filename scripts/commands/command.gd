@@ -54,6 +54,8 @@ const ASSIGN_BUILD: String = "assign_build"
 const SET_WEEKLY_BLOCK: String = "set_weekly_block"
 ## Этап E: автоматический многошаговый маршрут в целевой сектор (params["sector_id"]).
 const TRAVEL: String = "travel"
+## Этап R: разобрать своё готовое здание (внутри не должно быть колонистов).
+const DISMANTLE_BUILDING: String = "dismantle_building"
 
 ## Типы целей команды (target_type) для проверки авторитета (раздел 2.3).
 const TARGET_UNIT: String = "unit"
@@ -225,6 +227,16 @@ static func make_travel(player_id: int, units: Array, target_sector: int, target
 	c.unit_ids = _to_ids(units)
 	c.params["sector_id"] = target_sector
 	c.params["target_cell"] = [target_cell.x, target_cell.y]
+	return c
+
+
+static func make_dismantle_building(player_id: int, building_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = DISMANTLE_BUILDING
+	c.player = player_id
+	c.target_id = building_id
+	c.target_type = TARGET_BUILDING
+	c.params["building_id"] = building_id
 	return c
 
 

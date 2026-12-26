@@ -21,6 +21,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_carry_state() and ok
 	ok = _test_mine_placement() and ok
 	ok = _test_mine_extraction() and ok
+	ok = _test_dismantle_building() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -734,7 +735,51 @@ static func _test_mine_extraction() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 14. UI панели управления
+# ---------------------------------------------------------------- 14. Экономика R: разбор зданий
+
+static func _test_dismantle_building() -> bool:
+	var t: MiniTest = MiniTest.new("Экономика R: разбор здания — возврат половины стоимости и освобождение гекса")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = TestStage5._flat_session()
+	var w: WorldState = session.world
+	var colony: Colony = TestBehavior._base(session)
+	var ore: Vector2i = Vector2i(6, 6)
+	TestBehavior._add_resource_cell(w, ore, "iron", 0.0)
+	var b: Building = w.add_building(colony, "mine", 0, ore, 0.0)
+	b.complete = true
+	b.exhausted = true
+	var c: SectorCell = w.get_sector(0).cell_at_vec(ore)
+	c.occupant_id = b.id
+	c.occupant_kind = "building"
+	c.entry_blocked = true
+	var wood0: float = colony.stock_of("wood")
+	var iron0: float = colony.stock_of("iron")
+	var res: Dictionary = session.commands.execute(Command.make_dismantle_building(1, b.id))
+	t.check(bool(res.get("ok", false)), "истощённый рудник можно разобрать командой")
+	t.near(colony.stock_of("wood"), wood0 + 10.0, 1e-6, "возвращена половина стоимости: +10 дерева")
+	t.near(colony.stock_of("iron"), iron0 + 2.0, 1e-6, "возвращено floor(5/2)=2 железа")
+	t.check(w.get_building(b.id) == null and not colony.buildings.has(b), "здание удалено из мира и колонии")
+	t.check(c.occupant_id == 0 and c.occupant_kind == "" and not c.entry_blocked, "гекс освобождён и снова доступен")
+	t.near(c.amount, 0.0, 1e-6, "истощённая руда в гексе остаётся нулевой")
+	# Нельзя разобрать здание, внутри которого находятся колонисты.
+	var house_cell: Vector2i = Vector2i(4, 4)
+	var h: Building = w.add_building(colony, "house", 0, house_cell, 0.0)
+	h.complete = true
+	var hc: SectorCell = w.get_sector(0).cell_at_vec(house_cell)
+	hc.occupant_id = h.id
+	hc.occupant_kind = "building"
+	var guest: Unit = TestStage5._spawn(data, w, 1, house_cell, {"mining": 1})
+	t.check(hc.unit_ids.has(guest.id), "колонист находится внутри дома")
+	var busy: Dictionary = session.commands.execute(Command.make_dismantle_building(1, h.id))
+	t.check(not bool(busy.get("ok", true)) and String(busy.get("reason", "")) == "workers inside", "здание с колонистом внутри не разбирается")
+	t.check(w.get_building(h.id) != null, "занятое здание осталось на месте")
+	# Чужое здание разобрать нельзя.
+	var foreign: Dictionary = session.commands.execute(Command.make_dismantle_building(2, h.id))
+	t.check(not bool(foreign.get("ok", true)), "чужое/несуществующее для игрока 2 здание не разбирается")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 15. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])

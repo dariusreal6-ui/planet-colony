@@ -136,7 +136,8 @@ func _execute_internal(command: Command) -> Dictionary:
 		and t != Command.FOUND_SETTLEMENT and t != Command.DESTROY_SETTLEMENT \
 		and t != Command.RENAME_SETTLEMENT and t != Command.LOOT_SETTLEMENT \
 		and t != Command.SEND_RESOURCES and t != Command.SET_ALLIANCE \
-		and t != Command.EXPLORE and t != Command.INVADE_SETTLEMENT
+		and t != Command.EXPLORE and t != Command.INVADE_SETTLEMENT \
+		and t != Command.DISMANTLE_BUILDING
 	if needs_units:
 		if not _owns_units(command.player, command.unit_ids):
 			return {"ok": false, "reason": "not_owner"}
@@ -206,6 +207,8 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_set_weekly_block(command)
 	if t == Command.TRAVEL:
 		return _do_travel(command)
+	if t == Command.DISMANTLE_BUILDING:
+		return _do_dismantle_building(command)
 	return {"ok": false, "reason": "unknown command: " + t}
 
 
@@ -1207,6 +1210,39 @@ func _do_travel(command: Command) -> Dictionary:
 	if started == 0:
 		return {"ok": false, "reason": reason if reason != "" else "no traveler", "started": 0}
 	return {"ok": true, "reason": "", "started": started, "sector_id": target_sector}
+
+
+## Этап R: разбор своего готового здания. Внутри не должно быть колонистов.
+## Возвращает половину стоимости (целые единицы) на склад колонии, освобождает гекс.
+func _do_dismantle_building(command: Command) -> Dictionary:
+	var b: Building = world.get_building(int(command.params.get("building_id", command.target_id)))
+	if b == null:
+		return {"ok": false, "reason": "no building"}
+	var colony: Colony = world.get_colony(b.colony_id)
+	if colony == null or colony.owner != command.player:
+		return {"ok": false, "reason": "not_owner"}
+	if not b.complete:
+		return {"ok": false, "reason": "not built"}
+	var sector: Sector = world.get_sector(b.sector_id)
+	var c: SectorCell = sector.cell_at_vec(b.cell) if sector != null else null
+	if c != null and not c.unit_ids.is_empty():
+		return {"ok": false, "reason": "workers inside"}
+	var entry: Dictionary = data.building_entry(b.type_id)
+	var cost: Dictionary = entry.get("cost", {}) as Dictionary
+	var refunded: Dictionary = {}
+	for key: Variant in cost.keys():
+		var rid: String = String(key)
+		var back: float = floor(float(cost[key]) * 0.5)
+		if back > 0.0:
+			colony.add_stock(rid, back)
+			refunded[rid] = back
+	colony.buildings.erase(b)
+	world.buildings.erase(b.id)
+	if c != null:
+		c.occupant_id = 0
+		c.occupant_kind = ""
+		c.entry_blocked = false
+	return {"ok": true, "reason": "", "building_id": b.id, "type_id": b.type_id, "refunded": refunded}
 
 
 # ---------------------------------------------------------------- Этап 6: query_actions (меню ПКМ)
