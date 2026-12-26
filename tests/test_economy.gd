@@ -13,6 +13,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_research_requires_assigned_work() and ok
 	ok = _test_map_sector_occupants() and ok
 	ok = _test_weekly_schedule() and ok
+	ok = _test_sector_portals() and ok
 	ok = await _test_management_panel(tree) and ok
 	return ok
 
@@ -375,7 +376,51 @@ static func _test_weekly_schedule() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 6. UI панели управления
+# ---------------------------------------------------------------- 6. Этап E: порты соседних секторов
+
+static func _test_sector_portals() -> bool:
+	var t: MiniTest = MiniTest.new("Этап E: автоматические порты между соседними секторами")
+	var data: GameData = GameData.get_instance()
+	var planet: Planet = PlanetGenerator.generate(data.default_seed(), data)
+	var center: Sector = planet.get_sector(0)
+	t.equal(center.neighbors.size(), 6, "центральный сектор имеет 6 соседей-портов")
+	var center_dirs: Array[Vector2i] = []
+	for nb: int in center.neighbors:
+		var d: Vector2i = SectorPortals.direction_between(planet, 0, nb)
+		t.check(HexGrid.DIRECTIONS.has(d), "направление к соседу %d — один из шести шагов гекса" % nb)
+		center_dirs.append(d)
+	t.equal(center_dirs.size(), 6, "у центра шесть направлений перехода")
+	var total_ports: int = 0
+	var symmetric_ok: bool = true
+	var inside_ok: bool = true
+	for s: Sector in planet.sectors:
+		var ports: Array[Dictionary] = SectorPortals.portals_of(planet, s.id)
+		total_ports += ports.size()
+		t.check(not ports.is_empty(), "у сектора %d есть порты на границе" % (s.id + 1))
+		for port: Dictionary in ports:
+			var nb_sec: Sector = planet.get_sector(int(port["neighbor_id"]))
+			var back: Vector2i = SectorPortals.crossing_target(nb_sec, s, port["to"] as Vector2i, -(port["dir"] as Vector2i))
+			if back != port["from"]:
+				symmetric_ok = false
+			if not SectorPortals.in_island(nb_sec, port["to"] as Vector2i):
+				inside_ok = false
+	t.check(total_ports >= 42, "порты покрывают границы всех секторов (%d направленных переходов)" % total_ports)
+	t.check(inside_ok, "каждый порт ведёт внутрь острова соседнего сектора")
+	t.check(symmetric_ok, "обратный переход через ту же грань возвращает в исходную клетку")
+	# Внутренняя клетка не является портом наружу; несуществующее направление отклоняется.
+	var cap_cell: Vector2i = planet.capital_cell
+	t.equal(SectorPortals.crossing_target(center, planet.get_sector(center.neighbors[0]), cap_cell, Vector2i(9, 9)), Vector2i(-1, -1), "несуществующее направление не создаёт порт")
+	# Крайняя клетка по направлению наружу даёт конкретный парный порт.
+	var sample_dir: Vector2i = center_dirs[0]
+	var boundary_found: bool = false
+	for port2: Dictionary in SectorPortals.portals_of(planet, 0):
+		if port2["dir"] == sample_dir:
+			boundary_found = true
+	t.check(boundary_found, "для выбранного направления наружу существует порт из крайней клетки")
+	return t.finish()
+
+
+# ---------------------------------------------------------------- 7. UI панели управления
 
 static func _select_and_quick_start(screen: GameScreen, session: GameSession, u: Unit) -> void:
 	screen.selection.select_units([u.id])
