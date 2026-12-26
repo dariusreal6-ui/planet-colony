@@ -240,12 +240,12 @@ const HEX_TEX_W: int = 56
 const HEX_TEX_H: int = 64
 const HEX_TEX_R: float = 32.0
 
-## Текстурированный гекс рельефа: пятна шума (ValueNoise), детали в стиле референса
-## (ельки в лесу, скалы со снегом, штрихи травы, рябь воды) и мягкое затемнение к краям.
-## Форма гекса задается кубической метрикой: точка внутри, если max(|q|,|r|,|q+r|) <= 1.
-## Кэшируется по (terrain, variation). Только вид.
-static func hex_tile(data: GameData, terrain_id: String, variation: int) -> Texture2D:
-	var key: String = "hex|%s|%d" % [terrain_id, variation]
+## Текстурированный гекс рельефа: пятна шума в МИРОВЫХ координатах (соседние гексы
+## одного рельефа сходятся на стыке бесшовно), свет сверху для объёма, мягкое
+## затемнение к краям; всё за пределами шестиугольника стирается — квадратный
+## холст не виден. `sample` — позиция гекса (HexGrid.to_pixel при s = 1).
+static func hex_tile(data: GameData, terrain_id: String, variation: int, sample: Vector2 = Vector2.ZERO) -> Texture2D:
+	var key: String = "hex|%s|%d|%d|%d" % [terrain_id, variation, int(round(sample.x * 64.0)), int(round(sample.y * 64.0))]
 	if _tiles.has(key):
 		return _tiles[key] as Texture2D
 	var img: Image = _canvas(HEX_TEX_W, HEX_TEX_H)
@@ -254,7 +254,7 @@ static func hex_tile(data: GameData, terrain_id: String, variation: int) -> Text
 	var base: Color = terrain_color(data, terrain_id)
 	if _is_water_id(terrain_id):
 		base = base.lerp(Color("#cfe2ee"), 0.35)
-	var nz: ValueNoise = ValueNoise.new(WorldState.fnv1a_32("hexn|%s|%d" % [terrain_id, variation]))
+	var nz: ValueNoise = ValueNoise.new(WorldState.fnv1a_32("hexn|%s" % terrain_id))
 	var rng: DetRng = DetRng.new(WorldState.fnv1a_32("hexd|%s|%d" % [terrain_id, variation]))
 	for y: int in range(HEX_TEX_H):
 		for x: int in range(HEX_TEX_W):
@@ -265,15 +265,26 @@ static func hex_tile(data: GameData, terrain_id: String, variation: int) -> Text
 			var d: float = maxf(absf(qf), maxf(absf(rf), absf(qf + rf)))
 			if d > 1.0:
 				continue
-			var blot: float = nz.fbm(dx * 0.09, dy * 0.09, 3)
-			var fine: float = nz.fbm(dx * 0.45 + 7.0, dy * 0.45 + 3.0, 1)
-			var shade: float = 0.90 + blot * 0.18 + (fine - 0.5) * 0.06
+			var wx: float = sample.x + dx / HEX_TEX_R
+			var wy: float = sample.y + dy / HEX_TEX_R
+			var blot: float = nz.fbm(wx * 0.45, wy * 0.45, 3)
+			var fine: float = nz.fbm(wx * 1.6 + 7.0, wy * 1.6 + 3.0, 1)
+			var shade: float = 0.84 + blot * 0.28 + (fine - 0.5) * 0.10 - (dy / HEX_TEX_R) * 0.22
 			var c: Color = Color(clampf(base.r * shade, 0.0, 1.0), clampf(base.g * shade, 0.0, 1.0), clampf(base.b * shade, 0.0, 1.0))
 			if d > 0.90:
 				var t: float = clampf((d - 0.90) / 0.10, 0.0, 1.0)
-				c = c.lerp(Color(0.05, 0.08, 0.12), 0.26 * t)
+				c = c.lerp(Color(0.05, 0.08, 0.12), 0.22 * t)
 			img.set_pixel(x, y, c)
 	_details_hex(img, terrain_id, base, rng)
+	# Стереть всё, что детали нарисовали за пределами шестиугольника.
+	for y2: int in range(HEX_TEX_H):
+		for x2: int in range(HEX_TEX_W):
+			var dx2: float = float(x2) + 0.5 - cx
+			var dy2: float = float(y2) + 0.5 - cy
+			var qf2: float = (sqrt(3.0) / 3.0 * dx2 - dy2 / 3.0) / HEX_TEX_R
+			var rf2: float = (2.0 / 3.0 * dy2) / HEX_TEX_R
+			if maxf(absf(qf2), maxf(absf(rf2), absf(qf2 + rf2))) > 1.0:
+				img.set_pixel(x2, y2, Color(0, 0, 0, 0))
 	var tex: ImageTexture = ImageTexture.create_from_image(img)
 	_tiles[key] = tex
 	return tex

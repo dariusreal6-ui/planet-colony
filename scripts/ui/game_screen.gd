@@ -18,9 +18,8 @@ extends Control
 signal menu_requested
 
 const CELL_SIZE: int = 32
-## Масштаб спрайтов ресурсов: крупнее гекса, объекты слегка выходят за границы —
-## сетка читается меньше, сцена живее (как в референсе).
-const RESOURCE_SCALE: float = 1.7
+## Масштаб спрайтов ресурсов: крупнее гекса, но без сильных наложений на соседей.
+const RESOURCE_SCALE: float = 1.45
 const HUD_HEIGHT: int = 54
 const ZOOM_MIN: float = 0.65
 const ZOOM_MAX: float = 2.2
@@ -814,8 +813,10 @@ func _draw_grid() -> void:
 
 	# --- 1) Тайлы-гексы: текстурированные (шум, детали рельефа, мягкие края) —
 	# сетка не читается как шахматная доска ---
-	var hex_w: float = float(VisualAssets.HEX_TEX_W) * (2.0 * px / float(VisualAssets.HEX_TEX_H))
-	var hex_h: float = 2.0 * px
+	# Усадка 0.985: края плиток не налезают друг на друга (linear-фильтр соседа
+	# не срезает мягкий край — ступенчатых швов нет), между гексами мягкая тень.
+	var hex_w: float = float(VisualAssets.HEX_TEX_W) * (2.0 * px / float(VisualAssets.HEX_TEX_H)) * 0.985
+	var hex_h: float = 2.0 * px * 0.985
 	for y: int in range(sector.height):
 		for x: int in range(sector.width):
 			if not _in_island(sector, x, y):
@@ -828,7 +829,10 @@ func _draw_grid() -> void:
 			if not view.intersects(rect.grow(2.0)):
 				continue
 			var v: int = VisualAssets.variant_for(world_seed, x, y, sector_id)
-			gs.draw_texture_rect(VisualAssets.hex_tile(data, c.terrain, v), rect, false)
+			# Текстура в мировых координатах: у соседних гексов одного рельефа
+			# пятна сходятся на стыке — переходы плавные, сетки не видно.
+			var sample: Vector2 = HexGrid.to_pixel(HexGrid.offset_to_axial(x, y), 1.0)
+			gs.draw_texture_rect(VisualAssets.hex_tile(data, c.terrain, v, sample), rect, false)
 
 	# --- 1b) Реки (вид): извилистые ленты вдоль узкой полосы шума — тёмный берег
 	# и светлая сердцевина, как в референсе. Ничего не пишут в мир.
@@ -929,7 +933,14 @@ func _draw_grid() -> void:
 		var dark: float = clampf(float((data.visual_cfg("night", {}) as Dictionary).get("darken", 0.5)), 0.0, 0.9)
 		var pal: Dictionary = data.visual_cfg("palette", {}) as Dictionary
 		var nc: Color = VisualAssets.terrain_color(data, "night") if (pal as Dictionary).has("night") else Color("#101830")
-		gs.draw_rect(Rect2(origin, size_now), Color(nc.r, nc.g, nc.b, dark * night_f))
+		# Затемнение ТОЛЬКО по гексам острова: прямоугольник по габариту сектора
+		# давал вокруг «гекс-острова» видимую тёмную квадратную зону.
+		for y4: int in range(sector.height):
+			for x4: int in range(sector.width):
+				if not _in_island(sector, x4, y4):
+					continue
+				var nc_center: Vector2 = origin + _hex_offset(x4, y4, px) + Vector2(px * sqrt(3.0) * 0.5, px)
+				gs.draw_colored_polygon(HexGrid.polygon(nc_center, px * 0.99), Color(nc.r, nc.g, nc.b, dark * night_f))
 
 	# --- 5) Юниты: спрайт колониста (одежда фракции, волосы, экипировка, кадры ходьбы) + тень ---
 	var uids: Array = w.units.keys()
