@@ -34,6 +34,7 @@ const ACTION_TITLES: Dictionary = {
 	"invade_settlement": "Атаковать",
 	"loot_settlement": "Разграбить",
 	"set_alliance": "Предложить союз",
+	"travel": "Отправить выбранных колонистов",
 }
 
 const REASON_TITLES: Dictionary = {
@@ -44,6 +45,7 @@ const REASON_TITLES: Dictionary = {
 	"explored": "уже разведано",
 	"defenders_alive": "живы защитники",
 	"loot_cooldown": "кулдаун после грабежа",
+	"no colonists": "выберите колонистов в поселении",
 	"logistics_not_implemented": "логистика ещё не реализована",
 	"alliances_not_implemented": "союзы ещё не реализованы",
 	"combat_not_ready": "бой ещё не готов",
@@ -908,6 +910,9 @@ func _enqueue_action(action: String, item: Dictionary) -> void:
 		Command.INVADE_SETTLEMENT:
 			var ids: Array[int] = selection.selected.duplicate()
 			cmds.enqueue(Command.make_invade_settlement(LOCAL_PLAYER, colony_id, ids))
+		Command.TRAVEL:
+			var travelers: Array[int] = selection.selected.duplicate()
+			cmds.enqueue(Command.make_travel(LOCAL_PLAYER, travelers, _menu_sector))
 		_:
 			return
 

@@ -1193,6 +1193,7 @@ func query_actions(player_id: int, sector_id: int) -> Array[Dictionary]:
 		return out
 	var colony: Colony = world.colony_in_sector(sector_id)
 	var known: bool = world.is_sector_known(player_id, sector_id)
+	out.append({"action": Command.TRAVEL, "enabled": known, "reason": "" if known else "not explored", "sector_id": sector_id})
 	if colony == null:
 		var found_cfg: Dictionary = data.colony_cfg("found", {}) as Dictionary
 		var fail: String = world.found_failure(player_id, sector_id,
