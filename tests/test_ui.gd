@@ -739,7 +739,7 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	# P — патруль: две точки (своя клетка и цель).
 	screen._unhandled_input(_key_event(KEY_P))
 	t.equal(screen._target_mode, "patrol", "P включает режим патруля")
-	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(10, 10)), false, false)
+	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(7, 5)), false, false)
 	_flush_commands(session)
 	t.check(u1.patrol_points.size() >= 2, "P+ЛКМ: задан патруль (2+ точки)")
 

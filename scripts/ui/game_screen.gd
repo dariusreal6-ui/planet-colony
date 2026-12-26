@@ -102,6 +102,9 @@ var _colonist_satiety_bar: ProgressBar = null
 var _colonist_hunger_label: Label = null
 ## Визуальные (сглаженные) позиции юнитов: id -> Vector2. Только вид.
 var _unit_vis: Dictionary = {}
+## Шум для визуальных рек на «гекс-острове» (один на seed планеты). Только вид.
+var _island_noise_cache: ValueNoise = null
+var _island_noise_seed: int = -1
 var _colonist_schedule: Label = null
 var _colonist_reason: Label = null
 ## Отладочный лог решений на экране (виден только при settings.debug_mode).
@@ -446,7 +449,6 @@ func _clamp_pan() -> void:
 	var sector: Sector = session.world.get_sector(sector_id)
 	if sector == null:
 		return
-	var px: float = _cell_px()
 	var half: Vector2 = _sector_px_size(sector) * 0.5
 	var lim: Vector2 = Vector2(maxf(half.x, _grid.size.x * 0.3), maxf(half.y, _grid.size.y * 0.3))
 	_cam_pan.x = clampf(_cam_pan.x, -lim.x, lim.x)
@@ -770,11 +772,32 @@ static func _hex_outline_local(pts: PackedVector2Array) -> PackedVector2Array:
 	return out
 
 
+## «Гекс-остров»: клетки сектора, входящие в большой шестиугольник — как сектор
+## на глобальной карте. Углы квадратной сетки не рисуются и не ловит пикинг.
+static func _in_island(sector: Sector, x: int, y: int) -> bool:
+	var radius: int = mini(sector.width, sector.height) / 2
+	var center: Vector2i = HexGrid.offset_to_axial((sector.width - 1) / 2, (sector.height - 1) / 2)
+	return HexGrid.distance(HexGrid.offset_to_axial(x, y), center) <= radius
+
+
+func _island_noise(world_seed: int) -> ValueNoise:
+	if _island_noise_cache == null or _island_noise_seed != world_seed:
+		_island_noise_cache = ValueNoise.new(world_seed ^ 0xA11CE)
+		_island_noise_seed = world_seed
+	return _island_noise_cache
+
+
+## Вода ли это (рельеф воды/реки/озера — в данных он непроходим).
+static func _is_water_terrain(t: String) -> bool:
+	return t.find("water") >= 0 or t.find("river") >= 0 or t.find("lake") >= 0
+
+
 func _draw_grid() -> void:
 	if session == null or _grid == null:
 		return
 	var gs: Control = _grid
-	gs.draw_rect(Rect2(Vector2.ZERO, gs.size), Color("#070a12"))
+	# Фон — глубокая вода: сектор читается как «остров» из гексов (как в референсе).
+	gs.draw_rect(Rect2(Vector2.ZERO, gs.size), VisualAssets.terrain_color(data, "water_deep") if (data.visual_cfg("palette", {}) as Dictionary).has("water_deep") else Color("#1e4268"))
 	var w: WorldState = session.world
 	var sector: Sector = w.get_sector(sector_id)
 	if sector == null:
@@ -786,9 +809,12 @@ func _draw_grid() -> void:
 	var view: Rect2 = Rect2(Vector2.ZERO, gs.size)
 	var f: float = px / float(maxi(1, VisualAssets.tile_size(data)))
 
-	# --- 1) Тайлы-гексы: шестиугольники HexGrid с цветом рельефа и вариацией ---
+	# --- 1) Тайлы-гексы: «остров» в форме большого шестиугольника; вода —
+	# приглушённая с тёмным контуром берега (как в референсе) ---
 	for y: int in range(sector.height):
 		for x: int in range(sector.width):
+			if not _in_island(sector, x, y):
+				continue
 			var c: SectorCell = sector.cell_at(x, y)
 			if c == null:
 				continue
@@ -797,19 +823,66 @@ func _draw_grid() -> void:
 			if not view.intersects(rect):
 				continue
 			var v: int = VisualAssets.variant_for(world_seed, x, y, sector_id)
-			var base: Color = VisualAssets.terrain_color(data, c.terrain)
-			if base == Color.WHITE or base == Color.BLACK:
-				base = Color("#7fa05a")
-			var shade: float = 0.94 + float(v) * 0.03
-			var fill: Color = Color(clampf(base.r * shade, 0.0, 1.0), clampf(base.g * shade, 0.0, 1.0), clampf(base.b * shade, 0.0, 1.0))
 			var pts: PackedVector2Array = HexGrid.polygon(hex_center, px * 0.98)
-			gs.draw_colored_polygon(pts, fill)
-			gs.draw_polyline(_hex_outline_local(pts), Color(0.05, 0.08, 0.14, 0.45), 1.0, true)
+			if _is_water_terrain(c.terrain):
+				# Вода: светлая матовая заливка, тёмный берег, блик в центре.
+				var wbase: Color = VisualAssets.terrain_color(data, c.terrain)
+				var wf: Color = wbase.lerp(Color("#cfe2ee"), 0.42)
+				gs.draw_colored_polygon(pts, wf)
+				gs.draw_polyline(_hex_outline_local(pts), Color("#1d3a55", 0.95), 3.0, true)
+				gs.draw_polyline(_hex_outline_local(HexGrid.polygon(hex_center, px * 0.72)), Color(1, 1, 1, 0.16), 1.5, true)
+			else:
+				var base: Color = VisualAssets.terrain_color(data, c.terrain)
+				if base == Color.WHITE or base == Color.BLACK:
+					base = Color("#7fa05a")
+				var shade: float = 0.94 + float(v) * 0.03
+				var fill: Color = Color(clampf(base.r * shade, 0.0, 1.0), clampf(base.g * shade, 0.0, 1.0), clampf(base.b * shade, 0.0, 1.0))
+				gs.draw_colored_polygon(pts, fill)
+				gs.draw_polyline(_hex_outline_local(pts), Color(0.05, 0.08, 0.14, 0.45), 1.0, true)
+
+	# --- 1b) Реки (вид): извилистые ленты вдоль узкой полосы шума — тёмный берег
+	# и светлая сердцевина, как в референсе. Ничего не пишут в мир.
+	var inz: ValueNoise = _island_noise(world_seed)
+	for y3: int in range(sector.height):
+		for x3: int in range(sector.width):
+			if not _in_island(sector, x3, y3):
+				continue
+			var c3: SectorCell = sector.cell_at(x3, y3)
+			if c3 == null or _is_water_terrain(c3.terrain):
+				continue
+			var hex_ax: Vector2i = HexGrid.offset_to_axial(x3, y3)
+			var hp: Vector2 = HexGrid.to_pixel(hex_ax, 1.0)
+			var band: float = inz.fbm(hp.x * 0.55, hp.y * 0.55, 3)
+			if band < 0.485 or band > 0.515:
+				continue
+			# Течь — к соседу со значением шума, ближайшим к своему (вдоль полосы).
+			var best: Vector2i = Vector2i(-9999, -9999)
+			var best_d: float = 1e9
+			for nb: Vector2i in HexGrid.neighbors(hex_ax):
+				var off: Vector2i = HexGrid.axial_to_offset(nb)
+				if off.x < 0 or off.y < 0 or off.x >= sector.width or off.y >= sector.height:
+					continue
+				var cn: SectorCell = sector.cell_at_vec(off)
+				if cn == null or not _in_island(sector, off.x, off.y) or _is_water_terrain(cn.terrain):
+					continue
+				var np: Vector2 = HexGrid.to_pixel(nb, 1.0)
+				var dn: float = absf(inz.fbm(np.x * 0.55, np.y * 0.55, 3) - band)
+				if dn < best_d:
+					best_d = dn
+					best = off
+			if best.x < -100:
+				continue
+			var a: Vector2 = origin + _hex_offset(x3, y3, px) + Vector2(px * sqrt(3.0) * 0.5, px)
+			var b2: Vector2 = origin + _hex_offset(best.x, best.y, px) + Vector2(px * sqrt(3.0) * 0.5, px)
+			gs.draw_polyline(PackedVector2Array([a, b2]), Color("#274a66", 0.9), 5.0, true)
+			gs.draw_polyline(PackedVector2Array([a, b2]), Color("#8fb6d4", 0.95), 2.5, true)
 
 	# --- 2) Объекты с тенью: ресурсы (дерево/руда), здания, поселения ---
 	var shadow: Texture2D = VisualAssets.shadow_texture(64, 24)
 	for y2: int in range(sector.height):
 		for x2: int in range(sector.width):
+			if not _in_island(sector, x2, y2):
+				continue
 			var c2: SectorCell = sector.cell_at(x2, y2)
 			if c2 == null:
 				continue
@@ -1051,6 +1124,9 @@ func _screen_to_cell(pos: Vector2) -> Vector2i:
 	# Точное обратное преобразование той же гекс-геометрии, что и в отрисовке.
 	var cell: Vector2i = HexGrid.axial_to_offset(HexGrid.from_pixel(local, s))
 	if cell.x < 0 or cell.y < 0 or cell.x >= sector.width or cell.y >= sector.height:
+		return Vector2i(-1, -1)
+	# Вне «гекс-острова» клик не ловится — там фон-вода.
+	if not _in_island(sector, cell.x, cell.y):
 		return Vector2i(-1, -1)
 	return cell
 
