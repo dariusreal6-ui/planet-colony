@@ -95,7 +95,7 @@ func _step_unit(world: WorldState, u: Unit, dt: float) -> void:
 		# через парный порт соседнего сектора. Заполненный порт заставляет ждать.
 		if (u.order_kind == Unit.ORDER_MOVE or u.order_kind == Unit.ORDER_TRAVEL) and _try_cross_sector(world, u, last_from, u.cell):
 			if u.order_kind == Unit.ORDER_TRAVEL and u.sector_id != u.travel_target_sector:
-				var route: Array[int] = _sector_route(world.planet, u.sector_id, u.travel_target_sector)
+				var route: Array[int] = _travel_route(world, u, u.sector_id, u.travel_target_sector)
 				if route.size() >= 2 and _begin_travel_hop(world, u, route[1]) == "":
 					return
 			u.order_kind = Unit.ORDER_NONE
@@ -174,7 +174,7 @@ func _sector_route(planet: Planet, from_sid: int, to_sid: int) -> Array[int]:
 
 ## Этап E: начать многошаговый маршрут. Возвращает "" при успехе или причину отказа.
 func start_travel(world: WorldState, u: Unit, target_sector: int) -> String:
-	var route: Array[int] = _sector_route(world.planet, u.sector_id, target_sector)
+	var route: Array[int] = _travel_route(world, u, u.sector_id, target_sector)
 	if route.size() < 2:
 		return "already here" if route.size() == 1 else "unreachable"
 	u.clear_orders()
@@ -224,11 +224,57 @@ func _begin_travel_hop(world: WorldState, u: Unit, next_sector: int) -> String:
 					nb.cell_at_vec(target).add_unit(u.id, _data.max_units_per_cell())
 					if next_sector == u.travel_target_sector:
 						return ""
-					var again: Array[int] = _sector_route(world.planet, next_sector, u.travel_target_sector)
+					var again: Array[int] = _travel_route(world, u, next_sector, u.travel_target_sector)
 					if again.size() >= 2:
 						return _begin_travel_hop(world, u, again[1])
 			return ""
 	return "no reachable port"
+
+
+## Этап E: маршрут только по проходимым рёбрам. Сектор-сосед доступен, если в текущем
+## секторе есть порт в ту сторону с проходимой клеткой выхода и проходимым подходом.
+func _travel_route(world: WorldState, u: Unit, from_sid: int, to_sid: int) -> Array[int]:
+	var out: Array[int] = []
+	if world.planet == null or world.get_sector(from_sid) == null or world.get_sector(to_sid) == null:
+		return out
+	if from_sid == to_sid:
+		out.append(from_sid)
+		return out
+	var prev: Dictionary = {from_sid: -1}
+	var queue: Array[int] = [from_sid]
+	var head: int = 0
+	while head < queue.size():
+		var cur: int = queue[head]
+		head += 1
+		for nb: int in world.get_sector(cur).neighbors:
+			if prev.has(nb) or not _has_passable_port(world, cur, nb):
+				continue
+			prev[nb] = cur
+			if nb == to_sid:
+				var at: int = nb
+				while at != -1:
+					out.push_front(at)
+					at = int(prev[at])
+				return out
+			queue.append(nb)
+	return out
+
+
+func _has_passable_port(world: WorldState, sector_id: int, neighbor_id: int) -> bool:
+	var sector: Sector = world.get_sector(sector_id)
+	if sector == null:
+		return false
+	for port: Dictionary in SectorPortals.portals_of(world.planet, sector_id):
+		if int(port["neighbor_id"]) != neighbor_id:
+			continue
+		var from: Vector2i = port["from"] as Vector2i
+		var dir: Vector2i = port["dir"] as Vector2i
+		var approach: Vector2i = HexGrid.axial_to_offset(HexGrid.offset_to_axial(from.x, from.y) - dir)
+		var fc: SectorCell = sector.cell_at_vec(from)
+		var ac: SectorCell = sector.cell_at_vec(approach)
+		if fc != null and fc.passable and ac != null and ac.passable and SectorPortals.in_island(sector, approach):
+			return true
+	return false
 
 
 ## Этап 3: попытка обойти занятую клетку. Возвращает REROUTE_*:
