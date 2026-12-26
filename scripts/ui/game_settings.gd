@@ -35,8 +35,10 @@ var nickname: String = "Игрок"
 var faction: String = "human"
 ## Режим отладки (по умолчанию выключен): tick, seed, state_hash, журнал решений.
 var debug_mode: bool = false
-## Масштаб интерфейса (окно).
+## Масштаб интерфейса (окна).
 var ui_scale: float = 1.0
+## Подсказки управления внизу глобальной карты (можно скрыть).
+var show_map_hints: bool = true
 ## Переназначенные клавиши: действие -> код клавиши (нет записи — значение по умолчанию).
 var keys: Dictionary = {}
 
@@ -53,6 +55,7 @@ func load_from(path: String = DEFAULT_PATH) -> void:
 	nickname = sanitize_nickname(String(cfg.get_value("profile", "nickname", nickname)))
 	faction = String(cfg.get_value("profile", "faction", faction))
 	debug_mode = bool(cfg.get_value("game", "debug_mode", debug_mode))
+	show_map_hints = bool(cfg.get_value("game", "show_map_hints", show_map_hints))
 	keys.clear()
 	for action: String in ACTIONS:
 		var stored: int = int(cfg.get_value("controls", action, 0))
@@ -71,6 +74,7 @@ func save_to(path: String = DEFAULT_PATH) -> void:
 	cfg.set_value("profile", "nickname", nickname)
 	cfg.set_value("profile", "faction", faction)
 	cfg.set_value("game", "debug_mode", debug_mode)
+	cfg.set_value("game", "show_map_hints", show_map_hints)
 	for action: String in ACTIONS:
 		cfg.set_value("controls", action, key_for(action))
 	cfg.save(path)

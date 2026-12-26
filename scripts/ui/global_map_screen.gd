@@ -176,6 +176,8 @@ func _ready() -> void:
 	_hint.clip_text = true
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_hint)
+	# Подсказки управления можно скрыть (Настройки → Интерфейс).
+	_hint.visible = settings == null or settings.show_map_hints
 
 	_refresh_list()
 	_update_hud()

@@ -100,6 +100,8 @@ var _colonist_action: Label = null
 var _colonist_satiety_bar: ProgressBar = null
 ## Голод в процентах (0–100) — подпись под полосой сытости.
 var _colonist_hunger_label: Label = null
+## Визуальные (сглаженные) позиции юнитов: id -> Vector2. Только вид.
+var _unit_vis: Dictionary = {}
 var _colonist_schedule: Label = null
 var _colonist_reason: Label = null
 ## Отладочный лог решений на экране (виден только при settings.debug_mode).
@@ -445,7 +447,7 @@ func _clamp_pan() -> void:
 	if sector == null:
 		return
 	var px: float = _cell_px()
-	var half: Vector2 = Vector2(sector.width * px, sector.height * px) * 0.5
+	var half: Vector2 = _sector_px_size(sector) * 0.5
 	var lim: Vector2 = Vector2(maxf(half.x, _grid.size.x * 0.3), maxf(half.y, _grid.size.y * 0.3))
 	_cam_pan.x = clampf(_cam_pan.x, -lim.x, lim.x)
 	_cam_pan.y = clampf(_cam_pan.y, -lim.y, lim.y)
@@ -533,6 +535,7 @@ func _refresh_colonist_panel() -> void:
 	_colonist_name.text = colonist_title(u)
 	_colonist_action.text = "Занят: " + action_text(u)
 	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
+	_colonist_satiety_bar.self_modulate = Color("#d64545").lerp(Color("#67c23a"), clampf(u.satiety, 0.0, 1.0))
 	_colonist_hunger_label.text = "Голод: %d%%" % hunger_pct(u.satiety)
 	var thr: float = float(data.needs_cfg("satiety").get("hunger_threshold", 0.6))
 	_colonist_hunger_label.add_theme_color_override("font_color", UiTheme.WARN if u.satiety < thr else UiTheme.TEXT)
@@ -693,18 +696,16 @@ func _sector_origin() -> Vector2:
 
 
 func _cell_center(sector: Sector, cell: Vector2i) -> Vector2:
-	var px: float = _cell_px()
-	var size_now: Vector2 = Vector2(sector.width * px, sector.height * px)
-	var origin: Vector2 = _sector_origin() - size_now * 0.5
-	return origin + Vector2(cell.x, cell.y) * px + Vector2(px, px) * 0.5
+	var s: float = _cell_px()
+	var origin: Vector2 = _sector_origin() - _sector_px_size(sector) * 0.5
+	return origin + _hex_offset(cell.x, cell.y, s) + Vector2(s * sqrt(3.0) * 0.5, s)
 
 
 func _unit_screen_pos(sector: Sector, u: Unit) -> Vector2:
-	var px: float = _cell_px()
-	var size_now: Vector2 = Vector2(sector.width * px, sector.height * px)
-	var origin: Vector2 = _sector_origin() - size_now * 0.5
+	var s: float = _cell_px()
+	var origin: Vector2 = _sector_origin() - _sector_px_size(sector) * 0.5
 	var rp: Vector2 = u.render_pos if u.render_pos != Vector2.ZERO else Vector2(u.cell.x, u.cell.y)
-	return origin + (rp + Vector2(0.5, 0.5)) * px
+	return origin + _hex_offset_f(rp.x, rp.y, s) + Vector2(s * sqrt(3.0) * 0.5, s)
 
 
 ## Сохранить текущее положение камеры в слот (Ctrl + F-клавиша).
@@ -735,14 +736,39 @@ func _center_on_selection() -> void:
 	var sector: Sector = session.world.get_sector(sector_id)
 	if sector == null:
 		return
-	# Сдвигаем камеру так, чтобы юнит оказался в центре сектора.
-	var px: float = _cell_px()
-	var size_now: Vector2 = Vector2(sector.width * px, sector.height * px)
-	var center_cell: Vector2 = Vector2(sector.width, sector.height) * 0.5
-	_cam_pan = (center_cell - (Vector2(u.cell.x, u.cell.y) + Vector2(0.5, 0.5))) * px
+	# Сдвигаем камеру так, чтобы юнит оказался в центре сектора (разность гекс-центров).
+	var center_cell: Vector2i = Vector2i(sector.width / 2, sector.height / 2)
+	_cam_pan = _cell_center(sector, center_cell) - _cell_center(sector, u.cell)
 
 
 # ---------------------------------------------------------------- Отрисовка
+
+## Гекс-раскладка клеток сектора (odd-r offset, pointy-top) — та же геометрия, что
+## HexGrid на глобальной карте. Центр клетки (x, y) при радиусе гекса s.
+static func _hex_offset(x: int, y: int, s: float) -> Vector2:
+	return Vector2(s * sqrt(3.0) * (float(x) + 0.5 * float(y & 1)), s * 1.5 * float(y))
+
+
+## Непрерывный вариант для дробных render_pos: сдвиг нечётных строк «размывается»
+## косинусом, поэтому движение между строками не телепортирует по горизонтали.
+static func _hex_offset_f(x: float, y: float, s: float) -> Vector2:
+	var shift: float = 0.25 * (1.0 - cos(PI * y))
+	return Vector2(s * sqrt(3.0) * (x + shift), s * 1.5 * y)
+
+
+## Габарит сектора в пикселях при гекс-раскладке (для камеры и фона ночи).
+func _sector_px_size(sector: Sector) -> Vector2:
+	var s: float = _cell_px()
+	return Vector2(s * sqrt(3.0) * (float(sector.width) + 0.5), s * (1.5 * float(sector.height - 1) + 2.0))
+
+
+## Замкнутый контур гекса для draw_polyline (в Godot 4 полилиния не замыкается сама).
+static func _hex_outline_local(pts: PackedVector2Array) -> PackedVector2Array:
+	var out: PackedVector2Array = PackedVector2Array(pts)
+	if not pts.is_empty():
+		out.append(pts[0])
+	return out
+
 
 func _draw_grid() -> void:
 	if session == null or _grid == null:
@@ -755,23 +781,30 @@ func _draw_grid() -> void:
 		return
 	var world_seed: int = w.planet.seed_value if w.planet != null else 0
 	var px: float = _cell_px()
-	var size_now: Vector2 = Vector2(sector.width * px, sector.height * px)
+	var size_now: Vector2 = _sector_px_size(sector)
 	var origin: Vector2 = _sector_origin() - size_now * 0.5
 	var view: Rect2 = Rect2(Vector2.ZERO, gs.size)
 	var f: float = px / float(maxi(1, VisualAssets.tile_size(data)))
 
-	# --- 1) Тайлы: кэшированные текстуры 32x32, 3 вариации, маска краёв от соседей ---
+	# --- 1) Тайлы-гексы: шестиугольники HexGrid с цветом рельефа и вариацией ---
 	for y: int in range(sector.height):
 		for x: int in range(sector.width):
 			var c: SectorCell = sector.cell_at(x, y)
 			if c == null:
 				continue
-			var rect: Rect2 = Rect2(origin + Vector2(x, y) * px, Vector2(px, px))
+			var hex_center: Vector2 = origin + _hex_offset(x, y, px) + Vector2(px * sqrt(3.0) * 0.5, px)
+			var rect: Rect2 = Rect2(hex_center - Vector2(px, px), Vector2(px * 2.0, px * 2.0))
 			if not view.intersects(rect):
 				continue
 			var v: int = VisualAssets.variant_for(world_seed, x, y, sector_id)
-			var tex: Texture2D = VisualAssets.terrain_tile(data, c.terrain, v, VisualAssets.edge_mask(sector, x, y))
-			gs.draw_texture_rect(tex, rect, false)
+			var base: Color = VisualAssets.terrain_color(data, c.terrain)
+			if base == Color.WHITE or base == Color.BLACK:
+				base = Color("#7fa05a")
+			var shade: float = 0.94 + float(v) * 0.03
+			var fill: Color = Color(clampf(base.r * shade, 0.0, 1.0), clampf(base.g * shade, 0.0, 1.0), clampf(base.b * shade, 0.0, 1.0))
+			var pts: PackedVector2Array = HexGrid.polygon(hex_center, px * 0.98)
+			gs.draw_colored_polygon(pts, fill)
+			gs.draw_polyline(_hex_outline_local(pts), Color(0.05, 0.08, 0.14, 0.45), 1.0, true)
 
 	# --- 2) Объекты с тенью: ресурсы (дерево/руда), здания, поселения ---
 	var shadow: Texture2D = VisualAssets.shadow_texture(64, 24)
@@ -780,7 +813,7 @@ func _draw_grid() -> void:
 			var c2: SectorCell = sector.cell_at(x2, y2)
 			if c2 == null:
 				continue
-			var center: Vector2 = origin + Vector2(x2, y2) * px + Vector2(px, px) * 0.5
+			var center: Vector2 = origin + _hex_offset(x2, y2, px) + Vector2(px * sqrt(3.0) * 0.5, px)
 			if c2.resource != "":
 				var ratio: float = 0.0
 				if c2.max_amount > 0.0:
@@ -842,8 +875,16 @@ func _draw_grid() -> void:
 		var u: Unit = w.units[key] as Unit
 		if u == null or u.sector_id != sector_id:
 			continue
-		var pos: Vector2 = _unit_screen_pos(sector, u)
-		if not view.grow(px).has_point(pos):
+		var dts: float = clampf(get_process_delta_time(), 0.001, 0.1)
+		var target: Vector2 = _unit_screen_pos(sector, u)
+		# Плавность: спрайт экспоненциально догоняет расчётную позицию (тики идут 10/с,
+		# кадры — 60/с; без сглаживания шаг был виден рывками).
+		var vis: Vector2 = (_unit_vis.get(u.id, target) as Vector2).lerp(target, clampf(dts * 14.0, 0.0, 1.0))
+		if vis.distance_to(target) < 0.75:
+			vis = target
+		_unit_vis[u.id] = vis
+		var pos: Vector2 = vis
+		if not view.grow(px).has_point(target):
 			continue
 		var params: Dictionary = _colonist_params(u, world_seed)
 		var uspr: Texture2D = VisualAssets.colonist_sprite(params)
@@ -875,9 +916,13 @@ func _draw_grid() -> void:
 
 	_draw_weather(gs, cal, world_seed, view, night_f)
 
+	if _unit_vis.size() > 1024:
+		_unit_vis.clear()
+
 	# --- 7) Наложения: выделенная клетка, рамка, подсказка ---
 	if _selected.x >= 0:
-		gs.draw_rect(Rect2(origin + Vector2(_selected) * px, Vector2(px, px)), Color.WHITE, false, 2.0)
+		var sel_center: Vector2 = origin + _hex_offset(_selected.x, _selected.y, px) + Vector2(px * sqrt(3.0) * 0.5, px)
+		gs.draw_polyline(_hex_outline_local(HexGrid.polygon(sel_center, px * 1.02)), Color.WHITE, 2.0, true)
 	if _dragging:
 		var a: Vector2 = Vector2(minf(_drag_start.x, _drag_now.x), minf(_drag_start.y, _drag_now.y))
 		var b: Vector2 = Vector2(maxf(_drag_start.x, _drag_now.x), maxf(_drag_start.y, _drag_now.y))
@@ -1000,11 +1045,11 @@ func _screen_to_cell(pos: Vector2) -> Vector2i:
 	var sector: Sector = session.world.get_sector(sector_id)
 	if sector == null:
 		return Vector2i(-1, -1)
-	var px: float = _cell_px()
-	var size_now: Vector2 = Vector2(sector.width * px, sector.height * px)
-	var origin: Vector2 = _sector_origin() - size_now * 0.5
-	var local: Vector2 = pos - origin
-	var cell: Vector2i = Vector2i(int(floor(local.x / px)), int(floor(local.y / px)))
+	var s: float = _cell_px()
+	var origin: Vector2 = _sector_origin() - _sector_px_size(sector) * 0.5
+	var local: Vector2 = pos - origin - Vector2(s * sqrt(3.0) * 0.5, s)
+	# Точное обратное преобразование той же гекс-геометрии, что и в отрисовке.
+	var cell: Vector2i = HexGrid.axial_to_offset(HexGrid.from_pixel(local, s))
 	if cell.x < 0 or cell.y < 0 or cell.x >= sector.width or cell.y >= sector.height:
 		return Vector2i(-1, -1)
 	return cell

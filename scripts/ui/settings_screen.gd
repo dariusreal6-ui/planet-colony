@@ -25,6 +25,8 @@ var _faction_desc: Label = null
 var _faction_bonus: Label = null
 var _status: Label = null
 var _debug: CheckButton = null
+## Подсказки управления на глобальной карте.
+var _hints: CheckButton = null
 var _ui_scale: HSlider = null
 var _ui_scale_pct: Label = null
 var _key_buttons: Dictionary = {}
@@ -51,15 +53,29 @@ func _ready() -> void:
 	add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(620, 0)
+	panel.custom_minimum_size = Vector2(640, 0)
 	center.add_child(panel)
+
+	var outer: VBoxContainer = VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	panel.add_child(outer)
+
+	var title: Label = UiTheme.label("Настройки", 32, UiTheme.TEXT)
+	outer.add_child(title)
+
+	# Прокрутка: с настройками клавиш экран не влезает в небольшие окна —
+	# теперь содержимое прокручивается, а кнопки всегда видны внизу.
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(576, 430)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
 
 	var root: VBoxContainer = VBoxContainer.new()
 	root.add_theme_constant_override("separation", 14)
-	panel.add_child(root)
-
-	var title: Label = UiTheme.label("Настройки", 32, UiTheme.TEXT)
-	root.add_child(title)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(root)
 
 	# --- Звук ---
 	root.add_child(_section("Звук"))
@@ -75,6 +91,13 @@ func _ready() -> void:
 	root.add_child(_fullscreen)
 
 	_ui_scale = _add_ui_scale_slider(root, settings.ui_scale)
+
+	# --- Интерфейс ---
+	root.add_child(_section("Интерфейс"))
+	_hints = CheckButton.new()
+	_hints.text = "Показывать подсказки управления на глобальной карте"
+	_hints.button_pressed = settings.show_map_hints
+	root.add_child(_hints)
 
 	# --- Отладка ---
 	root.add_child(_section("Отладка"))
@@ -155,12 +178,18 @@ func _ready() -> void:
 	_refresh_key_buttons()
 
 	_status = UiTheme.label("", 14, UiTheme.TEXT_DIM)
-	root.add_child(_status)
+	outer.add_child(_status)
 
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
 	buttons.alignment = BoxContainer.ALIGNMENT_END
-	root.add_child(buttons)
+	outer.add_child(buttons)
+
+	var apply_btn: Button = UiTheme.button("Применить", 44)
+	apply_btn.custom_minimum_size = Vector2(160, 44)
+	apply_btn.focus_mode = Control.FOCUS_NONE
+	apply_btn.pressed.connect(_on_apply_pressed)
+	buttons.add_child(apply_btn)
 
 	var save_btn: Button = UiTheme.button("Сохранить", 44)
 	save_btn.custom_minimum_size = Vector2(180, 44)
@@ -322,7 +351,16 @@ func _sync_settings() -> void:
 	settings.fullscreen = _fullscreen.button_pressed
 	settings.ui_scale = clampf(float(_ui_scale.value), GameSettings.UI_SCALE_MIN, GameSettings.UI_SCALE_MAX)
 	settings.debug_mode = _debug.button_pressed
+	settings.show_map_hints = _hints.button_pressed
 	settings.nickname = _nickname.text
+
+
+func _on_apply_pressed() -> void:
+	# Применить к движку (звук, окно, масштаб), не записывая файл настроек.
+	_capture_action = ""
+	_sync_settings()
+	settings.apply()
+	_status.text = "Применено (файл не записан — «Сохранить» пишет на диск)"
 
 
 func _on_save_pressed() -> void:
