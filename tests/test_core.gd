@@ -741,7 +741,7 @@ static func _test_occupancy() -> bool:
 			into_occupied = true
 		if a.cell == b.cell:
 			share_bad = true
-	t.check(not waited_seen, "при вместимости 6 второй юнит не ждёт у занятой клетки")
+	t.check(not waited_seen, "при вместимости 200 второй юнит не ждёт у занятой клетки")
 	t.check(into_occupied, "юнит входит в клетку с другим колонистом и не вытесняет владельца")
 	t.check(share_bad, "два юнита могут стоять в одном гексе")
 	t.check(a.cell == Vector2i(2, 0), "юнит дошёл до общей клетки")
@@ -750,13 +750,15 @@ static func _test_occupancy() -> bool:
 	var shared: SectorCell = s1.cell_at_vec(a.cell)
 	t.check(shared.unit_ids.has(a.id) and shared.unit_ids.has(b.id) and shared.unit_ids.size() == 2, "оба юнита учтены в клетке")
 	t.equal(shared.occupant_id, b.id, "первый пришедший остаётся главным occupant_id")
-	# Заполняем клетку до шести: седьмой не входит, пока место не освободится.
+	# Заполняем клетку до 200: 201-й не входит, пока место не освободится.
 	var cap_cell: SectorCell = _make_flat_sector(2, 2).cell_at(0, 0)
-	for k: int in range(1, 7):
+	t.equal(data.max_units_per_cell(), 200, "config.json: max_units_per_cell == 200")
+	t.equal(SectorCell.MAX_UNITS_PER_CELL, 200, "SectorCell.MAX_UNITS_PER_CELL == 200")
+	for k: int in range(1, 201):
 		cap_cell.add_unit(k)
-	t.check(not cap_cell.can_unit_enter() and not cap_cell.add_unit(7), "седьмой юнит не входит в заполненный гекс")
+	t.check(not cap_cell.can_unit_enter() and not cap_cell.add_unit(201), "201-й юнит не входит в заполненный гекс (200)")
 	cap_cell.remove_unit(1)
-	t.check(cap_cell.can_unit_enter() and cap_cell.add_unit(7), "после ухода одного место для седьмого освобождается")
+	t.check(cap_cell.can_unit_enter() and cap_cell.add_unit(201), "после ухода одного место для 201-го освобождается")
 	# Здание и юниты сосуществуют: в здание можно войти, оно не вытесняется.
 	var bld: SectorCell = _make_flat_sector(2, 2).cell_at(0, 0)
 	bld.occupant_id = 77
@@ -776,7 +778,7 @@ static func _test_occupancy() -> bool:
 	t.check(sim2.movement.issue_move(w2, c1, Vector2i(4, 1)), "коридор: путь найден")
 	# Второй юнит встаёт в коридор уже после выдачи приказа — обхода нет.
 	var c2: Unit = w2.spawn_unit(1, 0, Vector2i(2, 1))
-	for extra: int in range(5):
+	for extra: int in range(199):
 		w2.spawn_unit(1, 0, Vector2i(2, 1))
 	# Сначала юнит доходит до клетки (1;1) перед занятой, затем ждёт и не входит в неё.
 	var reach: int = 0

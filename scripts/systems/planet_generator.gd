@@ -185,6 +185,16 @@ static func _pick_capital_sector(planet: Planet, rng: DetRng) -> int:
 
 
 ## Рельеф, высоты, проходимость, точки ресурсов сектора.
+## Игровой остров сектора: гекс радиуса min(w,h)/2 вокруг центра offset((w-1)/2,(h-1)/2).
+## Для 19x19 это ровно 271 клетка (1+3*9*10); клетки вне острова — вода/непроходимы.
+static func in_island(sector: Sector, x: int, y: int) -> bool:
+	if sector == null:
+		return false
+	var radius: int = mini(sector.width, sector.height) / 2
+	var center: Vector2i = HexGrid.offset_to_axial((sector.width - 1) / 2, (sector.height - 1) / 2)
+	return HexGrid.distance(HexGrid.offset_to_axial(x, y), center) <= radius
+
+
 static func _fill_sector(sector: Sector, rng: DetRng, data: GameData, settings: WorldGenSettings = null) -> void:
 	var gen: Dictionary = data.config.get("generation", {}) as Dictionary
 	var water_level: float = float(gen.get("water_level", 0.26))
@@ -223,6 +233,16 @@ static func _fill_sector(sector: Sector, rng: DetRng, data: GameData, settings: 
 				c.terrain = "mountain"
 			_apply_terrain(c, data)
 			sector.cells.append(c)
+
+	# Остров-гекс: в каждом секторе ровно 271 игровая клетка (радиус 9 от центра 19x19).
+	# Клетки вне острова — вода/непроходимы: ресурсы, норы, ягоды, золото, столица и старт
+	# размещаются только на острове; юниты не могут уйти за его пределы.
+	for mask_c: SectorCell in sector.cells:
+		if not in_island(sector, mask_c.x, mask_c.y):
+			mask_c.terrain = "water"
+			_apply_terrain(mask_c, data)
+			mask_c.clear_resource()
+			mask_c.weight = 1.0
 
 	# Точки ресурсов: тип ресурса только на подходящем рельефе, плотность зависит от биома.
 	var res_ids: Array[String] = data.resource_ids()

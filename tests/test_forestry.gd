@@ -337,7 +337,7 @@ static func _test_real_new_game_forestry() -> bool:
 		w.unlock_tech("forestry", 1)
 	t.check(w.has_tech("forestry", 1), "технология forestry открыта (как после исследования)")
 
-	var build_cell: Vector2i = TestEconomy._free_build_cell(w, home)
+	var build_cell: Vector2i = TestEconomy._free_build_cell(w, home, "sawmill")
 	t.check(build_cell.x >= 0, "найдена свободная клетка под лесопилку")
 	var wood_before: float = home.stock_of("wood")
 	var res: Dictionary = TestEconomy._enqueue_build(session, home, "sawmill", build_cell)

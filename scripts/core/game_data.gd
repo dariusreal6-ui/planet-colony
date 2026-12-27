@@ -284,7 +284,7 @@ func blocked_ticks() -> int:
 
 
 func max_units_per_cell() -> int:
-	return maxi(1, int((config.get("pathfinding", {}) as Dictionary).get("max_units_per_cell", 6)))
+	return maxi(1, int((config.get("pathfinding", {}) as Dictionary).get("max_units_per_cell", 200)))
 
 
 # ---------- Этап 5: потребности, рецепты, предметы, бой ----------

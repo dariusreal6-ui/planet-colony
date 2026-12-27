@@ -79,6 +79,8 @@ var _fill: DirectionalLight3D = null
 var _atmosphere = null
 ## Радиус острова в мировых координатах вида (для облаков/осадков).
 var _island_radius: float = 10.0
+## Радиус только текущего острова (без соседних): для стартового зума.
+var _island_radius_cur: float = 10.0
 ## Экран-владелец (только чтобы читать его GameSettings; мир не трогаем).
 var _screen_ref = null
 var _terrain_root: Node3D = null
@@ -92,6 +94,10 @@ var _sel_rings: Array[MeshInstance3D] = []
 ## Этап D: полупрозрачный призрак здания под курсором в режиме стройки.
 var _build_ghost: Node3D = null
 var _ghost_key: String = ""
+## Геометрия призрака (тип+valid+клетки footprint): при смене клеток/footprint
+## пересобираем модель/основание; _ghost_key остаётся "type:ok/bad" (тесты).
+var _ghost_geom_key: String = ""
+var _ghost_anchor: Vector3 = Vector3.ZERO
 var _building_ring: MeshInstance3D = null
 ## Этап R: плавающие подписи прогресса 1–100% над зданиями (building_id -> Label3D).
 var _progress_labels: Dictionary = {}
@@ -100,8 +106,9 @@ var show_progress_labels: bool = true
 ## Названия жил (Label3D "ResourceLabel"): можно скрыть из настроек отображения HUD.
 var resource_labels_visible: bool = true
 var _resource_labels: Array[Label3D] = []
-## Этап R: стартовый масштаб крупнее — гексы колонии занимают больше экрана.
-var _zoom: float = 13.5
+## Стартовый zoom подстраивается в rebuild по радиусу острова (16x16 было 13.5;
+## для 19x19/271 гекса — чуть дальше, чтобы остров хорошо читался).
+var _zoom: float = 15.0
 var _az: float = 0.7853982
 ## Наклон камеры (рад от горизонта); меняется СКМ-драгом по вертикали.
 var _elev: float = CAM_ELEV_DEFAULT
@@ -113,6 +120,9 @@ var _built_data: GameData = null
 var _world_ref: WorldState = null
 var _pick_sector: Sector = null
 var _struct_sig: Vector3i = Vector3i(-1, -1, -1)
+## Доп. сигнатура построек: тип/complete/footprint/cells — пересборка модели
+## при достройке/апгрейде/смене footprint, даже если число зданий не изменилось.
+var _struct_sig_extra: String = ""
 var _geo_cache: Dictionary = {}
 var _unit_mat: StandardMaterial3D = null
 var _head_mat: StandardMaterial3D = null
@@ -126,6 +136,8 @@ var _struct_smoke: Array[Dictionary] = []
 var _combat_flash: Dictionary = {}
 ## Накопленные детали поверхности (травинки/цветы/камешки) для MultiMesh.
 var _detail_items: Dictionary = {}
+## MultiMesh-узлы травы/цветов/камешков: LOD — скрываем на среднем/дальнем зуме.
+var _detail_nodes: Array[Node3D] = []
 ## Центры клеток суши (текущий сектор + соседние острова) в координатах вида:
 ## по ним атмосфера ставит облака и не даёт им свисать над водой/краем.
 var _land_tiles: Array[Vector3] = []
@@ -136,10 +148,29 @@ var _res_meshes: Dictionary = {}
 var _animal_root: Node3D = null
 var _animal_nodes: Dictionary = {}
 var _animal_disp: Dictionary = {}
+## Толпа >24 юнитов в клетке: детальные модели скрываются, рисуется один
+## MultiMesh из простых «плащей» (1 draw-call на всю клетку); выбранные юниты
+## остаются детальными, кольца/HP-полосы HUD работают по позициям симуляции.
+var _crowd_root: Node3D = null
+var _crowd_pool: Array[MeshInstance3D] = []
+var _crowd_cap_mesh: CapsuleMesh = null
+var _crowd_mats: Dictionary = {}
+var _crowd_slots: Array[Dictionary] = []
+var _selected_ids: Dictionary = {}
 ## Клетка ("sid:x:y") -> {group, stump, sid, cell, w, top_y, v} для дерево↔пень.
 var _wood_vis: Dictionary = {}
 ## Клетка -> {group, berries: Array, shown, sid, cell} для кустов (amount → ягоды).
 var _berry_vis: Dictionary = {}
+## Клетка ("sid:x:y") -> Node3D ресурса (дерево/пень/куст/руда/камень/золото):
+## прячем на клетках footprint здания.
+var _res_groups: Dictionary = {}
+## Клетка -> Node3D норы (скрываем на footprint).
+var _den_nodes: Dictionary = {}
+## Клетка footprint -> {anchor: Vector2i, size: int, type: String}.
+var _footprint_info: Dictionary = {}
+## Кэш материалов основания footprint: вид (stone/wood), верх/бок, вариант.
+var _footprint_mats: Dictionary = {}
+var _auto_zoom_done: bool = false
 
 func _ready() -> void:
 	own_world_3d = true
@@ -197,6 +228,14 @@ func _ready() -> void:
 	_animal_root = Node3D.new()
 	_animal_root.name = "Wildlife"
 	add_child(_animal_root)
+	_crowd_root = Node3D.new()
+	_crowd_root.name = "CrowdProxies"
+	add_child(_crowd_root)
+	_crowd_cap_mesh = CapsuleMesh.new()
+	_crowd_cap_mesh.radius = 0.068
+	_crowd_cap_mesh.height = 0.47
+	_crowd_cap_mesh.radial_segments = 6
+	_crowd_cap_mesh.rings = 3
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.size = _zoom
@@ -329,10 +368,14 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	for c: Node in _terrain_root.get_children():
 		c.queue_free()
 	_detail_items = {"blade": [], "flower": [], "pebble": []}
+	_detail_nodes.clear()
 	_land_tiles.clear()
 	_resource_labels.clear()
 	_wood_vis.clear()
 	_berry_vis.clear()
+	_res_groups.clear()
+	_den_nodes.clear()
+	_footprint_info.clear()
 	var n_island: int = 0
 	var acc: Vector3 = Vector3.ZERO
 	for y: int in range(sector.height):
@@ -343,6 +386,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_mid = (acc / float(maxi(n_island, 1)))
 	_mid.y = 0.0
 	_island_radius = 0.0
+	_island_radius_cur = 0.0
 	for y: int in range(sector.height):
 		for x: int in range(sector.width):
 			if not _in_island(sector, x, y):
@@ -353,6 +397,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 			var cw: Vector3 = _world_of(float(x), float(y)) - _mid
 			_island_radius = maxf(_island_radius, Vector2(cw.x, cw.z).length())
 			_add_column(x, y, c, cw, data, sid)
+	_island_radius_cur = _island_radius
 	# Этап F: единый рендер соседних гексов в мировых координатах.
 	# Смещение центра соседа = (hex_pos соседа - hex_pos текущего) * SPAN, в пикселях гекс-сетки.
 	for nb_id: int in sector.neighbors:
@@ -371,14 +416,17 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 				var nw: Vector3 = _world_of(float(nx), float(ny)) - _mid + shift
 				_island_radius = maxf(_island_radius, Vector2(nw.x, nw.z).length())
 				_add_column(nx, ny, nc, nw, data, nb.id)
-	# Норы зайцев (low-poly земляные холмики с тёмным входом) — текущий сектор и соседи.
-	for vsid: int in [sid] + sector.neighbors:
-		var vsec: Sector = session.world.get_sector(vsid)
-		if vsec == null:
-			continue
-		var vshift: Vector3 = _sector_shift(session.world, vsid)
-		for den: Dictionary in vsec.dens:
-			_add_den(vsec, den, vshift)
+	# Норы зайцев — на текущем острове (на соседних — только рельеф/деревья, чтобы
+	# не плодить сотни мелких объектов и держать FPS на 19x19).
+	for den: Dictionary in sector.dens:
+		_add_den(sector, den, Vector3.ZERO)
+	# Стартовый зум по размеру острова: 16x16 (радиус ~11–12) остаётся ~13.5,
+	# 19x19/271 гекс — чуть дальше, чтобы остров читался целиком по высоте.
+	if not _auto_zoom_done and _island_radius_cur > 0.0:
+		# Только текущий остров (соседи дают _island_radius ~41). Для 271 гекса
+		# радиус ~15.5 → зум ~14.3–15: остров виден по высоте, детали читаемы.
+		_zoom = clampf(maxf(13.5, _island_radius_cur * 0.92), 13.5, 16.0)
+		_auto_zoom_done = true
 	_build_ground_details()
 	_place_camera()
 	if _atmosphere != null:
@@ -425,10 +473,16 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData, cell
 			col.set_surface_override_material(1, PlanetTiles.side_material(c.terrain, sv))
 		_terrain_root.add_child(col)
 		# Рудные клетки — порода/кристаллы: траву и цветы на них не растим.
-		if ore_kind == "":
+		# На соседних островах (не текущий сектор) мелкую траву не плодим — экономия
+		# геометрии при 19x19 и сохранение бесшовного силуэта.
+		if ore_kind == "" and cell_sid == _built_sid:
 			_queue_ground_details(c, w, top_y, tv)
 	# Берри и лес рисуем и при amount<=0: пустой куст/пень (см. _add_resource).
-	if c.resource != "" and (c.amount > 0.0 or c.resource.find("wood") >= 0 or c.resource.find("berries") >= 0):
+	# На соседних островах — только деревья (лес): руды/ягоды/камни/золото и их
+	# подписи есть на текущем 271-гексном острове; соседи остаются бесшовным
+	# фоном без лишних draw-call'ов.
+	var allow_res: bool = (cell_sid == _built_sid) or c.resource.find("wood") >= 0
+	if allow_res and c.resource != "" and (c.amount > 0.0 or c.resource.find("wood") >= 0 or c.resource.find("berries") >= 0):
 		_add_resource(c, w, top_y, v, "%d:%d:%d" % [(cell_sid if cell_sid >= 0 else _built_sid), x, y])
 
 func _column_h_at(x: int, y: int, c: SectorCell, data: GameData) -> float:
@@ -447,6 +501,7 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 			g.add_child(ColonyArt.build_stump())
 			g.position = Vector3(w.x, top_y, w.z)
 			_terrain_root.add_child(g)
+			_res_groups[cell_key] = g
 			_wood_vis[cell_key] = {"group": g, "stump": true, "sid": _sid_from_key(cell_key), "cell": Vector2i(c.x, c.y), "w": w, "top_y": top_y, "v": v}
 			return
 		# Хвоя: три яруса (тёмный низ → светлая макушка) из кэшированных мешей/материалов.
@@ -473,6 +528,7 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 		_build_berry_into(g, c, cell_key)
 		g.position = Vector3(w.x, top_y, w.z)
 		_terrain_root.add_child(g)
+		_res_groups[cell_key] = g
 		return
 	elif _resource_kind(c.resource) != "":
 		# Железо / металлы / уголь: цветные кристаллические вкрапления + подпись.
@@ -510,6 +566,7 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 		g.add_child(nugget)
 	g.position = Vector3(w.x, top_y, w.z)
 	_terrain_root.add_child(g)
+	_res_groups[cell_key] = g
 
 
 func _sid_from_key(key: String) -> int:
@@ -585,6 +642,16 @@ func _sync_resource_visuals(world: WorldState) -> void:
 		if bg != null and is_instance_valid(bg):
 			bg.visible = true
 		_apply_berry_ratio(binfo, bcell)
+	# Ресурсы на клетках footprint зданий всегда скрыты (в т.ч. после tree↔stump
+	# или обновления ягод): платформа/модель занимают весь контур.
+	for wk: String in _wood_vis.keys():
+		var wg: Node3D = (_wood_vis[wk] as Dictionary).get("group") as Node3D
+		if wg != null and is_instance_valid(wg):
+			wg.visible = not _building_cells.has(wk)
+	for bk: String in _berry_vis.keys():
+		var bg2: Node3D = (_berry_vis[bk] as Dictionary).get("group") as Node3D
+		if bg2 != null and is_instance_valid(bg2):
+			bg2.visible = not _building_cells.has(bk)
 
 
 ## Нора: low-poly холмик с тёмным входом; вход повёрнут к камере.
@@ -601,6 +668,7 @@ func _add_den(sec: Sector, den: Dictionary, shift: Vector3) -> void:
 	g.position = Vector3(wp.x, ty + PlanetTiles.CAP_TOP_OFFSET, wp.z)
 	g.rotation.y = _az
 	_terrain_root.add_child(g)
+	_den_nodes["%d:%d:%d" % [sec.id, cell.x, cell.y]] = g
 
 
 ## Зайцы: sync по world.animals (id/cell/sector/hp/state), плавное перемещение
@@ -611,9 +679,8 @@ func _sync_wildlife(world: WorldState, sid: int, delta: float) -> void:
 	if sector == null:
 		return
 	var seen: Dictionary = {}
+	# Зайцы — только текущий сектор (соседние острова без мелкой фауны: FPS 19x19).
 	var sids: Array[int] = [sid]
-	for nb: int in sector.neighbors:
-		sids.append(nb)
 	for vsid: int in sids:
 		var vs: Sector = world.get_sector(vsid)
 		if vs == null:
@@ -851,7 +918,7 @@ func _refresh_resource_labels(world: WorldState = null) -> void:
 			if parts.size() == 3:
 				var sec: Sector = world.get_sector(int(parts[0]))
 				var cell: SectorCell = sec.cell_at(int(parts[1]), int(parts[2])) if sec != null else null
-				if cell == null or cell.occupant_kind == "building" or cell.resource == "" or cell.amount <= 0.0:
+				if cell == null or cell.occupant_kind == "building" or _building_cells.has(key) or cell.resource == "" or cell.amount <= 0.0:
 					vis = false
 		if lbl.visible != vis:
 			lbl.visible = vis
@@ -1030,6 +1097,16 @@ func _build_ground_details() -> void:
 		inst.material_override = mat
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_terrain_root.add_child(inst)
+		_detail_nodes.append(inst)
+
+
+## LOD мелкой травы: при zoom > 11.5 (обычный/дальний вид 19x19) миллионы
+## травинок не рисуем — остаются текстура плитки, деревья, тени. Вблизи — видны.
+func _update_detail_lod() -> void:
+	var show_small: bool = _zoom <= 11.5
+	for n: Node3D in _detail_nodes:
+		if n != null and is_instance_valid(n):
+			n.visible = show_small
 
 func _place_camera() -> void:
 	var d: float = 60.0
@@ -1038,6 +1115,7 @@ func _place_camera() -> void:
 	_cam.size = _zoom
 	_cam.position = Vector3(sin(az), 0.0, cos(az)) * (cos(elev) * d) + Vector3(0.0, sin(elev) * d, 0.0)
 	_cam.look_at(Vector3(0.0, 0.6, 0.0))
+	_update_detail_lod()
 	# Плоские надписи рудных плиток всегда лежат в плоскости гекса и читаются
 	# слева направо относительно текущего азимута камеры (см. _orient_resource_label).
 	_orient_resource_labels()
@@ -1060,9 +1138,11 @@ func orbit_by(dyaw: float, delev: float) -> void:
 
 
 func zoom_step(zoom_in: bool) -> void:
-	_zoom = clampf(_zoom * (0.88 if zoom_in else 1.14), 4.0, 26.0)
+	# 19x19/271 гекс: дальний обзор до 32 (весь остров в кадре), приближение до 4.
+	_zoom = clampf(_zoom * (0.88 if zoom_in else 1.14), 4.0, 32.0)
 	if _cam != null:
 		_cam.size = _zoom
+	_update_detail_lod()
 
 func _sync_structures(world: WorldState, sid: int) -> void:
 	var visible_sectors: Array[int] = [sid]
@@ -1076,6 +1156,8 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 	# Карта клеток зданий для визуального сдвига колонистов (вход в рудник/ратушу).
 	# Пересобираем каждый вызов: это дёшево и не зависит от сигнатуры перестройки.
 	_building_cells.clear()
+	_footprint_info.clear()
+	var sig_parts: PackedStringArray = PackedStringArray()
 	for cid: int in world.colonies:
 		var col0: Colony = world.colonies[cid] as Colony
 		if col0 != null and visible_sectors.has(col0.sector_id):
@@ -1085,19 +1167,46 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 				if eb != null and eb.exhausted:
 					n_exhausted += 1
 			for eb2: Building in col0.buildings:
-				if eb2 != null and eb2.sector_id == col0.sector_id:
+				if eb2 == null:
+					continue
+				var fc2: Array[Vector2i] = eb2.footprint_cells()
+				if fc2.is_empty():
+					fc2.append(eb2.cell)
+				var fsize2: int = maxi(1, maxi(int(eb2.get("footprint")), fc2.size()))
+				sig_parts.append("%d/%s/%s/%d/%s" % [eb2.id, eb2.type_id, str(eb2.complete), fsize2, str(fc2)])
+				for fk: Vector2i in fc2:
+					var fkey: String = "%d:%d:%d" % [eb2.sector_id, fk.x, fk.y]
+					_building_cells[fkey] = eb2.type_id
+					_footprint_info[fkey] = {"anchor": eb2.cell, "size": fsize2, "type": eb2.type_id}
+				if eb2.sector_id == col0.sector_id and not _building_cells.has("%d:%d:%d" % [eb2.sector_id, eb2.cell.x, eb2.cell.y]):
 					_building_cells["%d:%d:%d" % [eb2.sector_id, eb2.cell.x, eb2.cell.y]] = eb2.type_id
 			var ckey: String = "%d:%d:%d" % [col0.sector_id, col0.cell.x, col0.cell.y]
 			if not _building_cells.has(ckey):
 				_building_cells[ckey] = "__colony"
+	# Ресурсы/ягоды/норы на ВСЕХ клетках footprint скрываем (платформа/модель
+	# занимают весь контур; ничего не торчит сквозь основание).
+	for rk: String in _res_groups.keys():
+		var rg: Node3D = _res_groups[rk] as Node3D
+		if rg != null and is_instance_valid(rg):
+			var hide_r: bool = _building_cells.has(rk)
+			if rg.visible == hide_r:
+				rg.visible = not hide_r
+	for dk: String in _den_nodes.keys():
+		var dn: Node3D = _den_nodes[dk] as Node3D
+		if dn != null and is_instance_valid(dn):
+			var hide_d: bool = _building_cells.has(dk)
+			if dn.visible == hide_d:
+				dn.visible = not hide_d
 	# Надписи руд исчезают, когда на гексе стоит здание (в т.ч. рудник) или
 	# ресурс истощён; при снятии/восстановлении — возвращаются.
 	_refresh_resource_labels(world)
 	var sig := Vector3i(n_colonies, n_buildings, n_exhausted)
-	if sig == _struct_sig:
+	var sig_extra: String = "|".join(sig_parts)
+	if sig == _struct_sig and sig_extra == _struct_sig_extra:
 		_update_progress_labels(world)
 		return
 	_struct_sig = sig
+	_struct_sig_extra = sig_extra
 	_progress_labels.clear()
 	_struct_rotors.clear()
 	_struct_smoke.clear()
@@ -1108,22 +1217,22 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 		if col == null or not visible_sectors.has(col.sector_id):
 			continue
 		var cs: Sector = world.get_sector(col.sector_id)
-		var shift: Vector3 = _sector_shift(world, col.sector_id)
-		# Стартовой ратуши больше нет: городской центр — это здание town_hall (после
-		# улучшения склада), оно рисуется в общем цикле зданий ниже. Пока ратуши нет,
-		# на якорной клетке колонии ничего не строим.
 		for b: Building in col.buildings:
-			if b.sector_id != col.sector_id:
+			if b == null or b.sector_id != col.sector_id:
 				continue
-			var bw: Vector3 = _world_of(float(b.cell.x), float(b.cell.y)) - _mid + shift
-			var bm := _make_building_mesh(b.type_id, b.complete)
-			bm.position = Vector3(bw.x, _column_h(cs, b.cell.x, b.cell.y, _built_data) * STEP, bw.z)
-			if b.exhausted:
-				_tint_exhausted(bm)
-			_struct_root.add_child(bm)
-			_collect_struct_fx(bm)
+			var cells: Array[Vector2i] = b.footprint_cells()
+			if cells.is_empty():
+				cells.append(b.cell)
+			var wrap: Node3D = _compose_footprint_building(world, cs, b.sector_id, b.type_id, cells, b.cell, b.complete, b.exhausted, false)
+			_struct_root.add_child(wrap)
+			var bm: Node3D = wrap.get_meta("model", null) as Node3D
+			if bm != null:
+				_collect_struct_fx(bm)
 			# Этап R + P2-4: подписи прогресса крупнее (~1.8x), выше крыш и флагов,
 			# с плотной тёмной обводкой, чтобы не сливаться с моделью.
+			var cw: Vector3 = wrap.get_meta("center_world", Vector3.ZERO) as Vector3
+			var base_y: float = float(wrap.get_meta("base_y", cw.y))
+			var scf: float = float(wrap.get_meta("model_scale", 1.0))
 			var lbl: Label3D = Label3D.new()
 			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			lbl.no_depth_test = true
@@ -1133,10 +1242,142 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			lbl.outline_modulate = Color("0c1620")
 			lbl.modulate = Color("ffe28a")
 			lbl.render_priority = 8
-			lbl.position = Vector3(bw.x, _column_h(cs, b.cell.x, b.cell.y, _built_data) * STEP + ColonyArt.label_lift(b.type_id), bw.z)
+			lbl.position = Vector3(cw.x, base_y + ColonyArt.label_lift(b.type_id) * scf, cw.z)
 			_struct_root.add_child(lbl)
 			_progress_labels[b.id] = lbl
 	_update_progress_labels(world)
+
+
+## Масштаб модели по числу клеток footprint (1→1.0 … 6→1.72).
+func _footprint_scale(size: int) -> float:
+	match clampi(size, 1, 6):
+		2: return 1.18
+		3: return 1.32
+		4: return 1.45
+		5: return 1.56
+		6: return 1.72
+	return 1.0
+
+
+func _is_wood_footprint(type_id: String) -> bool:
+	for k: String in ["farm", "sawmill", "tailor", "cookhouse", "tavern", "warehouse", "hunter"]:
+		if type_id.find(k) >= 0:
+			return true
+	return false
+
+
+## Материал основания footprint: каменная/деревянная площадка с лёгким
+## шахматным оттенком по клеткам; верх использует вершинные цвета column_mesh.
+func _footprint_material(kind: String, top: bool, variant: int = 0) -> StandardMaterial3D:
+	var key: String = "fp|%s|%s|%d" % [kind, "top" if top else "side", variant if top else 0]
+	if _footprint_mats.has(key):
+		return _footprint_mats[key] as StandardMaterial3D
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	if kind == "wood":
+		m.albedo_color = Color("866a44") if variant == 0 else Color("775c3a")
+		if not top:
+			m.albedo_color = Color("4c3a27")
+		m.roughness = 0.9
+	else:
+		m.albedo_color = Color("8f8c7b") if variant == 0 else Color("807e6f")
+		if not top:
+			m.albedo_color = Color("5c6062")
+		m.roughness = 0.94
+	m.metallic = 0.0
+	if top:
+		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = true
+	_footprint_mats[key] = m
+	return m
+
+
+## Собрать визуал здания на footprint: 
+##  - для footprint>1: площадка из настоящих hex-колонн PlanetTiles по ВСЕМ клеткам
+##    на единой высоте (max верх + 0.045) — без дыр, с бортиком-скосами; под
+##    низкими клетками — каменный/деревянный цоколь до рельефа;
+##  - модель по центроиду клеток, масштабирована по размеру footprint (1→1.0 … 6→1.72);
+##  - для footprint=1 — как раньше (модель на клетке, без площадки).
+## ghost=true — обёртка ставится в позицию для _build_ghost (y = base+0.035),
+## дети смещены относительно неё (тесты ждут _build_ghost.position у клетки).
+func _compose_footprint_building(world: WorldState, cs: Sector, sid: int, type_id: String, cells: Array[Vector2i], anchor_cell: Vector2i, complete: bool, exhausted: bool, ghost: bool) -> Node3D:
+	var wrap: Node3D = Node3D.new()
+	wrap.name = "BuildingRoot"
+	var shift: Vector3 = _sector_shift(world, sid)
+	var pts: Array[Vector3] = []
+	var tops: Array[float] = []
+	var sum: Vector3 = Vector3.ZERO
+	for cc: Vector2i in cells:
+		var cp: Vector3 = _world_of(float(cc.x), float(cc.y)) - _mid + shift
+		var ty: float = 0.0
+		if cs != null and cc.x >= 0 and cc.y >= 0 and cc.x < cs.width and cc.y < cs.height:
+			ty = _column_h(cs, cc.x, cc.y, _built_data) * STEP
+		pts.append(cp)
+		tops.append(ty)
+		sum += cp
+	var n: int = maxi(pts.size(), 1)
+	var centroid: Vector3 = Vector3(sum.x / float(n), 0.0, sum.z / float(n))
+	var max_top: float = 0.0
+	var min_top: float = 1e9
+	for ty2: float in tops:
+		max_top = maxf(max_top, ty2)
+		min_top = minf(min_top, ty2)
+	var size: int = maxi(cells.size(), 1)
+	var scf: float = _footprint_scale(size)
+	var plat_top: float = max_top + 0.045
+	var base_y: float = plat_top if size > 1 else max_top
+	var anchor_world: Vector3 = Vector3(centroid.x, (base_y + 0.035) if ghost else 0.0, centroid.z)
+	wrap.position = anchor_world
+	if size > 1:
+		var kind: String = "wood" if _is_wood_footprint(type_id) else "stone"
+		var top_mesh_y: float = plat_top - PlanetTiles.CAP_TOP_OFFSET
+		for i: int in range(pts.size()):
+			var cp2: Vector3 = pts[i]
+			var tile_top: float = tops[i]
+			var bot: float = minf(tile_top - 0.05, top_mesh_y - 0.06)
+			var pm := MeshInstance3D.new()
+			pm.mesh = PlanetTiles.column_mesh(top_mesh_y, bot)
+			var vvar: int = (abs(int(cells[i].x) + int(cells[i].y)) + i) % 2
+			pm.set_surface_override_material(0, _footprint_material(kind, true, vvar))
+			pm.set_surface_override_material(1, _footprint_material(kind, false, 0))
+			pm.position = Vector3(cp2.x - anchor_world.x, 0.0, cp2.z - anchor_world.z)
+			wrap.add_child(pm)
+		# низкие декоративные столбики-ограничители по углам двора (2 шт.) — читается
+		# как обжитой двор, а не «висящая» плита. Не перекрывают модель.
+		var edge_a: Vector3 = pts[0] + Vector3(-0.62, 0.0, 0.42)
+		for pi: int in range(mini(2, pts.size())):
+			var bp: Vector3 = pts[(pi + 1) % pts.size()]
+			var post_p: Vector3 = Vector3((pts[0].x + bp.x) * 0.5, 0.0, (pts[0].z + bp.z) * 0.5)
+			var post := MeshInstance3D.new()
+			post.mesh = _res_post_mesh()
+			post.material_override = _footprint_material(kind, false, 0)
+			post.position = Vector3(post_p.x - anchor_world.x, plat_top - anchor_world.y, post_p.z - anchor_world.z)
+			post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			wrap.add_child(post)
+	var bm: Node3D = _make_building_mesh(type_id, complete)
+	bm.scale = Vector3.ONE * scf
+	bm.position = Vector3(0.0, base_y - anchor_world.y + 0.004, 0.0)
+	wrap.add_child(bm)
+	if exhausted:
+		_tint_exhausted(bm)
+	wrap.set_meta("model", bm)
+	wrap.set_meta("model_scale", scf)
+	wrap.set_meta("base_y", base_y)
+	wrap.set_meta("center_world", Vector3(centroid.x, base_y, centroid.z))
+	wrap.set_meta("footprint_cells", cells)
+	return wrap
+
+
+func _res_post_mesh() -> Mesh:
+	if _res_meshes.has("fp_post"):
+		return _res_meshes["fp_post"] as Mesh
+	var cm: CylinderMesh = CylinderMesh.new()
+	cm.top_radius = 0.035
+	cm.bottom_radius = 0.045
+	cm.height = 0.20
+	cm.radial_segments = 6
+	cm.rings = 1
+	_res_meshes["fp_post"] = cm
+	return cm
 
 
 ## Собрать ссылки на анимируемые части только что созданного здания.
@@ -1275,6 +1516,9 @@ func _update_atmosphere(delta: float) -> void:
 func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: float = 0.016) -> void:
 	_world_ref = world
 	_screen_ref = screen
+	_selected_ids.clear()
+	for sel_v: Variant in selected:
+		_selected_ids[int(sel_v)] = true
 	if _built_sid != sid:
 		rebuild(screen.session, sid, screen.data)
 	var sector: Sector = world.get_sector(sid)
@@ -1287,6 +1531,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 	_sync_resource_visuals(world)
 	_sync_wildlife(world, sid, delta)
 	_animate_structures()
+	_crowd_slots.clear()
 	_update_atmosphere(delta)
 	var seen: Dictionary = {}
 	for uid: int in world.units:
@@ -1325,6 +1570,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 			ring.visible = true
 			ring_idx += 1
 	_sel_ring.visible = ring_idx > 0
+	_apply_crowd_proxies()
 
 
 ## Кольцо номер index: первое уже создано в _ready, остальные — его копии для группы.
@@ -1361,14 +1607,27 @@ func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) ->
 		var off_b: Vector3 = _unit_cell_offset(u.sector_id, nc)
 		var h1: float = _column_h(us, nc.x, nc.y, _built_data)
 		target = Vector3(lerpf(wa.x + off_a.x, wb.x + off_b.x, frac), lerpf(h0, h1, frac) * STEP, lerpf(wa.z + off_a.z, wb.z + off_b.z, frac))
-	# Этап D: несколько колонистов одного гекса расходятся по кольцу, чтобы не сливаться в одну фигурку.
+	# До 200 колонистов на клетке: детерминированная спираль «золотого угла» в
+	# пределах радиуса 0.64 (внутри апотемы гекса 0.866), а не одно кольцо.
+	# При большой толпе фигурки чуть уменьшаются (до 0.64), чтобы читались
+	# индивидуально; выбор/кольца/HP-полосы HUD используют симуляционные позиции.
 	var here: SectorCell = us.cell_at_vec(u.cell)
+	var crowd_scale: float = 1.0
 	if here != null and here.unit_ids.size() > 1:
+		var n_here: int = here.unit_ids.size()
 		var slot: int = here.unit_ids.find(u.id)
-		if slot >= 0:
-			var ang: float = TAU * float(slot) / float(here.unit_ids.size())
-			target.x += cos(ang) * 0.23
-			target.z += sin(ang) * 0.23
+		if slot < 0:
+			slot = int(absi(u.id)) % n_here
+		var sfrac: float = (float(slot) + 0.5) / float(n_here)
+		var rad: float = 0.64 * sqrt(sfrac)
+		var ang: float = float(slot) * 2.39996323 + float(absi(u.id) % 7) * 0.11
+		target.x += cos(ang) * rad
+		target.z += sin(ang) * rad
+		crowd_scale = lerpf(1.0, 0.70, clampf((float(n_here) - 8.0) / 192.0, 0.0, 1.0))
+	node.scale = Vector3.ONE * crowd_scale
+	var crowded: bool = here != null and here.unit_ids.size() > 24
+	var detailed_ok: bool = (not crowded) or _selected_ids.has(u.id)
+	node.visible = detailed_ok
 	var key: int = u.id
 	var cur: Vector3 = target
 	if _disp_pos.has(key):
@@ -1385,6 +1644,11 @@ func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) ->
 	var eq: Dictionary = u.equipment if u.equipment != null else {}
 	var variant: int = int(absi(u.id) * 7 + 3) % 24
 	var look_sig: String = "%s|%s|%s|%s|%s|%d" % [role, String(eq.get("weapon", "")), String(eq.get("armour", "")), String(eq.get("tool", "")), String(eq.get("headwear", "")), variant]
+	if not detailed_ok:
+		# Толпа: детальную модель не показываем; вместо неё — простой «плащ» в
+		# общем MultiMesh (1 draw-call на клетку). Выбранный юнит остаётся детальным.
+		_crowd_slots.append({"pos": cur, "scale": crowd_scale, "color": _crowd_color(role, variant)})
+		return
 	if not node.has_meta("colony_look") or String(node.get_meta("colony_look")) != look_sig:
 		ColonyArt.populate_colonist(node, role, variant, eq)
 		node.set_meta("colony_look", look_sig)
@@ -1412,13 +1676,95 @@ func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) ->
 	_animate_unit(node, u, role, moving, sleeping_now, fighting)
 
 
+## Цвет простого «плаща» толпы по роли (в духе одежды колонистов).
+func _crowd_color(role: String, variant: int) -> Color:
+	match role:
+		"builder":
+			return Color("c46a3b")
+		"farmer":
+			return Color("71864a")
+		"scientist":
+			return Color("d9d5c3")
+		"miner":
+			return Color("3b4c65")
+		"artisan":
+			return Color("a07a4c")
+		"porter":
+			return Color("8a6a48")
+		"cook":
+			return Color("b9a67e")
+		"healer":
+			return Color("b7c6bd")
+	return Color("8d7a5e").lerp(Color("b09a72"), float(variant % 5) / 4.0)
+
+
+## Материал простого «плаща» толпы (кэш по цвету роли).
+func _crowd_material(c: Color) -> StandardMaterial3D:
+	var key: String = c.to_html(false)
+	if _crowd_mats.has(key):
+		return _crowd_mats[key] as StandardMaterial3D
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	# Простые «плащи» толпы — unshaded, чтобы 200 фигурок читались силуэтами
+	# и не терялись в тенях; цвет — по роли (как одежда колонистов).
+	m.albedo_color = c.lightened(0.08)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.roughness = 0.9
+	_crowd_mats[key] = m
+	return m
+
+
+## Простые меши для толпы (>24 юнитов в клетке): пул лёгких капсул-«плащей»
+## (одна капсула на юнита, без деталей) — до 200 штук; выбранные юниты остаются
+## детальными моделями, кольца/HP-полосы HUD не трогаем.
+func _apply_crowd_proxies() -> void:
+	if _crowd_root == null or _crowd_cap_mesh == null:
+		return
+	var n: int = mini(_crowd_slots.size(), 256)
+	for i: int in range(n):
+		var s: Dictionary = _crowd_slots[i]
+		var sc: float = float(s.get("scale", 0.64))
+		var pos: Vector3 = s.get("pos", Vector3.ZERO) as Vector3
+		var mi: MeshInstance3D = null
+		if i < _crowd_pool.size():
+			mi = _crowd_pool[i]
+		else:
+			mi = MeshInstance3D.new()
+			mi.mesh = _crowd_cap_mesh
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_crowd_root.add_child(mi)
+			_crowd_pool.append(mi)
+		mi.material_override = _crowd_material(s.get("color", Color("9c8b72")) as Color)
+		mi.position = pos + Vector3(0.0, 0.27 * sc, 0.0)
+		mi.scale = Vector3.ONE * sc
+		mi.visible = true
+	for j: int in range(n, _crowd_pool.size()):
+		_crowd_pool[j].visible = false
+
+
 ## Визуальный сдвиг колониста на клетке здания (не меняет u.cell/симуляцию).
 func _unit_cell_offset(sid: int, cell: Vector2i) -> Vector3:
 	if cell.x < 0 or cell.y < 0:
 		return Vector3.ZERO
 	var k: String = "%d:%d:%d" % [sid, cell.x, cell.y]
 	if _building_cells.has(k):
-		return ColonyArt.unit_offset(String(_building_cells[k]))
+		var t: String = String(_building_cells[k])
+		var base_off: Vector3 = ColonyArt.unit_offset(t)
+		var info: Dictionary = _footprint_info.get(k, {}) as Dictionary
+		var fsize: int = int(info.get("size", 1))
+		if fsize > 1:
+			# У многоcелочного здания модель крупнее: отодвигаем фигурку ко входу
+			# наружу от центра (масштабируем штатный offset), а с крайних клеток —
+			# ещё и по направлению от anchor-клетки, чтобы не стоять внутри модели.
+			var sc: float = _footprint_scale(fsize)
+			var anchored: Vector3 = base_off * (sc * 1.12)
+			var anchor: Vector2i = info.get("anchor", cell) as Vector2i
+			if anchor != cell:
+				var dv: Vector3 = _world_of(float(cell.x), float(cell.y)) - _world_of(float(anchor.x), float(anchor.y))
+				var flat: Vector3 = Vector3(dv.x, 0.0, dv.z)
+				if flat.length_squared() > 0.0004:
+					anchored += flat.normalized() * 0.62
+			return anchored
+		return base_off
 	# Клетка ресурса (дерево/камень/золото): дерево/глыба стоит в центре гекса и
 	# перекрывает фигурку. Визуально ставим колониста чуть спереди-справа — так
 	# видны и сборщик, и его анимация работы. Симуляция по-прежнему в центре клетки.
@@ -1647,7 +1993,11 @@ func set_resource_labels_visible(flag: bool) -> void:
 
 
 ## Этап D: показать/скрыть проекцию стройки. valid=false — красный призрак (нельзя ставить).
-func set_build_preview(type_id: String, cell: Vector2i, valid: bool) -> void:
+## Многоcелочные здания: кнопка/HUD могут передать готовые cells (b.cells /
+## BuildingFootprint.cells_for) 4-м аргументом; если не переданы — footprint
+## берётся из buildings.json (BuildingFootprint.size_of), призрак занимает все
+## клетки: основание + модель в масштабе footprint.
+func set_build_preview(type_id: String, cell: Vector2i, valid: bool, cells: Array = []) -> void:
 	if _build_ghost == null:
 		return
 	if type_id == "" or cell.x < 0 or _pick_sector == null or _built_data == null:
@@ -1656,25 +2006,60 @@ func set_build_preview(type_id: String, cell: Vector2i, valid: bool) -> void:
 	if not _in_island(_pick_sector, cell.x, cell.y) or _pick_sector.cell_at_vec(cell) == null:
 		_build_ghost.visible = false
 		return
+	var fcells: Array[Vector2i] = []
+	for v: Variant in cells:
+		if v is Vector2i:
+			fcells.append(v as Vector2i)
+	if fcells.is_empty():
+		var fsize: int = BuildingFootprint.size_of(_built_data, type_id)
+		fcells = BuildingFootprint.cells_for(cell, fsize, _pick_sector)
+		if fcells.is_empty():
+			fcells.append(cell)
 	var key: String = "%s:%s" % [type_id, "ok" if valid else "bad"]
-	if key != _ghost_key:
+	var geom_key: String = "%s|%s" % [key, str(fcells)]
+	if key != _ghost_key or geom_key != _ghost_geom_key:
 		for old: Node in _build_ghost.get_children():
 			_build_ghost.remove_child(old)
 			old.queue_free()
-		# Призрак стройки — полная модель здания в полупрозрачной зелёной/красной заливке:
-		# так игрок видит, что именно и куда ставит (раньше был общий домик/плита).
-		var preview: Node3D = _make_building_mesh(type_id, true)
+		# Призрак стройки — полная модель в полупрозрачной зелёной/красной заливке
+		# + основание footprint (если клеток > 1), чтобы игрок видел весь контур.
+		var preview: Node3D = _compose_footprint_building(_world_ref, _pick_sector, _built_sid, type_id, fcells, cell, true, false, true)
+		_ghost_anchor = preview.position
+		preview.position = Vector3.ZERO
 		_tint_ghost(preview, valid)
 		_build_ghost.add_child(preview)
 		_ghost_key = key
-	var h: float = _column_h(_pick_sector, cell.x, cell.y, _built_data)
-	_build_ghost.position = _world_of(float(cell.x), float(cell.y)) - _mid + Vector3(0.0, h * STEP + 0.035, 0.0)
+		_ghost_geom_key = geom_key
+	_build_ghost.position = _ghost_anchor
 	_build_ghost.visible = true
+
+
+## Публичный API для HUD-архитектора: призрак многоcелочного здания по готовому
+## списку клеток (Building.cells / BuildingFootprint.cells_for). Порядок
+## аргументов гибкий: (cells, type_id[, valid]) или (type_id, cells[, valid]).
+func set_build_preview_footprint(a: Variant, b: Variant, valid: bool = true) -> void:
+	var type_id: String = ""
+	var cells_arr: Array = []
+	if a is String:
+		type_id = String(a)
+		if b is Array:
+			cells_arr = b as Array
+	else:
+		if a is Array:
+			cells_arr = a as Array
+		type_id = String(b)
+	var fcells: Array[Vector2i] = []
+	for v: Variant in cells_arr:
+		if v is Vector2i:
+			fcells.append(v as Vector2i)
+	var center: Vector2i = fcells[0] if not fcells.is_empty() else Vector2i(-1, -1)
+	set_build_preview(type_id, center, valid, fcells)
 
 
 func clear_build_preview() -> void:
 	if _build_ghost != null:
 		_build_ghost.visible = false
+		_ghost_geom_key = ""
 
 
 ## Этап D: голубое кольцо вокруг выбранного здания (0 — снять выделение).
@@ -1685,7 +2070,12 @@ func set_selected_building(world: WorldState, building_id: int) -> void:
 	if b == null or b.sector_id != _built_sid or _built_data == null:
 		_building_ring.visible = false
 		return
-	var c: SectorCell = _pick_sector.cell_at_vec(b.cell) if _pick_sector != null else null
+	var fcells: Array[Vector2i] = b.footprint_cells()
+	if fcells.size() > 1:
+		# Многоcелочное выделение: HUD/экономика обводят все клетки footprint;
+		# маленькое локальное кольцо в центре только путало бы — скрываем его.
+		_building_ring.visible = false
+		return
 	var h: float = _column_h(_pick_sector, b.cell.x, b.cell.y, _built_data) if _pick_sector != null else 1.0
 	var w: Vector3 = _world_of(float(b.cell.x), float(b.cell.y)) - _mid
 	_building_ring.position = Vector3(w.x, h * STEP + 0.07, w.z)

@@ -4,8 +4,8 @@
     "sector_count": 7
   },
   "sector": {
-    "width": 16,
-    "height": 16
+    "width": 19,
+    "height": 19
   },
   "tick": {
     "rate": 10,
@@ -30,7 +30,7 @@
     "climb_cost_penalty": 0.5,
     "diagonal": true,
     "blocked_ticks": 3,
-    "max_units_per_cell": 6
+    "max_units_per_cell": 200
   },
   "generation": {
     "water_level": 0.26,

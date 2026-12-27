@@ -523,29 +523,15 @@ func _do_build(command: Command) -> Dictionary:
 	if fail != "":
 		return {"ok": false, "reason": fail}
 	var cell: Vector2i = command.target_cell
-	var sector: Sector = world.get_sector(colony.sector_id)
-	if sector == null:
-		return {"ok": false, "reason": "no sector"}
-	var c: SectorCell = sector.cell_at_vec(cell)
-	if c == null or not c.passable:
-		return {"ok": false, "reason": "bad cell"}
-	if type_id == "mine":
-		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal" and c.resource != "gold":
-			return {"ok": false, "reason": "mine requires ore hex"}
-		if c.amount <= 0.0:
-			return {"ok": false, "reason": "ore depleted"}
-	if not c.is_free():
-		return {"ok": false, "reason": "cell occupied"}
-	var radius: int = int(entry.get("radius", 4))
-	if maxi(absi(cell.x - colony.cell.x), absi(cell.y - colony.cell.y)) > radius:
-		return {"ok": false, "reason": "out of colony radius"}
+	# Многоcелочная проверка: все клетки footprint — в острове/сетке, проходимы, свободны,
+	# без живых ресурсов (кроме центра-руды рудника); радиус колонии — по центру.
+	var place_reason: String = BuildingFootprint.placement_reason(world, colony, type_id, cell, 0)
+	if place_reason != "":
+		return {"ok": false, "reason": place_reason}
 	var cost: Dictionary = entry.get("cost", {}) as Dictionary
 	if not colony.pay(cost):
 		return {"ok": false, "reason": "not enough resources"}
 	var building: Building = world.add_building(colony, type_id, colony.sector_id, cell, float(entry.get("work", 0.0)))
-	if c.is_free():
-		c.occupant_id = building.id
-		c.occupant_kind = "building"
 	# Рецепт по умолчанию (например, ферма -> grow_food).
 	var default_recipe: String = String(entry.get("default_recipe", ""))
 	if default_recipe != "" and building.recipe_id == "":
@@ -593,14 +579,41 @@ func _do_upgrade_building(command: Command) -> Dictionary:
 	if fail != "":
 		return {"ok": false, "reason": fail}
 	var cost: Dictionary = target_entry.get("cost", {}) as Dictionary
+	if not colony.can_afford(cost):
+		return {"ok": false, "reason": "not enough resources"}
+	# Многоcелочность: ратуша (6) шире склада (2) — дополнительные клетки должны быть
+	# свободны (без юнитов/зданий/жил); старые клетки склада разрешены. Проверяем до оплаты.
+	var up_reason: String = BuildingFootprint.upgrade_reason(world, colony, b, target_type)
+	if up_reason != "":
+		return {"ok": false, "reason": up_reason}
 	if not colony.pay(cost):
 		return {"ok": false, "reason": "not enough resources"}
 	var work_need: float = float(target_entry.get("work", 0.0))
 	var task: WorkTask = world.add_work_task(WorkTask.CONSTRUCT, colony.id, b.cell, work_need, b, colony.sector_id, command.player)
 	task.kind = WorkTask.UPGRADE_BUILDING
 	task.upgrade_to = target_type
+	# Резервируем все клетки целевого footprint сразу (доп. клетки больше не занять).
+	var sector: Sector = world.get_sector(b.sector_id)
+	var old_cells: Array[Vector2i] = BuildingFootprint.building_cells(b)
+	var target_size: int = clampi(int(target_entry.get("footprint", 1)), 1, BuildingFootprint.MAX_SIZE)
+	var new_cells: Array[Vector2i] = BuildingFootprint.cells(b.cell, target_size, sector)
+	if sector != null:
+		for old_pos: Vector2i in old_cells:
+			if not new_cells.has(old_pos):
+				var oc: SectorCell = sector.cell_at_vec(old_pos)
+				if oc != null and oc.occupant_id == b.id:
+					oc.occupant_id = 0
+					oc.occupant_kind = ""
+					oc.entry_blocked = false
+		for pos: Vector2i in new_cells:
+			var c2: SectorCell = sector.cell_at_vec(pos)
+			if c2 != null:
+				c2.occupant_id = b.id
+				c2.occupant_kind = "building"
+	b.footprint = target_size
+	b.cells = new_cells
 	var assigned: int = _assign_workers(command.unit_ids, task, b.cell, target_entry)
-	return {"ok": true, "reason": "", "building_id": b.id, "task_id": task.id, "to": target_type, "workers": assigned}
+	return {"ok": true, "reason": "", "building_id": b.id, "task_id": task.id, "to": target_type, "workers": assigned, "footprint": target_size}
 
 
 ## Если у всех колонистов игрока ещё все приоритеты равны нулю (новая партия), первый заказ
@@ -1450,10 +1463,18 @@ func _do_dismantle_building(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "not_owner"}
 	if not b.complete:
 		return {"ok": false, "reason": "not built"}
+	for key: Variant in world.work_tasks.keys():
+		var tw: WorkTask = world.work_tasks[key] as WorkTask
+		if tw != null and tw.kind == WorkTask.UPGRADE_BUILDING and tw.building == b:
+			return {"ok": false, "reason": "upgrade in progress"}
 	var sector: Sector = world.get_sector(b.sector_id)
-	var c: SectorCell = sector.cell_at_vec(b.cell) if sector != null else null
-	if c != null and not c.unit_ids.is_empty():
-		return {"ok": false, "reason": "workers inside"}
+	var cells_all: Array[Vector2i] = BuildingFootprint.building_cells(b)
+	# Юнит в любой клетке footprint (в т.ч. дальней) блокирует снос.
+	if sector != null:
+		for pos: Vector2i in cells_all:
+			var cc: SectorCell = sector.cell_at_vec(pos)
+			if cc != null and not cc.unit_ids.is_empty():
+				return {"ok": false, "reason": "workers inside"}
 	var entry: Dictionary = data.building_entry(b.type_id)
 	var cost: Dictionary = entry.get("cost", {}) as Dictionary
 	var refunded: Dictionary = {}
@@ -1465,11 +1486,14 @@ func _do_dismantle_building(command: Command) -> Dictionary:
 			refunded[rid] = back
 	colony.buildings.erase(b)
 	world.buildings.erase(b.id)
-	if c != null:
-		c.occupant_id = 0
-		c.occupant_kind = ""
-		c.entry_blocked = false
-	return {"ok": true, "reason": "", "building_id": b.id, "type_id": b.type_id, "refunded": refunded}
+	if sector != null:
+		for pos2: Vector2i in cells_all:
+			var c2: SectorCell = sector.cell_at_vec(pos2)
+			if c2 != null and c2.occupant_id == b.id:
+				c2.occupant_id = 0
+				c2.occupant_kind = ""
+				c2.entry_blocked = false
+	return {"ok": true, "reason": "", "building_id": b.id, "type_id": b.type_id, "refunded": refunded, "cells": cells_all}
 
 
 ## Перенос готового своего здания на свободную клетку в радиусе колонии.
@@ -1487,43 +1511,44 @@ func _do_move_building(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "not_owner"}
 	if not b.complete:
 		return {"ok": false, "reason": "not built"}
+	for key0: Variant in world.work_tasks.keys():
+		var tw0: WorkTask = world.work_tasks[key0] as WorkTask
+		if tw0 != null and tw0.kind == WorkTask.UPGRADE_BUILDING and tw0.building == b:
+			return {"ok": false, "reason": "upgrade in progress"}
 	var sector: Sector = world.get_sector(b.sector_id)
 	if sector == null:
 		return {"ok": false, "reason": "no sector"}
 	var old_cell: Vector2i = b.cell
 	var new_cell: Vector2i = command.target_cell
-	if new_cell == old_cell:
-		return {"ok": false, "reason": "same cell"}
-	var entry: Dictionary = data.building_entry(b.type_id)
-	var radius: int = int(entry.get("radius", 4))
-	if maxi(absi(new_cell.x - colony.cell.x), absi(new_cell.y - colony.cell.y)) > radius:
-		return {"ok": false, "reason": "out of colony radius"}
-	var old_c: SectorCell = sector.cell_at_vec(old_cell)
-	if old_c != null and not old_c.unit_ids.is_empty():
-		return {"ok": false, "reason": "workers inside"}
-	var c: SectorCell = sector.cell_at_vec(new_cell)
-	if c == null or not c.passable:
-		return {"ok": false, "reason": "bad cell"}
-	if not c.is_free() or c.entry_blocked:
-		return {"ok": false, "reason": "cell occupied"}
-	if c.resource != "" and c.amount > 0.0:
-		return {"ok": false, "reason": "resources on cell"}
-	# Снимаем старую occupancy и занимаем новую клетку.
-	if old_c != null:
-		old_c.occupant_id = 0
-		old_c.occupant_kind = ""
-		old_c.entry_blocked = false
-	c.occupant_id = b.id
-	c.occupant_kind = "building"
-	c.entry_blocked = false
+	# Проверка ВСЕХ новых клеток footprint (старые клетки b разрешены, но юнитов в них нет)
+	# и всех старых клеток на юнитов; при отказе мир не меняется.
+	var mv_reason: String = BuildingFootprint.move_reason(world, colony, b, new_cell)
+	if mv_reason != "":
+		return {"ok": false, "reason": mv_reason}
+	var old_cells: Array[Vector2i] = BuildingFootprint.building_cells(b)
+	var new_cells: Array[Vector2i] = BuildingFootprint.cells(new_cell, b.footprint, sector)
+	# Снимаем старую occupancy со всех старых клеток и занимаем все новые.
+	for old_pos: Vector2i in old_cells:
+		var oc: SectorCell = sector.cell_at_vec(old_pos)
+		if oc != null and oc.occupant_id == b.id:
+			oc.occupant_id = 0
+			oc.occupant_kind = ""
+			oc.entry_blocked = false
+	for new_pos: Vector2i in new_cells:
+		var nc: SectorCell = sector.cell_at_vec(new_pos)
+		if nc != null:
+			nc.occupant_id = b.id
+			nc.occupant_kind = "building"
+			nc.entry_blocked = false
 	b.cell = new_cell
+	b.cells = new_cells
 	# Работники, привязанные к старому месту, теряют приказ (очередь/патруль не трогаем
 	# у тех, кто просто шёл мимо): система расписания сама отправит их к новому месту.
 	for key: Variant in world.units.keys():
 		var u: Unit = world.units[key] as Unit
 		if u == null:
 			continue
-		if u.order_task_id == b.id or (u.auto_order and u.order_cell == old_cell):
+		if u.order_task_id == b.id or (u.auto_order and old_cells.has(u.order_cell)):
 			u.clear_orders()
 	# У готового здания задач стройки нет, но на всякий случай синхронизируем ссылки.
 	for key2: Variant in world.work_tasks.keys():
@@ -1531,7 +1556,8 @@ func _do_move_building(command: Command) -> Dictionary:
 		if tw != null and tw.building == b:
 			tw.cell = new_cell
 	return {"ok": true, "reason": "", "building_id": b.id, "type_id": b.type_id,
-		"from": [old_cell.x, old_cell.y], "to": [new_cell.x, new_cell.y]}
+		"from": [old_cell.x, old_cell.y], "to": [new_cell.x, new_cell.y],
+		"cells": new_cells}
 
 
 # ---------------------------------------------------------------- Этап 6: query_actions (меню ПКМ)

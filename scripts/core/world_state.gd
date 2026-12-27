@@ -293,7 +293,10 @@ func add_work_task(kind: String, colony_id: int, cell: Vector2i, work_required: 
 
 
 ## Создать стройплощадку здания в колонии (без оплаты — оплата в команде).
-func add_building(colony: Colony, type_id: String, sector_id: int, cell: Vector2i, work_required: float) -> Building:
+## Добавить здание. footprint/cells берутся из buildings.json (1..6) и считаются
+## BuildingFootprint от центра cell (можно передать готовые cells). Все клетки footprint
+## помечаются occupant_id=building.id / occupant_kind="building" (центр тоже).
+func add_building(colony: Colony, type_id: String, sector_id: int, cell: Vector2i, work_required: float, cells_in: Array = []) -> Building:
 	var b: Building = Building.new()
 	b.id = next_building_id
 	next_building_id += 1
@@ -304,10 +307,28 @@ func add_building(colony: Colony, type_id: String, sector_id: int, cell: Vector2
 	b.work_required = maxf(work_required, 0.0)
 	b.complete = b.work_required <= 0.0
 	var be: Dictionary = GameData.get_instance().building_entry(type_id)
+	b.footprint = clampi(int(be.get("footprint", 1)), 1, BuildingFootprint.MAX_SIZE)
+	var sector: Sector = get_sector(sector_id)
+	if not cells_in.is_empty():
+		b.cells.clear()
+		for p: Variant in cells_in:
+			b.cells.append(p as Vector2i)
+		b.footprint = maxi(b.footprint, b.cells.size())
+	else:
+		b.cells = BuildingFootprint.cells(cell, b.footprint, sector)
+	if b.cells.is_empty():
+		b.cells.append(cell)
 	b.worker_slots = maxi(1, int(be.get("worker_slots", 1)))
 	b.storage_slots = maxi(0, int(be.get("storage_slots", 1)))
 	buildings[b.id] = b
 	colony.buildings.append(b)
+	# Занимаем все клетки footprint (центральная — тоже). Юниты на клетках остаются.
+	if sector != null:
+		for pos: Vector2i in b.cells:
+			var c: SectorCell = sector.cell_at_vec(pos)
+			if c != null:
+				c.occupant_id = b.id
+				c.occupant_kind = "building"
 	return b
 
 
@@ -649,7 +670,7 @@ func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = nul
 func max_units_per_cell(data: GameData = null) -> int:
 	if data == null:
 		data = GameData.get_instance()
-	return data.max_units_per_cell() if data != null else 6
+	return data.max_units_per_cell() if data != null else 200
 
 
 ## Спавн колониста: поля из colonists.json (type_id), стартовые навыки из colonists.json.
@@ -834,6 +855,11 @@ func player_state_hash(player_id: int) -> int:
 			lines.append("b %d %s %d:%d done=%d w=%.4f/%.4f recipe=%s status=%s" % [
 				b.id, b.type_id, b.cell.x, b.cell.y, 1 if b.complete else 0,
 				b.work_done, b.work_required, b.recipe_id, b.idle_reason])
+			# Многоcелочность: footprint и список клеток входят в состояние.
+			var fp_parts: PackedStringArray = PackedStringArray()
+			for fp_cell: Vector2i in BuildingFootprint.building_cells(b):
+				fp_parts.append("%d:%d" % [fp_cell.x, fp_cell.y])
+			lines.append("b_footprint %d fp=%d cells=%s" % [b.id, b.footprint, ",".join(fp_parts)])
 	lines.append("techs " + canonical(_player_techs(player_id)))
 	lines.append("research " + canonical(research.get(player_id, {}) as Dictionary))
 	lines.append("research_queue " + canonical(research_queue.get(player_id, []) as Array))

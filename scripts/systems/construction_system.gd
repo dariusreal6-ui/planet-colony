@@ -101,6 +101,28 @@ func _finish_task(world: WorldState, task: WorkTask) -> void:
 			ub.recipe_progress = 0.0
 			ub.exhausted = false
 			ub.work_required = task.work_required
+			# Многоcелочность: footprint/клетки целевого типа (доп. клетки уже
+			# зарезервированы на старте апгрейда; здесь синхронизируем и помечаем).
+			var target_size: int = clampi(int(be.get("footprint", 1)), 1, BuildingFootprint.MAX_SIZE)
+			var up_sector: Sector = world.get_sector(ub.sector_id)
+			var old_cells: Array[Vector2i] = BuildingFootprint.building_cells(ub)
+			var new_cells: Array[Vector2i] = BuildingFootprint.cells(ub.cell, target_size, up_sector)
+			if up_sector != null:
+				for old_pos: Vector2i in old_cells:
+					if not new_cells.has(old_pos):
+						var oc: SectorCell = up_sector.cell_at_vec(old_pos)
+						if oc != null and oc.occupant_id == ub.id:
+							oc.occupant_id = 0
+							oc.occupant_kind = ""
+							oc.entry_blocked = false
+				for pos: Vector2i in new_cells:
+					var nc: SectorCell = up_sector.cell_at_vec(pos)
+					if nc != null:
+						nc.occupant_id = ub.id
+						nc.occupant_kind = "building"
+						nc.entry_blocked = false
+			ub.footprint = target_size
+			ub.cells = new_cells
 		var b2: Building = task.building
 		if b2 != null:
 			b2.complete = true

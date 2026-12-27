@@ -33,7 +33,8 @@ func _process(delta: float) -> void:
 	# Пульс обводки/рамка drag — 30 Гц; статичные полосы прогресса — 15 Гц (плавности
 	# достаточно, а нагрузка на 2D-перерисовку вдвое ниже).
 	var interval: float = 1.0 / 30.0
-	if screen == null or (screen._selected_building_id == 0 and not screen._dragging):
+	var preview_active: bool = screen != null and (String(screen._target_mode).begins_with("build_") or String(screen._target_mode) == "move_building")
+	if screen == null or (screen._selected_building_id == 0 and not screen._dragging and not preview_active):
 		interval = 1.0 / 15.0
 	if _acc < interval:
 		return
@@ -74,6 +75,10 @@ func _needs_draw() -> bool:
 	if world == null:
 		return false
 	if screen._selected_building_id != 0 and world.get_building(screen._selected_building_id) != null:
+		return true
+	# v15: превью footprint стройки/переноса (2D-подсветка всех клеток).
+	var tm: String = String(screen._target_mode)
+	if (tm.begins_with("build_") or tm == "move_building") and screen._hover_cell.x >= 0:
 		return true
 	# Полосы прогресса: только если включены в настройках и камера достаточно близко.
 	if not progress_enabled() or reveal_alpha() <= 0.01:
@@ -128,11 +133,13 @@ func _draw() -> void:
 			if b == null or b.sector_id != screen.sector_id:
 				continue
 			_draw_building_progress(v3, world, b, zscale, alpha)
-	# 2) Обводка выбранного здания.
+# 2) Обводка выбранного здания.
 	if screen._selected_building_id != 0:
 		var sel_b: Building = world.get_building(screen._selected_building_id)
 		if sel_b != null and sel_b.sector_id == screen.sector_id:
 			_draw_building_outline(v3, world, sel_b, zscale)
+	# 2.5) v15: превью footprint стройки / переноса — ВСЕ клетки (зелёные/красные).
+	_draw_footprint_preview(v3, world, zscale)
 	# 3) Рамка drag-выделения (только в 3D-виде; в 2D-фолбэке её рисует _draw_grid).
 	if screen._dragging and screen._target_mode == "":
 		_draw_drag_rect()
@@ -237,24 +244,140 @@ func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float, 
 	draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.96, 0.99, 0.98, alpha))
 
 
-func _draw_building_outline(v3, world: WorldState, b: Building, zscale: float) -> void:
-	# Обводка по ШЕСТИГРАННОМУ контуру клетки выбранного здания (проекция гекса).
-	var pts: PackedVector2Array = v3.cell_hex_screen(world, screen.sector_id, b.cell)
-	if pts.size() < 6:
+## v15: клетки выбранного здания — ВСЕ cells footprint (b.cells из ядра; fallback — центр).
+func _building_cells(v3, world: WorldState, b: Building) -> Array[Vector2i]:
+	if screen != null and screen.has_method("_building_cells"):
+		return screen._building_cells(b) as Array[Vector2i]
+	var out: Array[Vector2i] = [b.cell]
+	return out
+
+
+## Экранные шестиугольники для набора клеток (только валидно спроецированные).
+func _hex_list(v3, world: WorldState, cells: Array[Vector2i]) -> Array:
+	var out: Array = []
+	for c: Vector2i in cells:
+		var pts: PackedVector2Array = v3.cell_hex_screen(world, screen.sector_id, c)
+		if pts.size() >= 6:
+			out.append(pts)
+	return out
+
+
+## Внешний контур объединения гексов: рёбра, встречающиеся один раз (общие внутренние
+## рёбра соседних клеток отбрасываются).
+func _boundary_edges(hexes: Array) -> Array:
+	var edges: Dictionary = {}
+	for hp: Variant in hexes:
+		var pts: PackedVector2Array = hp as PackedVector2Array
+		for i: int in range(6):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[(i + 1) % 6]
+			var ka: String = "%d,%d" % [roundi(a.x * 2.0), roundi(a.y * 2.0)]
+			var kb: String = "%d,%d" % [roundi(b.x * 2.0), roundi(b.y * 2.0)]
+			var key: String = (ka + "|" + kb) if ka < kb else (kb + "|" + ka)
+			if edges.has(key):
+				edges[key]["count"] = int(edges[key]["count"]) + 1
+			else:
+				edges[key] = {"a": a, "b": b, "count": 1}
+	var out: Array = []
+	for v: Variant in edges.values():
+		if int((v as Dictionary)["count"]) == 1:
+			out.append(v)
+	return out
+
+
+## Заливка всех гексов + внешний контур объединения + маркеры углов.
+func _draw_hex_union(hexes: Array, fill: Color, glow: Color, main_col: Color, inner: Color, glow_w: float, main_w: float, dots: float, dot_col: Color, dot_r: float) -> void:
+	if hexes.is_empty():
+		return
+	for hp: Variant in hexes:
+		draw_colored_polygon(hp as PackedVector2Array, fill)
+	var edges: Array = _boundary_edges(hexes)
+	for e: Variant in edges:
+		var ed: Dictionary = e as Dictionary
+		var a: Vector2 = ed["a"] as Vector2
+		var b: Vector2 = ed["b"] as Vector2
+		if glow_w > 0.0:
+			draw_line(a, b, glow, glow_w, true)
+		draw_line(a, b, main_col, main_w, true)
+		draw_line(a, b, inner, 1.0, true)
+	if dots > 0.0:
+		var seen: Dictionary = {}
+		for e2: Variant in edges:
+			var ed2: Dictionary = e2 as Dictionary
+			for pv: Vector2 in [ed2["a"] as Vector2, ed2["b"] as Vector2]:
+				var pk: String = "%d,%d" % [roundi(pv.x * 2.0), roundi(pv.y * 2.0)]
+				if seen.has(pk):
+					continue
+				seen[pk] = true
+				draw_circle(pv, dots, Color(0.02, 0.05, 0.07, 0.86))
+				draw_circle(pv, dot_r, dot_col)
+
+
+## Обводка выбранного здания: мятная заливка и пульсирующий контур ВСЕХ клеток footprint.
+func _draw_building_outline(v3, world: WorldState, b: Building, _zscale: float) -> void:
+	var cells: Array[Vector2i] = _building_cells(v3, world, b)
+	var hexes: Array = _hex_list(v3, world, cells)
+	if hexes.is_empty():
 		return
 	var pulse: float = 0.5 + 0.5 * sin(_time * 4.2)
-	var closed: PackedVector2Array = pts.duplicate()
-	closed.append(pts[0])
-	# Лёгкая мятная заливка выбранной клетки + внешнее свечение + основной контур.
-	draw_colored_polygon(pts, Color(HudFx.C_MINT, 0.09 + 0.07 * pulse))
-	draw_polyline(closed, Color(HudFx.C_MINT, 0.16 + 0.10 * pulse), 7.0 + 1.6 * pulse, true)
+	var fill: Color = Color(HudFx.C_MINT, 0.085 + 0.065 * pulse)
 	var cc: Color = HudFx.C_MINT.lerp(Color("#eafffa"), 0.22 + 0.34 * pulse)
-	draw_polyline(closed, Color(cc, 0.95), 2.6, true)
-	draw_polyline(closed, Color(1.0, 1.0, 1.0, 0.24 + 0.22 * pulse), 1.0, true)
-	# Вершины-маркеры по 6 углам гекса (пульсируют, показывают выбранную клетку).
-	for pt: Vector2 in pts:
-		draw_circle(pt, 4.4 + 0.9 * pulse, Color(0.02, 0.05, 0.07, 0.86))
-		draw_circle(pt, 2.5 + 0.6 * pulse, cc)
+	_draw_hex_union(hexes,
+		fill,
+		Color(HudFx.C_MINT, 0.16 + 0.10 * pulse),
+		Color(cc, 0.95),
+		Color(1.0, 1.0, 1.0, 0.24 + 0.22 * pulse),
+		7.0 + 1.6 * pulse, 2.6,
+		4.4 + 0.9 * pulse, cc, 2.5 + 0.6 * pulse)
+
+
+## v15: 2D-подсветка footprint в режиме стройки/move: ВСЕ клетки зелёные (можно)
+## или красные (занято/вне острова/ресурс/вне радиуса/не хватает материалов и т.п.).
+## 3D-призрак остаётся один в центре; истина валидности — BuildingFootprint.
+func _draw_footprint_preview(v3, world: WorldState, _zscale: float) -> void:
+	if screen == null or world == null or screen._hover_cell.x < 0:
+		return
+	var tm: String = String(screen._target_mode)
+	if tm == "" or not (tm.begins_with("build_") or tm == "move_building"):
+		return
+	var center: Vector2i = screen._hover_cell
+	var cells: Array[Vector2i] = []
+	var valid: bool = false
+	if tm.begins_with("build_"):
+		var type_id: String = tm.trim_prefix("build_")
+		cells = screen._footprint_cells(center, type_id) as Array[Vector2i]
+		valid = bool(screen._build_preview_valid(type_id, center))
+	elif tm == "move_building":
+		if screen._moving_building_id == 0:
+			return
+		var mb: Building = world.get_building(screen._moving_building_id)
+		if mb == null:
+			return
+		cells = screen._footprint_cells(center, mb.type_id) as Array[Vector2i]
+		valid = String(screen._building_move_reason(mb, center)) == ""
+	if cells.is_empty():
+		return
+	var hexes: Array = _hex_list(v3, world, cells)
+	if hexes.is_empty():
+		return
+	var pulse: float = 0.5 + 0.5 * sin(_time * 4.6)
+	# Зелёный — можно строить/перенести; красный — хотя бы одна клетка footprint невалидна.
+	var base: Color = Color("#86e6a6") if valid else Color("#e86f5e")
+	var fill: Color = Color(base, 0.15 + 0.07 * pulse)
+	var glow: Color = Color(base, 0.20 + 0.10 * pulse)
+	var main_col: Color = Color(base.lightened(0.22), 0.96)
+	var inner: Color = Color(1.0, 1.0, 1.0, 0.34 + 0.12 * pulse)
+	_draw_hex_union(hexes, fill, glow, main_col, inner, 7.0 + 1.6 * pulse, 2.8, 4.2 + 0.8 * pulse, base.lightened(0.35), 2.4 + 0.5 * pulse)
+	# Метка центра footprint (простой ромб; без sci-fi-символики).
+	var cpts: PackedVector2Array = v3.cell_hex_screen(world, screen.sector_id, center)
+	if cpts.size() >= 6:
+		var cc0: Vector2 = Vector2.ZERO
+		for p: Vector2 in cpts:
+			cc0 += p
+		cc0 /= float(cpts.size())
+		var rr: float = 5.0 + 1.0 * pulse
+		draw_colored_polygon(PackedVector2Array([cc0 + Vector2(0, -rr), cc0 + Vector2(rr, 0), cc0 + Vector2(0, rr), cc0 + Vector2(-rr, 0)]), Color(0.02, 0.05, 0.07, 0.85))
+		draw_colored_polygon(PackedVector2Array([cc0 + Vector2(0, -rr * 0.62), cc0 + Vector2(rr * 0.62, 0), cc0 + Vector2(0, rr * 0.62), cc0 + Vector2(-rr * 0.62, 0)]), main_col)
 
 
 # ---------------------------------------------------------------- Дикая природа (2D-маркеры)

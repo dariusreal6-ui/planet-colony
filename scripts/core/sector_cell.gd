@@ -19,9 +19,9 @@ var weight: float = 1.0
 ## Занятость клетки (юнит или здание). 0 — свободна.
 var occupant_id: int = 0
 var occupant_kind: String = ""
-## Этап D: в клетке может стоять до 6 юнитов; они же могут входить в здание.
+## Этап D: в клетке может стоять до MAX_UNITS_PER_CELL юнитов; они же могут входить в здание.
 ## Для здания occupant_id/occupant_kind хранят само здание, unit_ids — вошедших юнитов.
-const MAX_UNITS_PER_CELL: int = 6
+const MAX_UNITS_PER_CELL: int = 200
 var unit_ids: Array[int] = []
 ## Исчерпанный рудник закрыт для входа новых юнитов; вышедшие могут покинуть клетку.
 var entry_blocked: bool = false

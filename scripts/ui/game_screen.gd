@@ -646,6 +646,166 @@ func _selected_own_building() -> Building:
 	return b
 
 
+# ---------------------------------------------------------------- v15: footprint / 271 / лимит 200
+
+const FOOTPRINT_PATH: String = "res://scripts/core/building_footprint.gd"
+
+var _footprint_script: GDScript = null
+
+
+func _fp_script() -> GDScript:
+	if _footprint_script == null and ResourceLoader.exists(FOOTPRINT_PATH):
+		_footprint_script = load(FOOTPRINT_PATH) as GDScript
+	return _footprint_script
+
+
+func _has_prop(obj: Object, prop: String) -> bool:
+	if obj == null:
+		return false
+	for p: Dictionary in obj.get_property_list():
+		if String(p.get("name", "")) == prop:
+			return true
+	return false
+
+
+func _to_cells(raw: Variant) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if raw is Array:
+		for v: Variant in (raw as Array):
+			if v is Vector2i:
+				out.append(v as Vector2i)
+			elif v is Vector2:
+				out.append(Vector2i(roundi((v as Vector2).x), roundi((v as Vector2).y)))
+	return out
+
+
+## Сколько гексов занимает здание данного типа (data/buildings.json -> footprint, 1..6).
+func _footprint_size(type_id: String) -> int:
+	if data == null:
+		return 1
+	var e: Dictionary = data.building_entry(type_id)
+	var n: int = int(e.get("footprint", 1))
+	return clampi(n, 1, 6)
+
+
+## Запасная форма (совпадает с контрактом BuildingFootprint; используется только если
+## core-модуль ещё не загружен — после интеграции всегда работает реальный API).
+func _footprint_offsets_fallback(n: int) -> Array:
+	match clampi(n, 1, 6):
+		1:
+			return [Vector2i(0, 0)]
+		2:
+			return [Vector2i(0, 0), Vector2i(1, 0)]
+		3:
+			return [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)]
+		4:
+			return [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 1)]
+		5:
+			return [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	return [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, -1)]
+
+
+## Все клетки footprint для центра cell (центр первым). Использует BuildingFootprint.cells_for;
+## если модуль недоступен — детерминированную запасную форму.
+func _footprint_cells(center: Vector2i, type_id: String) -> Array[Vector2i]:
+	if center.x < 0:
+		return []
+	var n: int = _footprint_size(type_id)
+	var fp: GDScript = _fp_script()
+	if fp != null and fp.has_method("cells_for"):
+		var sec: Sector = session.world.get_sector(sector_id) if session != null else null
+		var res: Variant = fp.call("cells_for", center, n, sec)
+		if res is Array and not (res as Array).is_empty():
+			return _to_cells(res)
+	if fp != null and fp.has_method("cells"):
+		var sec2: Sector = session.world.get_sector(sector_id) if session != null else null
+		var res2: Variant = fp.call("cells", center, n, sec2)
+		if res2 is Array and not (res2 as Array).is_empty():
+			return _to_cells(res2)
+	var sec3: Sector = session.world.get_sector(sector_id) if session != null else null
+	var out: Array[Vector2i] = []
+	for off: Vector2i in _footprint_offsets_fallback(n):
+		var c: Vector2i = center + off
+		if sec3 != null and sec3.cell_at_vec(c) == null:
+			continue
+		out.append(c)
+	return out
+
+
+## Все занятые зданием клетки: из b.cells (ядро), иначе — центр + footprint по типу.
+func _building_cells(b: Building) -> Array[Vector2i]:
+	if b == null:
+		return []
+	if _has_prop(b, "cells"):
+		var raw: Variant = b.get("cells")
+		var cols: Array[Vector2i] = _to_cells(raw)
+		if not cols.is_empty():
+			return cols
+	return _footprint_cells(b.cell, b.type_id)
+
+
+func _building_at_cell(cell: Vector2i) -> Building:
+	if session == null or cell.x < 0:
+		return null
+	var sec: Sector = session.world.get_sector(sector_id)
+	if sec == null:
+		return null
+	var c: SectorCell = sec.cell_at_vec(cell)
+	if c == null or c.occupant_kind != "building":
+		return null
+	return session.world.get_building(c.occupant_id)
+
+
+## Причина, по которой нельзя построить type_id с центром cell ("" — можно).
+## Все клетки footprint проверяет BuildingFootprint.placement_reason — тот же код,
+## что использует CommandProcessor._do_build (синхронизировано с ядром).
+func _build_preview_reason(type_id: String, cell: Vector2i) -> String:
+	var colony: Colony = _colony_for_build()
+	if colony == null or data == null or session == null:
+		return "no colony"
+	var fp: GDScript = _fp_script()
+	if fp != null and fp.has_method("placement_reason"):
+		return String(fp.call("placement_reason", session.world, colony, type_id, cell, 0))
+	# Fallback до появления core-модуля: одиночная клетка.
+	var entry: Dictionary = data.building_entry(type_id)
+	if entry.is_empty():
+		return "unknown building"
+	var sector: Sector = session.world.get_sector(sector_id)
+	if sector == null:
+		return "no sector"
+	var c: SectorCell = sector.cell_at_vec(cell)
+	if c == null or not c.passable or not c.is_free():
+		return "bad cell"
+	if maxi(absi(cell.x - colony.cell.x), absi(cell.y - colony.cell.y)) > int(entry.get("radius", 4)):
+		return "out of colony radius"
+	if not colony.can_afford(entry.get("cost", {}) as Dictionary):
+		return "not enough resources"
+	if type_id == "mine":
+		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal" and c.resource != "gold":
+			return "mine requires ore hex"
+		if c.amount <= 0.0:
+			return "ore depleted"
+	var tech: String = String(entry.get("requires_tech", ""))
+	if tech != "" and not session.world.has_tech(tech, LOCAL_PLAYER):
+		return "tech required"
+	return ""
+
+
+## Причина, по которой нельзя улучшить здание (например склад→ратуша): проверка
+## дополнительных клеток footprint через BuildingFootprint.upgrade_reason.
+func _upgrade_block_reason(b: Building) -> String:
+	if b == null or session == null:
+		return ""
+	var fp: GDScript = _fp_script()
+	if fp != null and fp.has_method("upgrade_reason"):
+		var col: Colony = session.world.get_colony(b.colony_id)
+		if col == null:
+			return "no colony"
+		var to: String = String(data.building_entry(b.type_id).get("upgrade_to", "town_hall"))
+		return String(fp.call("upgrade_reason", session.world, col, b, to))
+	return ""
+
+
 func _move_reason_text(reason: String) -> String:
 	match reason:
 		"workers inside":
@@ -666,16 +826,45 @@ func _move_reason_text(reason: String) -> String:
 			return "чужое здание"
 		"no building":
 			return "здание не найдено"
+		"no colony":
+			return "нет колонии"
+		"no sector":
+			return "сектор не найден"
+		"unknown building":
+			return "неизвестное здание"
+		"mine requires ore hex":
+			return "рудник ставится только на рудный гекс"
+		"ore depleted":
+			return "месторождение истощено"
+		"not enough resources":
+			return "не хватает материалов"
+		"tech required":
+			return "нужна технология"
+		"not buildable":
+			return "это здание нельзя построить"
+		"town_hall exists":
+			return "в колонии уже есть ратуша"
+		"upgrade in progress":
+			return "улучшение уже идёт"
+		"upgrade not ready":
+			return "здание ещё не готово к улучшению"
 	return reason if reason != "" else "неизвестная причина"
 
 
 ## Причина, по которой перенос в клетку невозможен ("" — можно). Зеркало проверок
 ## CommandProcessor._do_move_building для призрака/подсказки; истина — в команде.
+## v15: мультигексовые здания — проверка через BuildingFootprint.move_reason (все клетки).
 func _building_move_reason(b: Building, cell: Vector2i) -> String:
 	if b == null:
 		return "no building"
 	if not b.complete:
 		return "not built"
+	var fp: GDScript = _fp_script()
+	if fp != null and fp.has_method("move_reason"):
+		var colony: Colony = session.world.get_colony(b.colony_id)
+		if colony == null or colony.owner != LOCAL_PLAYER:
+			return "not_owner"
+		return String(fp.call("move_reason", session.world, colony, b, cell))
 	if cell == b.cell:
 		return "same cell"
 	var colony: Colony = session.world.get_colony(b.colony_id)
@@ -3136,7 +3325,7 @@ func _tile_lines_for(cell: Vector2i) -> Array[String]:
 	var animals_here: Array[Dictionary] = session.world.animals_at(sector_id, cell)
 	var den_here: Dictionary = session.world.den_at(sector_id, cell)
 	var pass_txt: String = "проходима" if c.passable else "непроходима"
-	if b == null and rid == "" and animals_here.is_empty() and den_here.is_empty():
+	if b == null and rid == "" and animals_here.is_empty() and den_here.is_empty() and c.unit_ids.is_empty():
 		# Пустая клетка: кратко «Равнина · проходима».
 		return [head + " · " + pass_txt]
 	lines.append(head)
@@ -3153,6 +3342,9 @@ func _tile_lines_for(cell: Vector2i) -> Array[String]:
 			elif b.idle_reason == "no worker" and not assigned.is_empty():
 				st = "работает"
 		lines.append("%s №%d · %s" % [String(data.building_entry(b.type_id).get("title", b.type_id)), b.id, st])
+		var fp_n: int = _building_cells(b).size()
+		if fp_n > 1:
+			lines.append("Занимает: %d %s" % [fp_n, _cells_word(fp_n)])
 	if rid != "":
 		var rtitle: String = String(data.resource_entry(rid).get("title", rid))
 		var amt: String = "%.0f / %.0f" % [c.amount, maxf(c.max_amount, 0.0)] if c.max_amount > 0.0 else "%.0f" % c.amount
@@ -3169,8 +3361,20 @@ func _tile_lines_for(cell: Vector2i) -> Array[String]:
 			lines.append("Нора зайцев — охота после технологии «Охота»")
 		else:
 			lines.append("Нора зайцев — следующий заяц через %.0f с" % maxf(float(den_here.get("spawn_timer", 0.0)), 0.0))
+	if not c.unit_ids.is_empty():
+		# Лимит 200 на клетку: показываем заполненность (работает и для 200 юнитов).
+		var cap_u: int = session.world.max_units_per_cell(data)
+		lines.append("В клетке: %d / %d" % [c.unit_ids.size(), cap_u])
 	lines.append(pass_txt)
 	return lines
+
+
+func _cells_word(n: int) -> String:
+	if n % 10 == 1 and n % 100 != 11:
+		return "гекс"
+	if n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 12 or n % 100 > 14):
+		return "гекса"
+	return "гексов"
 
 
 func _hide_tile_tooltip() -> void:
@@ -3300,6 +3504,7 @@ func _units_in_rect(rect: Rect2) -> Array[int]:
 	if _view3d != null and session != null:
 		# Только СВОИ живые колонисты этого сектора (не враги/не бойцы/не чужие юниты).
 		var ids3: Array[int] = []
+		var hit_cells: Dictionary = {}
 		var keys3: Array = session.world.units.keys()
 		keys3.sort()
 		for uid: int in keys3:
@@ -3310,7 +3515,18 @@ func _units_in_rect(rect: Rect2) -> Array[int]:
 			if sp.x < -900000.0:
 				continue
 			if rect.has_point(sp):
+				hit_cells[u.cell] = true
 				ids3.append(uid)
+		# v15: в клетке до 200 юнитов (3D-фигурки расходятся вокруг центра гекса). Если
+		# рамка задела хотя бы одного колониста клетки — выбираем ВСЕХ её колонистов,
+		# а не только тех, чья фигурка попала в прямоугольник (drag по толпе).
+		if not hit_cells.is_empty():
+			for uid2: int in keys3:
+				var u2: Unit = session.world.units[uid2] as Unit
+				if u2 == null or u2.sector_id != sector_id or u2.owner != LOCAL_PLAYER or not u2.is_colonist() or u2.is_dead():
+					continue
+				if hit_cells.has(u2.cell) and not ids3.has(uid2):
+					ids3.append(uid2)
 		return ids3
 	var out: Array[int] = []
 	var sector: Sector = session.world.get_sector(sector_id)
@@ -3376,7 +3592,12 @@ func _on_grid_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		_hover_pos = mm.position
+		var prev_hover: Vector2i = _hover_cell
 		_hover_cell = _screen_to_cell(mm.position)
+		# v15: превью footprint стройки/переноса следует за курсором — перерисовать
+		# 2D-подсветку всех клеток сразу при смене гекса (без ожидания 15/30 Гц).
+		if _hover_cell != prev_hover and _target_mode != "" and _world_overlay != null:
+			_world_overlay.queue_redraw()
 		if (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 			_drag_now = mm.position
 			# Рамка выделения — только вне режима указания цели (стройка/перенос/приказы).
@@ -3412,16 +3633,25 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 		_apply_target_cell(tm, cell, shift or _target_shift)
 		# Перенос в невалидную клетку остаётся в режиме выбора (объяснение в подсказке).
 		if tm != "move_building" or _moving_building_id == 0:
+			# Стройка/перенос с невалидным footprint тоже остаются в режиме выбора.
+			if tm.begins_with("build_") and _build_preview_reason(tm.trim_prefix("build_"), cell) != "":
+				return
 			_set_target_mode("")
 		return
 
 	_selected = cell
 	var unit: Unit = _unit_at_cell(cell)
 	if unit != null:
-		# Этап D: в клетке может быть до 6 колонистов — выбираем ближайшего к курсору.
+		# В клетке может быть много колонистов (лимит 200) — выбираем ближайшего к курсору.
 		unit = _nearest_unit_in_cell(cell, pos, unit)
 	_selected_building_id = 0
-	if unit == null:
+	# v15: клик по ЛЮБОЙ клетке footprint выбирает здание (здание приоритетнее юнита,
+	# стоящего на его клетках). Ctrl/Shift+клик по клетке с юнитом — выбор юнита/группы.
+	var build_here: Building = _building_at_cell(cell)
+	if build_here != null and not ctrl and not shift:
+		_selected_building_id = build_here.id
+		unit = null
+	if unit == null and _selected_building_id == 0:
 		var tap_cell: SectorCell = session.world.get_sector(sector_id).cell_at_vec(cell)
 		if tap_cell != null and tap_cell.occupant_kind == "building":
 			_selected_building_id = tap_cell.occupant_id
@@ -3567,29 +3797,8 @@ func _update_build_preview() -> void:
 
 ## Допустима ли клетка для проекта: свободна, проходима, в радиусе колонии, хватает средств.
 func _build_preview_valid(type_id: String, cell: Vector2i) -> bool:
-	var colony: Colony = _colony_for_build()
-	if colony == null or data == null or session == null:
-		return false
-	var entry: Dictionary = data.building_entry(type_id)
-	if entry.is_empty():
-		return false
-	var sector: Sector = session.world.get_sector(sector_id)
-	if sector == null:
-		return false
-	var c: SectorCell = sector.cell_at_vec(cell)
-	if c == null or not c.passable or not c.is_free():
-		return false
-	if maxi(absi(cell.x - colony.cell.x), absi(cell.y - colony.cell.y)) > int(entry.get("radius", 4)):
-		return false
-	if not colony.can_afford(entry.get("cost", {}) as Dictionary):
-		return false
-	if type_id == "mine":
-		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal" and c.resource != "gold":
-			return false
-		if c.amount <= 0.0:
-			return false
-	var tech: String = String(entry.get("requires_tech", ""))
-	return tech == "" or session.world.has_tech(tech, LOCAL_PLAYER)
+	# v15: проверяются ВСЕ клетки footprint (BuildingFootprint.placement_reason).
+	return _build_preview_reason(type_id, cell) == ""
 
 ## Нажатие на иконку сетки или горячую клавишу (Shift — очередь приказов).
 func _run_command(cmd_id: String, shift: bool = false) -> void:
@@ -3619,6 +3828,16 @@ func _run_command(cmd_id: String, shift: bool = false) -> void:
 ## Применить выбранный режим цели к клетке (ЛКМ в режиме выбора цели).
 func _apply_target_cell(mode: String, cell: Vector2i, shift: bool) -> void:
 	var ids: Array[int] = selection.selected.duplicate()
+	# v15: перед заказом стройки проверяем весь footprint (клетки, ресурсы, радиус,
+	# материалы, лимит/остров). Невалидный центр — остаёмся в режиме и объясняем причину;
+	# ядро всё равно проверяет то же самое через BuildingFootprint.placement_reason.
+	if mode.begins_with("build_"):
+		var btype: String = mode.trim_prefix("build_")
+		var why: String = _build_preview_reason(btype, cell)
+		if why != "":
+			if _target_label != null:
+				_target_label.text = "Нельзя построить: %s. Укажите другую клетку (ЛКМ), [Esc] — отмена." % _move_reason_text(why)
+			return
 	match mode:
 		"attack_move":
 			_issue_move(ids, cell, "attack_move", shift)
@@ -3937,6 +4156,14 @@ func _assign_selected_haul() -> void:
 ## напрямую, чтобы UI не падал, если команда ещё не зарегистрирована в ядре.
 func _upgrade_building(b: Building) -> void:
 	if session == null or b == null or b.type_id != "warehouse":
+		return
+	# v15: ратуша занимает 6 гексов — проверяем дополнительные клетки footprint тем же
+	# BuildingFootprint.upgrade_reason, что и ядро; при занятой клетке показываем ошибку.
+	var why: String = _upgrade_block_reason(b)
+	if why != "":
+		if _colony_window != null:
+			_colony_window.set_notice("Нельзя улучшить до ратуши: %s. Освободите дополнительные клетки и повторите." % _move_reason_text(why), true)
+		_update_hud()
 		return
 	var c: Command = Command.new()
 	c.type = "upgrade_building"

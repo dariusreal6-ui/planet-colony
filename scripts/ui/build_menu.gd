@@ -187,6 +187,14 @@ func _build_order() -> Array[String]:
 	return out
 
 
+func _cells_word(n: int) -> String:
+	if n % 10 == 1 and n % 100 != 11:
+		return "гекс"
+	if n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 12 or n % 100 > 14):
+		return "гекса"
+	return "гексов"
+
+
 func _is_buildable(type_id: String) -> bool:
 	if data == null:
 		return false
@@ -254,7 +262,9 @@ func _make_card(type_id: String) -> void:
 	cost.custom_minimum_size = Vector2(0, 0)
 	cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_box.add_child(cost)
-	var time_lbl: Label = UiTheme.label("Стройка: %.0f с" % float(entry.get("work", 0.0)), 11, HudFx.C_DIM)
+	var fp_n: int = clampi(int(entry.get("footprint", 1)), 1, 6)
+	var time_lbl: Label = UiTheme.label("Стройка: %.0f с · занимает %d %s" % [float(entry.get("work", 0.0)), fp_n, _cells_word(fp_n)], 11, HudFx.C_DIM)
+	time_lbl.tooltip_text = ("Занимает %d %s: центр и смежные гексы footprint. Клик по любой из занятых клеток выбирает здание." % [fp_n, _cells_word(fp_n)]) if fp_n > 1 else "Занимает один гекс."
 	time_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_box.add_child(time_lbl)
 

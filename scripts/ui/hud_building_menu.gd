@@ -153,7 +153,7 @@ func _build() -> void:
 	top_row.add_child(stats_col)
 	var stats_head: Label = UiTheme.label("ПОКАЗАТЕЛИ", 11, HudFx.C_MINT_DIM)
 	stats_col.add_child(stats_head)
-	for i: int in range(4):
+	for i: int in range(5):
 		var lbl: Label = UiTheme.label("", 12 if i == 0 else 11, HudFx.C_TEXT if i == 0 else HudFx.C_DIM)
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.custom_minimum_size = Vector2(0, 0)
@@ -550,12 +550,20 @@ func refresh(building: Building) -> void:
 		(_icon as Control).queue_redraw()
 	# Показатели.
 	var lines: Array[String] = _stat_lines(b, workers)
+	# v15: сколько гексов занимает здание (форма/клетки — в tooltip строки).
+	var fp_n: int = _fp_count(b)
+	lines.append("Занимает: %d %s" % [fp_n, _cells_word(fp_n)])
 	for i: int in range(_stat_labels.size()):
 		var lbl: Label = _stat_labels[i]
 		var txt: String = lines[i] if i < lines.size() else ""
 		if lbl.text != txt:
 			lbl.text = txt
 		lbl.visible = txt != ""
+		if txt.begins_with("Занимает:"):
+			lbl.tooltip_text = _fp_tooltip(b)
+			lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		else:
+			lbl.tooltip_text = ""
 	# Слоты работников.
 	_update_slots(b, workers)
 	# Шкала.
@@ -588,6 +596,61 @@ func _fmt_num(v: float) -> String:
 	if absf(v - roundf(v)) < 0.001:
 		return str(roundi(v))
 	return "%.1f" % v
+
+
+func _has_prop(obj: Object, prop: String) -> bool:
+	if obj == null:
+		return false
+	for p: Dictionary in obj.get_property_list():
+		if String(p.get("name", "")) == prop:
+			return true
+	return false
+
+
+func _cells_word(n: int) -> String:
+	if n % 10 == 1 and n % 100 != 11:
+		return "гекс"
+	if n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 12 or n % 100 > 14):
+		return "гекса"
+	return "гексов"
+
+
+func _fp_cells(b: Building) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if b != null and _has_prop(b, "cells"):
+		var raw: Variant = b.get("cells")
+		if raw is Array:
+			for v: Variant in (raw as Array):
+				if v is Vector2i:
+					out.append(v as Vector2i)
+	if out.is_empty() and b != null:
+		out.append(b.cell)
+	return out
+
+
+func _fp_count(b: Building) -> int:
+	var cells: Array[Vector2i] = _fp_cells(b)
+	if cells.size() > 1:
+		return cells.size()
+	if data != null and b != null:
+		return clampi(int(data.building_entry(b.type_id).get("footprint", cells.size())), 1, 6)
+	return maxi(1, cells.size())
+
+
+func _fp_tooltip(b: Building) -> String:
+	var cells: Array[Vector2i] = _fp_cells(b)
+	var n: int = _fp_count(b)
+	var parts: PackedStringArray = PackedStringArray()
+	for c: Vector2i in cells:
+		var rel: Vector2i = c - b.cell
+		if rel == Vector2i.ZERO:
+			parts.append("центр (0, 0)")
+		else:
+			parts.append("(%d, %d)" % [rel.x, rel.y])
+	var form: String = "центр + смежные гексы" if n > 1 else "один гекс"
+	if parts.is_empty():
+		return "Занимает %d %s: %s" % [n, _cells_word(n), form]
+	return "Занимает %d %s (%s): %s. Клик по любой из клеток выбирает здание." % [n, _cells_word(n), form, ", ".join(parts)]
 
 
 func _amounts_text(d: Dictionary) -> String:

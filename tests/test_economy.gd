@@ -106,8 +106,9 @@ static func _apply_quick_start_roles(session: GameSession) -> int:
 	return applied
 
 
-## Свободная проходимая клетка без ресурса рядом с колонией (кольца 1..4, детерминированно).
-static func _free_build_cell(world: WorldState, colony: Colony) -> Vector2i:
+## Свободная клетка под здание type_id рядом с колонией (кольца 1..4, детерминированно):
+## проверяется ВЕСЬ footprint (BuildingFootprint.placement_reason) — без ресурсов/юнитов/зданий.
+static func _free_build_cell(world: WorldState, colony: Colony, type_id: String = "house") -> Vector2i:
 	var sector: Sector = world.get_sector(colony.sector_id)
 	for r: int in range(1, 5):
 		for dy: int in range(-r, r + 1):
@@ -115,7 +116,8 @@ static func _free_build_cell(world: WorldState, colony: Colony) -> Vector2i:
 				if maxi(absi(dx), absi(dy)) != r:
 					continue
 				var c: SectorCell = sector.cell_at(colony.cell.x + dx, colony.cell.y + dy)
-				if c != null and c.passable and c.is_free() and c.resource == "":
+				if c != null and c.passable and c.is_free() and c.resource == "" \
+						and BuildingFootprint.placement_reason(world, colony, type_id, Vector2i(c.x, c.y)) == "":
 					return Vector2i(c.x, c.y)
 	return Vector2i(-1, -1)
 
@@ -176,7 +178,7 @@ static func _test_real_economic_chain() -> bool:
 	session.world.clock.speed = 1.0
 
 	# --- Ферма: снабженец сам встаёт к грядкам, двое других добывают ресурсы ---
-	var farm_cell: Vector2i = _free_build_cell(w, home)
+	var farm_cell: Vector2i = _free_build_cell(w, home, "farm")
 	t.check(farm_cell.x >= 0, "найдена свободная клетка для фермы")
 	var farm_res: Dictionary = _enqueue_build(session, home, "farm", farm_cell)
 	t.check(bool(farm_res.get("ok", false)), "ферма заложена командой BUILD без ручных работников")
@@ -190,7 +192,7 @@ static func _test_real_economic_chain() -> bool:
 	var food0: float = home.stock_of("food")
 
 	# --- Мастерская: закладывается без выбора рабочих, строят свободные по приоритету ---
-	var shop_cell: Vector2i = _free_build_cell(w, home)
+	var shop_cell: Vector2i = _free_build_cell(w, home, "workshop")
 	t.check(shop_cell.x >= 0 and shop_cell != farm_cell, "найдена свободная клетка для мастерской")
 	var shop_res: Dictionary = _enqueue_build(session, home, "workshop", shop_cell)
 	t.check(bool(shop_res.get("ok", false)), "мастерская заложена из тех же команд, что шлёт панель")
@@ -224,7 +226,7 @@ static func _test_real_economic_chain() -> bool:
 	t.check(home.stock_of("iron") >= 10.0 and home.stock_of("planks") >= 5.0, "ресурсы для центра есть: железо %.1f, доски %.1f" % [home.stock_of("iron"), home.stock_of("planks")])
 
 	# --- Исследовательский центр: тратит доски, строится автоматически ---
-	var center_cell: Vector2i = _free_build_cell(w, home)
+	var center_cell: Vector2i = _free_build_cell(w, home, "research_center")
 	t.check(center_cell.x >= 0 and center_cell != farm_cell and center_cell != shop_cell, "найдена свободная клетка для исследовательского центра")
 	var planks_before: float = home.stock_of("planks")
 	var center_res: Dictionary = _enqueue_build(session, home, "research_center", center_cell)
@@ -469,6 +471,14 @@ static func _test_auto_sector_crossing() -> bool:
 		var cand: Vector2i = HexGrid.axial_to_offset(prev_ax)
 		var pc: SectorCell = center.cell_at_vec(cand)
 		if pc != null and pc.passable and pc.is_free() and SectorPortals.in_island(center, cand):
+			# В соседнем секторе клетка «вглубь» от порта тоже должна быть проходимой.
+			var nb_sel: Sector = w.get_sector(int(port["neighbor_id"]))
+			var entry_sel: Vector2i = port["to"] as Vector2i
+			var in_ax: Vector2i = HexGrid.offset_to_axial(entry_sel.x, entry_sel.y) + dir
+			var in_cell: Vector2i = HexGrid.axial_to_offset(in_ax)
+			var in_sc: SectorCell = nb_sel.cell_at_vec(in_cell) if nb_sel != null else null
+			if in_sc == null or not in_sc.passable or not SectorPortals.in_island(nb_sel, in_cell):
+				continue
 			chosen = port
 			prev_cell = cand
 			break
@@ -573,7 +583,8 @@ static func _test_world_coords() -> bool:
 	var planet: Planet = PlanetGenerator.generate(data.default_seed(), data)
 	var centers_ok: bool = true
 	for s: Sector in planet.sectors:
-		var g: Vector2i = WorldCoords.global_axial(s, Vector2i(7, 7))
+		var ctr: Vector2i = Vector2i(s.width / 2, s.height / 2)
+		var g: Vector2i = WorldCoords.global_axial(s, ctr)
 		if g != s.hex_pos * WorldCoords.SPAN:
 			centers_ok = false
 	t.check(centers_ok, "центр каждого острова лежит в мировом аксиальном центре своего сектора")
@@ -604,7 +615,7 @@ static func _test_world_coords() -> bool:
 	t.check(overlap_ok, "в мировой точке шва находятся обе локальные клетки соседних секторов")
 	# Плавная интерполяция: концы совпадают с мировыми координатами клеток.
 	var s0: Sector = planet.get_sector(0)
-	var a_cell: Vector2i = Vector2i(7, 7)
+	var a_cell: Vector2i = Vector2i(s0.width / 2, s0.height / 2)
 	var b_ax: Vector2i = HexGrid.offset_to_axial(a_cell.x, a_cell.y) + Vector2i(1, 0)
 	var b_cell: Vector2i = HexGrid.axial_to_offset(b_ax)
 	var p0: Vector2 = WorldCoords.world_lerp(s0, a_cell, b_cell, 0.0)
@@ -938,10 +949,11 @@ static func _test_build_auto_roles() -> bool:
 	colony.add_stock("iron", 50.0)
 	colony.add_stock("food", 50.0)
 	var target: Vector2i = Vector2i(-1, -1)
-	for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 0)]:
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1)]:
 		var cand: Vector2i = colony.cell + d
 		var cc: SectorCell = w.get_sector(colony.sector_id).cell_at_vec(cand)
-		if cc != null and cc.passable and cc.is_free():
+		if cc != null and cc.passable and cc.is_free() and cc.resource == "" \
+				and BuildingFootprint.placement_reason(w, colony, "house", cand) == "":
 			target = cand
 			break
 	t.check(target.x >= 0, "найдена свободная клетка рядом с колонией")
@@ -1081,7 +1093,7 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.equal(screen._target_label.text.find("Мастерская"), 0, "подсказка режима цели объясняет, что ставим мастерскую")
 	var queue_before: int = w.command_queue.count
 	t.equal(queue_before, 0, "до клика по карте команда ещё не отправлена")
-	var shop_cell: Vector2i = _free_build_cell(w, home)
+	var shop_cell: Vector2i = _free_build_cell(w, home, "workshop")
 	t.check(shop_cell.x >= 0, "UI: найдена свободная клетка для мастерской")
 	# Этап D: проекция стройки в 3D — зелёная на допустимой клетке, красная на занятой.
 	t.check(screen._view3d != null and screen._view3d._build_ghost != null, "3D-вид содержит узел проекции стройки")
@@ -1168,7 +1180,7 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	home.add_stock("iron", 30.0)
 	panel._on_build_pressed("research_center")
 	t.equal(screen._target_mode, "build_research_center", "кнопка центра включает свой режим выбора клетки")
-	var center_cell: Vector2i = _free_build_cell(w, home)
+	var center_cell: Vector2i = _free_build_cell(w, home, "research_center")
 	screen._apply_target_cell("build_research_center", center_cell, false)
 	session.step_ticks(data.input_delay())
 	t.check(bool(session.commands.last_result.get("ok", false)), "BUILD исследовательского центра из панели принят")

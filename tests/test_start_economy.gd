@@ -72,7 +72,7 @@ static func _test_new_start_and_free_warehouse() -> bool:
 	session.sim._pending_ticks = 0.0
 	session.world.clock.set_paused(false)
 	session.world.clock.speed = 1.0
-	var build_cell: Vector2i = TestEconomy._free_build_cell(w, home)
+	var build_cell: Vector2i = TestEconomy._free_build_cell(w, home, "warehouse")
 	t.check(build_cell.x >= 0, "есть свободная клетка под склад")
 	var res: Dictionary = session.commands.execute(Command.make_build(1, home.id, "warehouse", build_cell, []))
 	t.check(bool(res.get("ok", false)), "BUILD warehouse принят при пустом складе (%s)" % String(res.get("reason", "")))
@@ -106,7 +106,8 @@ static func _test_warehouse_upgrade_to_town_hall() -> bool:
 	var session: GameSession = TestStage5._flat_session()
 	var w: WorldState = session.world
 	var colony: Colony = TestStage5._give_colony(w)
-	var builder: Unit = TestStage5._spawn(data, w, 1, Vector2i(3, 3), {"construction": 4, "mining": 1})
+	# Вне будущего footprint ратуши (склад (4,3) + 5 соседей), чтобы апгрейд мог зарезервировать клетки.
+	var builder: Unit = TestStage5._spawn(data, w, 1, Vector2i(2, 4), {"construction": 4, "mining": 1})
 	builder.priorities["construction"] = 4
 	var cell: Vector2i = Vector2i(4, 3)
 	var wh: Building = w.add_building(colony, "warehouse", 0, cell, 0.0)

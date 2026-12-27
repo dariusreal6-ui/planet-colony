@@ -295,7 +295,8 @@ func _info_for(b: Building, world: WorldState) -> Dictionary:
 		if screen != null and world.get_colony(b.colony_id) != null:
 			var cc: Colony = world.get_colony(b.colony_id)
 			total = cc.carrier_slots_total() if cc.has_method("carrier_slots_total") else maxi(1, b.worker_slots)
-		return {"status": "Работает" if not workers.is_empty() else "Простаивает", "warn": workers.is_empty(), "frac": clampf(float(workers.size()) / float(maxi(total, 1)), 0.0, 1.0), "stops": MINT_STOPS, "sub": "Носильщики %d / %d · перенос на склад" % [workers.size(), maxi(total, 1)]}
+		var fpw: int = int(entry.get("footprint", 1))
+		return {"status": "Работает" if not workers.is_empty() else "Простаивает", "warn": workers.is_empty(), "frac": clampf(float(workers.size()) / float(maxi(total, 1)), 0.0, 1.0), "stops": MINT_STOPS, "sub": "Носильщики %d / %d · перенос · %d %s" % [workers.size(), maxi(total, 1), fpw, _cells_word(fpw)]}
 	if b.type_id == "house":
 		var cap: int = _house_cap(b)
 		var res: int = _residents(b, world)
@@ -427,6 +428,14 @@ func _assign_tip(b: Building) -> String:
 	return "Назначить выбранных на «%s» (SET_RECIPE с текущим рецептом)" % String(data.recipe_entry(rid).get("title", rid))
 
 
+func _cells_word(n: int) -> String:
+	if n % 10 == 1 and n % 100 != 11:
+		return "гекс"
+	if n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 12 or n % 100 > 14):
+		return "гекса"
+	return "гексов"
+
+
 func _mini(text_value: String, width: float, tip: String = "") -> Button:
 	var b: Button = Button.new()
 	b.text = text_value
@@ -533,7 +542,7 @@ func _rebuild_buildings(buildings: Array[Building], colony: Colony, world: World
 				var bits: PackedStringArray = PackedStringArray()
 				for key: Variant in th_cost.keys():
 					bits.append("%s %s" % [String(data.resource_entry(String(key)).get("title", String(key))).to_lower(), str(roundi(float(th_cost[key])))])
-				b_up.tooltip_text = "Улучшить склад до ратуши (UPGRADE_BUILDING). Стоимость: %s. Стройка: %.0f с." % [(" · ".join(bits) if not bits.is_empty() else "бесплатно"), float(data.building_entry("town_hall").get("work", 30.0))]
+				b_up.tooltip_text = "Улучшить склад до ратуши (UPGRADE_BUILDING). Ратуша занимает 6 гексов — дополнительные клетки footprint должны быть свободны. Стоимость: %s. Стройка: %.0f с." % [(" · ".join(bits) if not bits.is_empty() else "бесплатно"), float(data.building_entry("town_hall").get("work", 30.0))]
 			b_up.pressed.connect(func() -> void: building_action_requested.emit(b2.id, "upgrade"))
 			btns.add_child(b_up)
 		_brows[b2.id] = {"status": st, "sub": sub, "bar": bar, "btn_assign": b_assign, "btn_stop": b_stop, "btn_up": b_up}

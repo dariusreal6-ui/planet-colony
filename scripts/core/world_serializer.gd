@@ -27,6 +27,13 @@ static func _to_v2(raw: Variant, fallback: Vector2i = Vector2i.ZERO) -> Vector2i
 	return fallback
 
 
+static func _v2_list(items: Array[Vector2i]) -> Array:
+	var out: Array = []
+	for p: Vector2i in items:
+		out.append([p.x, p.y])
+	return out
+
+
 # ---------------------------------------------------------------- to_dict
 
 static func to_dict(world: WorldState) -> Dictionary:
@@ -108,6 +115,8 @@ static func to_dict(world: WorldState) -> Dictionary:
 			"type_id": b2.type_id,
 			"sector_id": b2.sector_id,
 			"cell": _v2(b2.cell),
+			"footprint": b2.footprint,
+			"cells": _v2_list(BuildingFootprint.building_cells(b2)),
 			"complete": b2.complete,
 			"work_done": b2.work_done,
 			"work_required": b2.work_required,
@@ -328,6 +337,14 @@ static func from_dict(d: Dictionary) -> WorldState:
 		b.type_id = String(bd.get("type_id", ""))
 		b.sector_id = int(bd.get("sector_id", 0))
 		b.cell = _to_v2(bd.get("cell", [0, 0]))
+		# Старые сейвы без footprint/cells -> footprint 1 / [cell].
+		b.footprint = clampi(int(bd.get("footprint", 1)), 1, BuildingFootprint.MAX_SIZE)
+		b.cells.clear()
+		if bd.get("cells") is Array and not (bd.get("cells") as Array).is_empty():
+			for raw_c3: Variant in (bd.get("cells") as Array):
+				b.cells.append(_to_v2(raw_c3))
+		else:
+			b.cells.append(b.cell)
 		b.complete = bool(bd.get("complete", false))
 		b.work_done = float(bd.get("work_done", 0.0))
 		b.work_required = float(bd.get("work_required", 0.0))
