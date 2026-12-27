@@ -230,7 +230,7 @@ static func _test_effects_pure() -> bool:
 	t.near(TechnologyEffects.bonus(w, 1, "unknown_key", data), 0.0, 1e-9, "неизвестный бонус -> 0.0")
 	t.check(not TechnologyEffects.has_effect(w, 1, "no_such_tech", data), "несуществующая технология -> has_effect = false")
 
-	# Подписи для UI (используются в colony_management_panel._unlocks_text).
+	# Подписи эффектов для UI (форматирование текста технологии).
 	t.equal(TechnologyEffects.unlock_effect_text(data.tech_entry("agriculture"), "farm_output_mult"), "выход еды на ферме +25%", "подпись unlock effect:farm_output_mult для земледелия")
 	t.check(TechnologyEffects.effect_text("research_speed_mult", 1.25).find("+25%") >= 0, "подпись research_speed_mult содержит +25%")
 	t.equal(TechnologyEffects.effect_text("craft_quality_bonus", 0.10), "качество изделий мастерской +0.10", "подпись аддитивного бонуса качества")

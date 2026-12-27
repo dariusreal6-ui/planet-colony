@@ -179,7 +179,7 @@ func _draw() -> void:
 			_draw_building_outline(v3, world, sel_b, zscale)
 	# 2.5) v15: превью footprint стройки / переноса — ВСЕ клетки (зелёные/красные).
 	_draw_footprint_preview(v3, world, zscale)
-	# 3) Рамка drag-выделения (только в 3D-виде; в 2D-фолбэке её рисует _draw_grid).
+	# 3) Рамка drag-выделения поверх 3D-вида.
 	if screen._dragging and screen._target_mode == "":
 		_draw_drag_rect()
 

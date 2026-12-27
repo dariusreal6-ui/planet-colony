@@ -8,3 +8,17 @@ dist/
 
 # Импорт Godot для картинок документации
 docs/screenshots/*.import
+
+# Логи, временные прогоны и агентские артефакты (не коммитить)
+*.log
+*.out
+*.err
+.logs/
+playtest-artifacts/
+.preview/
+tools/_*.gd
+*.tmp
+rust/target/
+
+# Rust debug-бинарники и кэш сборки
+addons/planet_core/bin/*.debug.*.dll

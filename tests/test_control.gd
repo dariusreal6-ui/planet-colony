@@ -409,10 +409,10 @@ static func _test_focus_no_change(tree: SceneTree) -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- Этап 2 UI: панель колониста, лог, заглушка
+# ---------------------------------------------------------------- Этап 2 UI: панель колониста, лог
 
 static func _test_colonist_panel(tree: SceneTree) -> bool:
-	var t: MiniTest = MiniTest.new("Панель колониста, отладочный лог, заглушка «Графики»")
+	var t: MiniTest = MiniTest.new("Панель колониста, отладочный лог")
 	var session: GameSession = _session()
 	var data: GameData = GameData.get_instance()
 	session.world.clock.set_paused(true)
@@ -421,11 +421,6 @@ static func _test_colonist_panel(tree: SceneTree) -> bool:
 	screen.settings = GameSettings.new()
 	tree.root.add_child(screen)
 	await tree.process_frame
-
-	# --- Заглушка «Графики (скоро)»: кнопка есть, выключена, текста в сетке команд ---
-	t.check(screen._charts_btn != null, "заглушка «Графики» создана")
-	t.check(screen._charts_btn.disabled, "заглушка «Графики» выключена (логики нет)")
-	t.check(screen._charts_btn.text.find("Графики") >= 0, "подпись заглушки — «Графики …»")
 
 	# --- Панель колониста: без выделения ---
 	t.check(screen._colonist_panel != null, "панель колониста создана")
@@ -484,7 +479,7 @@ static func _test_colonist_panel(tree: SceneTree) -> bool:
 	t.check(screen._debug_log.visible, "обновление HUD не скрывает лог в отладке")
 
 	# Панель и лог — только чтение: state_hash не меняется.
-	t.equal(session.state_hash(), h0, "панель колониста, лог и заглушка не меняют state_hash")
+	t.equal(session.state_hash(), h0, "панель колониста и лог не меняют state_hash")
 	screen._refresh_colonist_panel()
 	screen._refresh_debug_log()
 	t.equal(session.state_hash(), h0, "повторное обновление панели не меняет state_hash")

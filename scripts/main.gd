@@ -31,7 +31,6 @@ var _current_screen: String = ""
 var _local_player_id: int = 0
 var _seed_arg: int = -1
 var _gen_settings: WorldGenSettings = null
-var _new_game_dialog: Control = null
 var _new_game_wizard: Control = null
 var _saves_screen: Control = null
 var _sync_screen: Control = null

@@ -22,15 +22,6 @@ const ACTIONS: Array[Dictionary] = [
 	{"id": "attack_move", "title": "Атака", "hotkey": "A", "glyph": "attack"},
 ]
 
-const MORE_ITEMS: Array[Dictionary] = [
-	{"id": "gather", "title": "Добыча (Q) — указать клетку с ресурсом"},
-	{"id": "idle_worker", "title": "Свободный рабочий (F1)"},
-	{"id": "same_type", "title": "Все того же типа (X)"},
-	{"id": "center", "title": "Камера к выделению (C)"},
-	{"id": "found_colony", "title": "Основать колонию (V)"},
-	{"id": "sector_colonists", "title": "Все колонисты сектора"},
-]
-
 var session: GameSession = null
 var data: GameData = null
 var faction_id: String = "human"
@@ -38,8 +29,6 @@ var faction_id: String = "human"
 var _buttons: Dictionary = {}
 var _build_btn: Button = null
 var _tech_btn: Button = null
-var _more_btn: Button = null
-var _more_menu: PopupMenu = null
 var _colony_btn: Button = null
 var _storage_btn: Button = null
 
@@ -89,8 +78,7 @@ func _build() -> void:
 
 	# Плотный ряд без «Ещё» и без пустых промежутков: приказы → Строительство → Технологии.
 	# Команды бывшего «Ещё» остаются на горячих клавишах (Q — добыча, F1 — свободный
-	# рабочий, X/T — свои, C — центр, V — колония, G — все колонисты сектора) и в скрытой
-	# старой сетке для тестов. Видимого «Ещё» и его popup больше нет.
+	# рабочий, X/T — свои, C — центр, V — колония, G — все колонисты сектора).
 	_build_btn = ActionButton.new()
 	_build_btn.setup("Строительство", "build", "B", true)
 	_build_btn.tooltip_text = "Открыть окно строительства [B]"
@@ -104,36 +92,5 @@ func _build() -> void:
 	row.add_child(_tech_btn)
 
 
-func _separator() -> Control:
-	var holder: MarginContainer = MarginContainer.new()
-	holder.add_theme_constant_override("margin_left", 2)
-	holder.add_theme_constant_override("margin_right", 2)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var line: ColorRect = ColorRect.new()
-	line.color = Color(1.0, 1.0, 1.0, 0.1)
-	line.custom_minimum_size = Vector2(1, 20)
-	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.add_child(line)
-	return holder
-
-
 func _on_action_pressed(cmd_id: String) -> void:
 	command_requested.emit(cmd_id)
-
-
-func _show_more() -> void:
-	if _more_menu == null or _more_btn == null:
-		return
-	_more_menu.reset_size()
-	var sp: Vector2 = _more_btn.get_screen_position()
-	var px: int = int(sp.x) - 120
-	var py: int = int(sp.y) - _more_menu.size.y - 8
-	_more_menu.position = Vector2i(maxi(8, px), maxi(8, py))
-	_more_menu.popup()
-
-
-func _on_more_id_pressed(id: int) -> void:
-	if id < 0 or id >= MORE_ITEMS.size():
-		return
-	command_requested.emit(String(MORE_ITEMS[id].get("id", "")))

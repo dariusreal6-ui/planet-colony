@@ -6,10 +6,9 @@ extends RefCounted
 ##  - технологии tailoring и cuisine: стоимость, requires, unlocks, эффекты и гейты;
 ##  - полные производственные циклы: постройка -> работник -> слитки с углём; ягоды+мясо -> еда;
 ##    кожа -> предмет -> бонус к броне/скорости; выделка шкур с бонусом «Кожевенного дела»;
-##  - UI-доступ: build_menu.ORDER/TIPS/ICONS, ColonyManagementPanel.BUILDABLE/SHORT_BUILDINGS, глифы.
+##  - UI-доступ: build_menu.ORDER/TIPS/ICONS, признак buildable в данных, глифы.
 
 const BuildMenuScript = preload("res://scripts/ui/build_menu.gd")
-const ManagementPanelScript = preload("res://scripts/ui/colony_management_panel.gd")
 const GlyphScript = preload("res://scripts/ui/hud_building_glyph.gd")
 
 const NEW_BUILDINGS: Array[String] = ["smelter", "tailor", "cookhouse"]
@@ -156,8 +155,7 @@ static func _test_data_and_ui() -> bool:
 		t.check((BuildMenuScript.ORDER as Array).has(type_id), "%s есть в build_menu.ORDER" % type_id)
 		t.check((BuildMenuScript.TIPS as Dictionary).has(type_id), "%s есть в build_menu.TIPS" % type_id)
 		t.check((BuildMenuScript.ICONS as Dictionary).has(type_id), "%s есть в build_menu.ICONS" % type_id)
-		t.check((ManagementPanelScript.BUILDABLE as Array).has(type_id), "%s есть в ColonyManagementPanel.BUILDABLE" % type_id)
-		t.check((ManagementPanelScript.SHORT_BUILDINGS as Dictionary).has(type_id), "%s есть в SHORT_BUILDINGS" % type_id)
+		t.check(bool(data.building_entry(type_id).get("buildable", true)), "%s отмечен buildable в buildings.json" % type_id)
 		var glyph: Control = GlyphScript.new()
 		glyph.kind = type_id
 		t.check(glyph.kind == type_id, "глиф здания %s создаётся" % type_id)

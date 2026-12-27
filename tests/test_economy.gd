@@ -4,7 +4,7 @@ extends RefCounted
 ##  - данные: стартовое ремесло, мастерская по умолчанию делает доски, роли быстрого старта;
 ##  - интеграция на реальной стартовой планете: ферма -> мастерская -> доски ->
 ##    исследовательский центр -> отчёты -> металлургия (только команды и авто-работники);
-##  - UI правой панели «Колония: производство и наука»: закладка, рецепты, старт исследования.
+##  - UI окон «Колония»/«Строительство»/карточки здания/древа: заказ зданий, рецепты, старт исследования.
 
 static func run_all(tree: SceneTree) -> bool:
 	var ok: bool = true
@@ -26,7 +26,7 @@ static func run_all(tree: SceneTree) -> bool:
 	ok = _test_worldgen_integration() and ok
 	ok = _test_sleep_in_house() and ok
 	ok = _test_build_auto_roles() and ok
-	ok = await _test_management_panel(tree) and ok
+	ok = await _test_colony_ui(tree) and ok
 	return ok
 
 
@@ -994,8 +994,8 @@ static func _select_and_quick_start(screen: GameScreen, session: GameSession, u:
 	session.step_ticks(session.data.input_delay())
 
 
-static func _test_management_panel(tree: SceneTree) -> bool:
-	var t: MiniTest = MiniTest.new("Этап C UI: панель производства и науки управляет цепочкой командами")
+static func _test_colony_ui(tree: SceneTree) -> bool:
+	var t: MiniTest = MiniTest.new("Этап C UI: окна «Колония»/«Строительство»/карточка здания/древо ведут цепочку команд")
 	var data: GameData = GameData.get_instance()
 	var session: GameSession = GameSession.new(data.default_seed(), data, [])
 	var w: WorldState = session.world
@@ -1074,29 +1074,25 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	home.add_stock("leather", 10.0)
 	home.add_stock("food", 30.0)
 
-	# --- Панель создана свёрнутой; открытие и обновление — только чтение ---
-	var panel: ColonyManagementPanel = screen._colony_panel
-	t.check(panel != null, "панель управления колонией создана в GameScreen")
-	t.check(not panel.is_open() and not panel._body.visible, "по умолчанию панель свёрнута в кнопку под складом")
-	t.check(panel._header_btn.text.find("Колония") >= 0 and panel._header_btn.text.find("▸") >= 0, "свёрнутая кнопка подписана и показывает стрелку раскрытия")
+	# --- v13+: окно «Колония» вместо старой правой панели: открытие и обновление — только чтение ---
+	var cw = screen._colony_window
+	t.check(cw != null, "окно «Колония» создано в GameScreen")
+	t.check(not cw.is_open(), "по умолчанию окно «Колония» закрыто")
 	var h0: int = session.state_hash()
-	panel.set_open(true)
-	screen._refresh_colonist_panel()
-	# v13: старая панель скрыта (legacy-совместимость), поэтому её refresh в _update_hud
-	# не вызывается — для проверки её API обновляем вручную.
-	panel.refresh(w, screen.sector_id)
-	t.check(panel.is_open() and panel._body.visible, "клик раскрывает содержимое панели")
-	t.check(panel._header_btn.text.find("▾") >= 0, "стрелка показывает раскрытое состояние")
-	t.equal(session.state_hash(), h0, "открытие/обновление панели не меняет state_hash")
-	t.check(panel._production_box.visible and not panel._research_box.visible, "по умолчанию вкладка «Производство»")
-	t.check(panel._build_buttons.has("workshop") and panel._build_buttons.has("research_center"), "есть кнопки мастерской и исследовательского центра")
-	t.check(not (panel._build_buttons["workshop"] as Button).disabled, "кнопка мастерской доступна в своей колонии")
-	t.check(panel._empty_buildings_label.visible, "в пустой колонии показана подсказка об отсутствии производственных зданий")
-	t.check((panel._build_buttons["research_center"] as Button).tooltip_text.find("доски") >= 0 or (panel._build_buttons["research_center"] as Button).tooltip_text.find("Доски") >= 0, "подсказка центра упоминает доски в стоимости")
+	screen._open_colony_window("buildings")
+	t.check(cw.is_open(), "окно «Колония» открывается из GameScreen")
+	t.check(cw._brows.is_empty(), "в пустой стартовой колонии окно «Колония» не содержит строк зданий")
+	cw.refresh()
+	t.equal(session.state_hash(), h0, "открытие/обновление окна «Колония» не меняет state_hash")
+	screen._close_colony_windows()
+	t.check(not cw.is_open(), "окно «Колония» закрывается")
 
-	# --- Закладка мастерской: сигнал панели -> режим цели -> клетка -> команда BUILD ---
-	panel._on_build_pressed("workshop")
-	t.equal(screen._target_mode, "build_workshop", "кнопка мастерской включает режим выбора клетки")
+	# --- Окно строительства: выбор мастерской -> режим цели -> клетка -> команда BUILD ---
+	screen._open_build_menu()
+	t.check(screen._build_menu != null and screen._build_menu.is_open(), "окно строительства открывается из GameScreen")
+	screen._on_build_menu_chosen("workshop")
+	screen._build_menu.close()
+	t.equal(screen._target_mode, "build_workshop", "выбор мастерской в окне строительства включает режим выбора клетки")
 	t.equal(screen._target_label.text.find("Мастерская"), 0, "подсказка режима цели объясняет, что ставим мастерскую")
 	var queue_before: int = w.command_queue.count
 	t.equal(queue_before, 0, "до клика по карте команда ещё не отправлена")
@@ -1124,14 +1120,18 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.check(bool(built.get("ok", false)), "BUILD мастерской принят")
 	var workshop: Building = w.get_building(int(built.get("building_id", 0)))
 	t.check(workshop != null and workshop.type_id == "workshop" and not workshop.complete, "мастерская заложена как стройплощадка")
-	t.equal(int(built.get("workers", -1)), 0, "панель заказывает здание без ручного назначения рабочих")
+	t.equal(int(built.get("workers", -1)), 0, "окно строительства заказывает здание без ручного назначения рабочих")
 	t.check(int(built.get("task_id", 0)) > 0 and w.work_tasks.has(int(built.get("task_id", 0))), "создана задача стройки для авто-работников")
-	screen._colony_panel.refresh(w, screen.sector_id)
-	t.check(panel._building_rows.has(workshop.id), "панель показывает новую мастерскую в списке зданий")
-	t.check(panel._feedback_label.text.find("Заложено") >= 0 and panel._feedback_label.text.find("Мастерская") >= 0, "панель подтверждает закладку мастерской")
+	# --- Окно «Колония» показывает новую стройку и её статус ---
+	screen._open_colony_window("buildings")
+	cw.refresh()
+	t.check(cw._brows.has(workshop.id), "окно «Колония» показывает новую мастерскую в списке зданий")
+	var row: Dictionary = cw._brows.get(workshop.id, {}) as Dictionary
+	t.check(not row.is_empty() and (row.get("status") as Label).text.find("Стройка") >= 0, "строка мастерской показывает статус стройки из мира")
 	_run(session, 2)
-	t.check(units[0].order_kind == Unit.ORDER_BUILD and units[0].order_task_id == w.get_building(int(built.get("building_id", 0))).id and units[0].auto_order, "строитель автоматически подключился к стройке из панели")
-	# Этап D: ПКМ по недостроенному своему зданию назначает выбранного колониста строить.
+	t.check(units[0].order_kind == Unit.ORDER_BUILD and units[0].order_task_id == w.get_building(int(built.get("building_id", 0))).id and units[0].auto_order, "строитель автоматически подключился к стройке")
+	# --- ПКМ по недостроенному своему зданию назначает выбранного колониста строить ---
+	screen._close_colony_windows()
 	screen.selection.select_units([units[1].id])
 	screen._smart_right_click(workshop.cell)
 	t.equal(w.command_queue.count, 1, "ПКМ по стройплощадке ставит ASSIGN_BUILD в очередь")
@@ -1141,20 +1141,25 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.check(units[1].order_kind == Unit.ORDER_BUILD and units[1].order_task_id == int(built.get("task_id", 0)), "выбранный колонист получил приказ строить именно это здание")
 	t.check(not units[1].auto_order, "назначение по ПКМ — ручной приказ игрока")
 
-	# --- Достраиваем и проверяем строки здания/рецептов ---
+	# --- Достраиваем и проверяем строку здания и карточку рецептов ---
 	var guard: int = _wait_complete(session, workshop, 500)
 	t.check(workshop.complete, "мастерская из UI-заказа достроена автоматически (за %d тиков)" % guard)
 	_run(session, 3)
-	panel.refresh(w, screen.sector_id)
-	var row: Dictionary = panel._building_rows.get(workshop.id, {}) as Dictionary
-	t.check(not row.is_empty(), "строка мастерской осталась после завершения стройки")
-	if not row.is_empty():
-		var rtitle: Label = row.get("title") as Label
-		var rstatus: Label = row.get("status") as Label
-		var rbuttons: Dictionary = row.get("buttons", {}) as Dictionary
-		t.check(rtitle.text.find("Мастерская") >= 0 and rtitle.text.find("строится") < 0, "готовая мастерская подписана без «строится»")
-		t.check(rstatus.text != "", "статус здания читается из мира")
-		t.equal(rbuttons.size(), 8, "в мастерской доступны 8 кнопок рецептов (4 прежних + кирка, топор, шахтёрский и железный шлемы)")
+	screen._open_colony_window("buildings")
+	cw.refresh()
+	var row2: Dictionary = cw._brows.get(workshop.id, {}) as Dictionary
+	t.check(not row2.is_empty(), "строка мастерской осталась после завершения стройки")
+	if not row2.is_empty():
+		var rstatus: Label = row2.get("status") as Label
+		t.check(rstatus != null and rstatus.text != "" and rstatus.text.find("Стройка") < 0, "готовая мастерская показывает рабочий статус без «Стройка»")
+	# Карточка здания открывается по «Открыть» из окна «Колония».
+	screen._close_colony_windows()
+	screen._select_building_for_actions(workshop.id)
+	var bm = screen._building_menu
+	t.check(bm != null and bm.visible, "карточка готовой мастерской открыта")
+	var rbuttons: Dictionary = bm._recipe_buttons
+	t.equal(rbuttons.size(), 8, "в мастерской доступны 8 кнопок рецептов (4 прежних + кирка, топор, шахтёрский и железный шлемы)")
+	if rbuttons.size() == 8:
 		t.check((rbuttons["planks"] as Button).button_pressed, "по умолчанию подсвечен рецепт «Доски»")
 		t.check(not (rbuttons["planks"] as Button).disabled and not (rbuttons["iron_ingot"] as Button).disabled, "доски и слитки доступны без технологий")
 		t.check((rbuttons["craft_iron_sword"] as Button).disabled and (rbuttons["craft_iron_armor"] as Button).disabled, "меч и броня заблокированы до кузнечного дела")
@@ -1162,6 +1167,7 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 		t.check((rbuttons["craft_pickaxe"] as Button).disabled and (rbuttons["craft_wood_axe"] as Button).disabled, "кирка и топор заблокированы до «Инструментов»")
 		t.check((rbuttons["craft_mining_helmet"] as Button).disabled and (rbuttons["craft_iron_helmet"] as Button).disabled, "шахтёрский и железный шлемы заблокированы до технологий")
 	# Этап D: ПКМ по готовой мастерской назначает выбранного ремесленника на её рецепт.
+	screen._close_building_menu()
 	screen.selection.select_units([units[2].id])
 	screen._smart_right_click(workshop.cell)
 	session.step_ticks(data.input_delay())
@@ -1169,50 +1175,55 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	t.check(bool(session.commands.last_result.get("ok", false)) and int(session.commands.last_result.get("workers", 0)) >= 1, "выбранный ремесленник назначен работать у мастерской")
 	t.check(units[2].order_kind == Unit.ORDER_PRODUCE and units[2].order_task_id == workshop.id, "колонист получил приказ производить в этой мастерской")
 
-	# --- Выбор рецепта: SET_RECIPE, состояние меняется только после input_delay ---
-	panel._on_recipe_pressed(workshop.id, "iron_ingot")
+	# --- Выбор рецепта в карточке: сигнал кнопки -> SET_RECIPE, состояние меняется после input_delay ---
+	screen._select_building_for_actions(workshop.id)
+	bm = screen._building_menu
+	var b_iron: Button = bm._recipe_buttons.get("iron_ingot", null) as Button
+	t.check(b_iron != null and not b_iron.disabled, "кнопка рецепта «Железные слитки» доступна")
+	bm._on_recipe_button("iron_ingot")
 	t.equal(workshop.recipe_id, "planks", "до исполнения команды рецепт в мире прежний")
 	session.step_ticks(data.input_delay())
 	t.check(bool(session.commands.last_result.get("ok", false)), "SET_RECIPE железных слитков принят")
 	t.equal(workshop.recipe_id, "iron_ingot", "клик по рецепту сменил рецепт мастерской")
-	panel.refresh(w, screen.sector_id)
-	t.check(panel._feedback_label.text.find("Рецепт выбран") >= 0 and panel._feedback_label.text.find("Железные слитки") >= 0, "панель подтверждает выбранный рецепт")
-	var row2: Dictionary = panel._building_rows[workshop.id] as Dictionary
-	var buttons2: Dictionary = row2.get("buttons", {}) as Dictionary
-	t.check((buttons2["iron_ingot"] as Button).button_pressed and not (buttons2["planks"] as Button).button_pressed, "подсветка рецептов обновилась по состоянию мира")
+	bm.refresh(workshop)
+	t.check((bm._recipe_buttons["iron_ingot"] as Button).button_pressed and not (bm._recipe_buttons["planks"] as Button).button_pressed, "подсветка рецептов обновилась по состоянию мира")
 
-	# --- Исследовательский центр из панели (сырьё добавлено, чтобы проверить именно UI-заказ) ---
+	# --- Исследовательский центр из окна строительства (сырьё добавлено, чтобы проверить именно UI-заказ) ---
+	screen._close_building_menu()
 	home.add_stock("planks", 6.0)
 	home.add_stock("wood", 40.0)
 	home.add_stock("iron", 30.0)
-	panel._on_build_pressed("research_center")
-	t.equal(screen._target_mode, "build_research_center", "кнопка центра включает свой режим выбора клетки")
+	screen._open_build_menu()
+	screen._on_build_menu_chosen("research_center")
+	screen._build_menu.close()
+	t.equal(screen._target_mode, "build_research_center", "выбор центра в окне строительства включает свой режим выбора клетки")
 	var center_cell: Vector2i = _free_build_cell(w, home, "research_center")
 	screen._apply_target_cell("build_research_center", center_cell, false)
 	session.step_ticks(data.input_delay())
-	t.check(bool(session.commands.last_result.get("ok", false)), "BUILD исследовательского центра из панели принят")
+	t.check(bool(session.commands.last_result.get("ok", false)), "BUILD исследовательского центра из окна строительства принят")
 	var center: Building = w.get_building(int(session.commands.last_result.get("building_id", 0)))
 	t.check(center != null and center.type_id == "research_center", "исследовательский центр заложен")
-	panel.refresh(w, screen.sector_id)
-	t.check(panel._feedback_label.text.find("Исследовательский центр") >= 0, "панель сообщает о закладке центра")
+	screen._set_target_mode("")
+	screen._open_colony_window("buildings")
+	t.check(cw._brows.has(center.id), "окно «Колония» показывает исследовательский центр")
 
-	# --- Вкладка «Наука» старой скрытой панели: кнопки-совместимость ---
-	panel._on_tab_pressed(ColonyManagementPanel.TAB_RESEARCH)
-	t.check(panel._research_box.visible and not panel._production_box.visible, "вкладка «Наука» показывает технологии")
-	t.equal(panel._tech_buttons.size(), data.tech_ids().size(), "на вкладке все технологии дерева")
-	var met: Button = panel._tech_buttons["metallurgy"] as Button
-	var forest: Button = panel._tech_buttons["forestry"] as Button
-	var smith: Button = panel._tech_buttons["blacksmithing"] as Button
-	t.check(not met.disabled and met.text.find("Металлургия") >= 0, "металлургия доступна для исследования")
-	t.check(smith.disabled and smith.text.find("Нужна технология: Металлургия") >= 0, "кузнечное дело заблокировано до металлургии")
-	t.check(not panel.is_visible_in_tree(), "старая правая панель «Колония: производство и наука» скрыта из HUD (v13)")
-	# --- Очередь исследований: START_RESEARCH из панели, стоимость — только материалы ---
+	# --- Древо технологий: доступность/гейты и очередь исследований ---
+	screen._close_colony_windows()
+	screen._open_tech_tree()
+	var tech = screen._tech_overlay
+	t.check(tech != null and tech.is_open(), "древо технологий открывается из GameScreen")
+	t.equal(tech._canvas._state("metallurgy"), "available", "металлургия доступна для исследования")
+	t.equal(tech._canvas._state("blacksmithing"), "locked", "кузнечное дело заблокировано до металлургии")
+	tech._on_tech_clicked("blacksmithing")
+	t.equal(w.active_research(1), "", "заблокированная технология не ставится в очередь")
+	t.check(tech._notice_label.text.find("заблокировано") >= 0 and tech._notice_label.text.find("Металлургия") >= 0, "древо объясняет, что сначала нужна «Металлургия»")
+	# Очередь исследований: START_RESEARCH из древа, стоимость — только материалы.
 	var wood_before: float = home.stock_of("wood")
 	var met_cost: Dictionary = data.tech_entry("metallurgy").get("cost", {}) as Dictionary
-	panel._on_research_pressed("metallurgy")
+	tech._on_tech_clicked("metallurgy")
 	t.equal(w.active_research(1), "", "до input_delay исследование ещё не начато")
 	session.step_ticks(data.input_delay())
-	t.check(bool(session.commands.last_result.get("ok", false)), "START_RESEARCH металлургии принят из панели")
+	t.check(bool(session.commands.last_result.get("ok", false)), "START_RESEARCH металлургии принят из древа технологий")
 	t.equal(w.active_research(1), "metallurgy", "металлургия стала активной (первая в очереди)")
 	t.check(w.get_research_queue(1).has("metallurgy"), "металлургия в очереди исследований")
 	t.check(home.stock_of("wood") <= wood_before - float(met_cost.get("wood", 0.0)) + 1e-6, "материалы стоимости (дерево) списаны при постановке")
@@ -1221,18 +1232,21 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	home.add_stock("wood", 60.0)
 	home.add_stock("iron", 40.0)
 	home.add_stock("planks", 20.0)
-	panel._on_research_pressed("forestry")
+	tech._on_tech_clicked("forestry")
 	session.step_ticks(data.input_delay())
 	t.check(bool(session.commands.last_result.get("ok", false)) and w.get_research_queue(1).size() == 2 and String(w.get_research_queue(1)[1]) == "forestry", "вторая технология встаёт в очередь (START_RESEARCH добавляет в конец)")
 	t.check(w.active_research(1) == "metallurgy", "активной остаётся первая технология очереди")
+	tech.close()
 
-
-	# Повторное чтение панели не пишет мир.
+	# Повторное чтение окон не пишет мир.
+	screen._open_colony_window("buildings")
+	cw.refresh()
 	var h_read: int = session.state_hash()
-	panel.refresh(w, screen.sector_id)
-	panel.set_open(false)
-	panel.set_open(true)
-	t.equal(session.state_hash(), h_read, "обновление и сворачивание/раскрытие панели не меняют state_hash")
+	cw.refresh()
+	screen._close_colony_windows()
+	screen._open_colony_window("buildings")
+	screen._close_colony_windows()
+	t.equal(session.state_hash(), h_read, "обновление и открытие/закрытие окна «Колония» не меняют state_hash")
 
 	tree.root.remove_child(screen)
 	screen.queue_free()

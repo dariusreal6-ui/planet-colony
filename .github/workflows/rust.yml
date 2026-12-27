@@ -1,0 +1,68 @@
+name: Rust core
+
+# Валидация нативного каркаса: cargo test + сборка cdylib на Linux и Windows.
+# Godot headless smoke в CI не входит (на раннере нет Godot 4.3); локальные
+# команды smoke см. docs/RUST_CORE.md и rust/README.md.
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - "addons/planet_core/**"
+      - "scripts/core/rust_core.gd"
+      - "tests/test_rust_core.gd"
+      - "tests/rust_core_smoke.gd"
+      - "tools/build_rust.*"
+      - "docs/RUST_CORE.md"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "addons/planet_core/**"
+      - "scripts/core/rust_core.gd"
+      - "tests/test_rust_core.gd"
+      - "tests/rust_core_smoke.gd"
+      - "tools/build_rust.*"
+      - "docs/RUST_CORE.md"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo:
+    name: cargo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: cargo test (pure Rust unit tests)
+        run: cargo test --workspace
+
+      - name: cargo build (debug, GDExtension cdylib)
+        run: cargo build -p planet_core
+
+      - name: cargo build (release, GDExtension cdylib)
+        run: cargo build -p planet_core --release
+
+      - name: Upload Windows GDExtension libraries
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: planet_core-windows-x86_64
+          path: |
+            rust/target/debug/planet_core.dll
+            rust/target/release/planet_core.dll
+          if-no-files-found: error

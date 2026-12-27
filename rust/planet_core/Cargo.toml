@@ -1,0 +1,19 @@
+[package]
+name = "planet_core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+description = "Planet Colony deterministic core exposed to Godot 4.3 via GDExtension"
+license = "MIT"
+
+[lib]
+name = "planet_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# gdext 0.2.x is the Godot 4.2/4.3 line (0.3+ targets Godot 4.4+).
+# `api-4-3` selects the Godot 4.3 API; `default-features = false` avoids
+# generating the entire Godot API (no codegen-full) and keeps builds fast.
+godot = { version = "=0.2.4", default-features = false, features = ["api-4-3"] }
+

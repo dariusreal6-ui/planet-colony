@@ -6,7 +6,7 @@ extends RefCounted
 ##  - физическая рубка: ORDER_GATHER по дереву рубит в u.carry (до 5), ORDER_HAUL несёт
 ##    на ближайшую готовую лесопилку или в центр колонии, выкладывает и возвращается к роще;
 ##  - ручной ORDER_GATHER дерева тоже физический; при истощении рощи приказ снимается;
-##  - UI-доступ: панель колонии (BUILDABLE) и окно строительства (build_menu.ORDER);
+##  - UI-доступ: окно строительства (build_menu.ORDER/TIPS);
 ##  - интеграция на реальной новой партии: технология -> лесопилка -> рубка -> доски.
 
 static func run_all() -> bool:
@@ -59,10 +59,7 @@ static func _test_forestry_data_and_gate() -> bool:
 	t.check(not tcost.has("research"), "forestry не требует research-очков")
 	t.near(float(tcost.get("wood", 0.0)), 10.0, 1e-9, "forestry стоит 10 дерева")
 
-	# UI-доступ: панель колонии и окно строительства знают лесопилку.
-	var panel_script: Script = load("res://scripts/ui/colony_management_panel.gd") as Script
-	t.check(panel_script != null and (panel_script.BUILDABLE as Array).has("sawmill"), "лесопилка добавлена в ColonyManagementPanel.BUILDABLE")
-	t.check(panel_script != null and (panel_script.SHORT_BUILDINGS as Dictionary).has("sawmill"), "лесопилка есть в SHORT_BUILDINGS панели")
+	# UI-доступ: окно строительства знает лесопилку.
 	var menu_script: Script = load("res://scripts/ui/build_menu.gd") as Script
 	t.check(menu_script != null and (menu_script.ORDER as Array).has("sawmill"), "карточка лесопилки есть в build_menu.ORDER")
 	t.check(menu_script != null and (menu_script.TIPS as Dictionary).has("sawmill"), "подсказка лесопилки есть в build_menu.TIPS")

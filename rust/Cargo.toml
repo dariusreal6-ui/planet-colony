@@ -1,0 +1,12 @@
+[workspace]
+members = ["planet_core"]
+resolver = "2"
+
+# Workspace-level defaults. The native target is `planet_core` (cdylib + rlib).
+# `cargo test` in this directory runs the pure-Rust unit tests and does not
+# need a Godot binary: gdext resolves the Godot entry points at runtime.
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1

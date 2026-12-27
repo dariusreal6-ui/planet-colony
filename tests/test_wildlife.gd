@@ -4,7 +4,6 @@ extends RefCounted
 
 const WildlifeScript = preload("res://scripts/systems/wildlife_system.gd")
 const BuildMenuScript = preload("res://scripts/ui/build_menu.gd")
-const ManagementPanelScript = preload("res://scripts/ui/colony_management_panel.gd")
 
 
 static func run_all() -> bool:
@@ -83,11 +82,9 @@ static func _test_data_and_ui() -> bool:
 	t.equal(data.work_quick_start_profiles().size(), 3, "три роли быстрого старта сохранены")
 	t.check(int(data.colonist_entry("settler").get("skills", {}).get("animals", 0)) >= 1, "стартовый поселенец умеет animals (охота доступна после технологии)")
 
-	# UI: окно строительства, панель колонии и иконка знают новое здание.
+	# UI: окно строительства и иконка знают новое здание.
 	t.check((BuildMenuScript.ORDER as Array).has("hunter_hut"), "hunter_hut есть в build_menu.ORDER")
 	t.check((BuildMenuScript.TIPS as Dictionary).has("hunter_hut"), "hunter_hut есть в подсказках build_menu.TIPS")
-	t.check((ManagementPanelScript.BUILDABLE as Array).has("hunter_hut"), "hunter_hut есть в ColonyManagementPanel.BUILDABLE")
-	t.check((ManagementPanelScript.SHORT_BUILDINGS as Dictionary).has("hunter_hut"), "hunter_hut есть в SHORT_BUILDINGS")
 	t.check((BuildMenuScript.ORDER as Array).size() == 13, "в окне строительства 13 карточек (11 прежних + склад, обменный пункт; ратуша — только апгрейд)")
 
 	# Эффекты технологий.

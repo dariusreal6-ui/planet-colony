@@ -671,16 +671,15 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	screen.setup(session, "dwarf")
 	_attach(tree_root, screen)
 	t.equal(screen.faction_id, "dwarf", "экран получает фракцию игрока (набор иконок)")
-	t.check(screen._card != null and screen._card_grid != null, "сетка приказов создана")
-	t.equal(screen._card_buttons.size(), GameScreen.COMMAND_GRID.size(), "в сетке приказов все кнопки")
-	var b_attack: Button = screen._card_buttons.get("attack_move", null) as Button
-	t.check(b_attack != null and b_attack.text == "Атака", "кнопка атака-марша с текстовой подписью")
-	# Подсказка с клавишей: буква сетки Q/W/E/R ... зеркалит расположение 4x3.
-	var grid_cols: int = screen._card_grid.columns
-	t.equal(grid_cols, 12, "сетка приказов — один ряд из 12 кнопок")
-	t.equal(String(GameScreen.COMMAND_GRID[0].get("hotkey", "")), "Q", "первая клетка сетки — Q")
-	t.equal(String(GameScreen.COMMAND_GRID[4].get("hotkey", "")), "A", "вторая строка сетки начинается с A")
-	t.equal(String(GameScreen.COMMAND_GRID[8].get("hotkey", "")), "Z", "третья строка сетки начинается с Z")
+	t.check(screen._command_bar != null, "нижняя панель приказов создана")
+	var bar_buttons: Dictionary = screen._command_bar._buttons
+	t.check(bar_buttons.has("attack_move") and bar_buttons.has("move") and bar_buttons.has("stop") and bar_buttons.has("hold") and bar_buttons.has("patrol"), "в нижней панели все 5 основных приказов")
+	var b_attack: Button = bar_buttons.get("attack_move", null) as Button
+	t.check(b_attack != null and b_attack.tooltip_text.find("Атака") >= 0, "кнопка атака-марша подписана")
+	# Горячие клавиши Q/W/E/R / A/S/D/F / Z/X/C/V остаются рабочими (раскладка COMMAND_GRID).
+	t.equal(String(GameScreen.COMMAND_GRID[0].get("hotkey", "")), "Q", "горячая клавиша добычи — Q")
+	t.equal(String(GameScreen.COMMAND_GRID[4].get("hotkey", "")), "A", "горячая клавиша атака-марша — A")
+	t.equal(String(GameScreen.COMMAND_GRID[8].get("hotkey", "")), "Z", "горячая клавиша свободного рабочего — Z")
 
 	# --- Выделение: клик по юниту ---
 	var center1: Vector2 = screen._cell_center(w.get_sector(0), u1.cell)

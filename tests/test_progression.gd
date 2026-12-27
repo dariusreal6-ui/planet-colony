@@ -7,10 +7,9 @@ extends RefCounted
 ##  - еда/радость: hearty_meal и berry_mead реально потребляются NeedsSystem,
 ##    дают food_value/joy_bonus; «Пиршество» усиливает радость ×1.5;
 ##  - технология feasts: уровень 3, requires cuisine+scholarship, стоимость, unlocks, эффект;
-##  - UI: 11 карточек строительства (таверна), глиф, панель колонии, счётчики древа.
+##  - UI: 11 карточек строительства (таверна), глиф, счётчики древа.
 
 const BuildMenuScript = preload("res://scripts/ui/build_menu.gd")
-const ManagementPanelScript = preload("res://scripts/ui/colony_management_panel.gd")
 const GlyphScript = preload("res://scripts/ui/hud_building_glyph.gd")
 
 
@@ -169,13 +168,11 @@ static func _test_data_and_ui() -> bool:
 	t.check(order.find("hearty_meal") < order.find("berries"), "hearty_meal потребляется раньше сырых ягод")
 	t.check(order.find("berry_mead") < order.find("food"), "berry_mead потребляется раньше обычной еды")
 
-	# --- UI: окно строительства, панель колонии, глифы
+	# --- UI: окно строительства, глифы
 	t.equal((BuildMenuScript.ORDER as Array).size(), 13, "build_menu.ORDER: 13 карточек (11 прежних + склад и обменный пункт; ратуша — только апгрейд)")
 	t.check((BuildMenuScript.ORDER as Array).has("tavern"), "tavern есть в build_menu.ORDER")
 	t.check((BuildMenuScript.TIPS as Dictionary).has("tavern"), "tavern есть в build_menu.TIPS")
 	t.check((BuildMenuScript.ICONS as Dictionary).has("tavern"), "tavern есть в build_menu.ICONS")
-	t.check((ManagementPanelScript.BUILDABLE as Array).has("tavern"), "tavern есть в ColonyManagementPanel.BUILDABLE")
-	t.check((ManagementPanelScript.SHORT_BUILDINGS as Dictionary).has("tavern"), "tavern есть в SHORT_BUILDINGS")
 	for all_b: String in data.building_ids():
 		# town_hall не строится напрямую — только улучшением склада.
 		if not bool(data.building_entry(all_b).get("buildable", true)):

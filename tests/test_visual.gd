@@ -73,7 +73,7 @@ static func _test_visual_reads_only(tree: SceneTree) -> bool:
 		host.colony_view._grid.queue_redraw()
 		await tree.process_frame
 	t.equal(session.state_hash(), h1, "вид колонии: state_hash до и после кадров совпадает")
-	t.check(host.colony_view._draw_grid != null, "отрисовка идёт через _draw_grid")
+	t.check(host.colony_view._view3d != null and host.colony_view._view3d_host != null, "отрисовка поселения идёт через 3D-вид")
 	host.queue_free()
 	await tree.process_frame
 	return t.finish()

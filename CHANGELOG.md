@@ -1,4 +1,41 @@
 # CHANGELOG — Planet Colony
+## Не выпущено после v1.1.0 — чистка, Rust+GDExtension ядро, ROADMAP (v1.2.0-dev)
+
+- **Чистка (cleanup-dev + root):** удалены `colony_management_panel.gd` (747 строк),
+  `new_game_dialog.gd` (118), `command_slot_button.gd`, мёртвый 2D-фолбэк `_draw_grid` (368 строк)
+  и эксклюзивные helper'ы, скрытые старые кнопки/заглушки/сетка 12 кнопок, мёртвый «Ещё»-popup
+  в `hud_command_bar.gd` — ~1430+ строк. Тесты старой панели/заглушек переписаны на актуальные
+  окна «Колония»/«Склад»/стройку/карточку/древо; −17 устаревших проверок, покрытие правил
+  сохранено (test_economy 86 проверок вместо 77). README переписан под v1.1.0 (убран исторический
+  раздел про старую панель/этап 7); ссылки на скриншоты обновлены.
+- **Рабочая папка:** удалены `.logs` (233 МБ), старые workdir-копии агентов (`playtest-artifacts`,
+  `colony-*-work`, `lighting-*`, `ui-review`), root-логи/старые harness-файлы (~450 МБ всего).
+  Скриншоты: оставлено 32 ключевых изображения v1.1.0 (23 МБ) вместо 366 (163 МБ); 160 файлов
+  удалено из git, остальные старые итерации убраны. `.gitignore` дополнен логами, `.logs/`,
+  `rust/target/`, debug-DLL, временными harness-файлами.
+- **Rust + Godot (rust-dev):** портативный Rust 1.101.0 (`x86_64-pc-windows-gnu`) в `.tools/`;
+  крейт `rust/planet_core` (gdext 0.2.4, api-4-3, Godot 4.3); release GDExtension DLL 5,2 МБ в
+  `addons/planet_core/bin/` (debug собирается локально, в репозиторий не входит).
+  `PlanetNative`: RNG (`DetRng`: xorshift32/seed-xor/zero-fallback/randf/randi_range/chance/
+  weighted/fork/state), hex (offset↔axial, cube distance, neighbors, footprint 1–6), боевые
+  кубики (d20 hit/crit/miss, d6, accuracy/evasion/armor/resist, min_damage; константы из
+  combat.json), `health/version/backend`. GDScript-мост `RustCore`
+  (`scripts/core/rust_core.gd`) с fallback на GDScript при отсутствии DLL; env
+  `PLANET_CORE_REQUIRE_RUST=1`/`PLANET_CORE_DISABLE_RUST=1`.
+  **Проверено:** DLL реально загружается в Godot 4.3 (`ClassDB.class_exists("PlanetNative")=true`);
+  `cargo test` 14/0; RustCore native 374/0, fallback 362/0, native smoke 34/0, fallback 29/0,
+  missing-DLL fallback 362/0; полный `run_tests.gd` — **193 набора / 5112 проверок / 0 провалов**,
+  smoke exit 0. `tools/build_rust.ps1/.cmd`, `.github/workflows/rust.yml`, `docs/RUST_CORE.md`,
+  `rust/README.md`.
+- **ROADMAP.md:** структурирован план R0–R5: чистка → Rust-фундамент → порт ядра (RNG/hex/
+  footprint → мир → экономика → исследования → колонисты → отряды/бой → сохранения) → сеть →
+  переключение/удаление дублей → геймплей после миграции (луки, физика движения, логистика
+  стройки, туман/LOS, орки/дворфы, ИИ-фракции, контент). Политика агентов: только root + 1–2
+  специалиста на волну; старые агенты выключены.
+- **Ограничения:** Rust-ядро пока не подключено к игровым системам (foundation + тесты/smoke);
+  только Windows x86_64 + Godot 4.3; Linux-библиотека/экспорт с расширением не проверялись;
+  `.git`-история со старыми скриншотами (≈249 МБ) не переписывалась — только текущее дерево.
+
 ## Не выпущено после v1.0.0 — утро/длинный день, мягкий туман, ПКМ-добыча, сон 5ч, краш-фикс (v18)
 
 - **Критический краш при рубке деревьев исправлен (lighting-artist):** после срубки дерева

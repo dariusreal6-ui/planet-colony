@@ -5,16 +5,14 @@ extends Control
 const NetRefHelper = preload("res://scripts/net/net_ref.gd")
 ## Игровой экран (этап 4) = вид поселения (ColonyView, этап 6): сектор по WorldState,
 ## HUD с панелью времени (как в HOI), выделение юнитов (рамкой и кликом), контрольные
-## группы (Ctrl/Shift+1..9), закладки камеры (Ctrl+F2..F8), сетка приказов по иконкам
+## группы (Ctrl/Shift+1..9), закладки камеры (Ctrl+F2..F8), приказы с горячими клавишами
 ## (Q W E R / A S D F / Z X C V) и схема управления: A+ЛКМ (атака-марш), S (стоп),
 ## H (держать), P (патруль), M (движение), Shift+действие (очередь приказов),
 ## Ctrl+ЛКМ / двойной клик (все юниты того же типа), Tab (подгруппы),
 ## F1 / «.» / «,» (свободный рабочий), F2..F8 (закладки камеры).
 ##
-## Визуальный слой (этап 6, фаза визуала): клетки рисуются кэшированными текстурами
-## 32x32 (3 вариации на рельеф, переходы — маской краёв) из VisualAssets, объекты —
-## спрайтами с тенью (дерево/руда/здания/колонисты с экипировкой и 4 кадрами ходьбы),
-## ночь и погода — из GameCalendar (вид), подсказки клеток — только чтение.
+## Визуальный слой: поселение рисует 3D-вид (ColonyView3D), поверх него — 2D-оверлеи
+## (здоровье, рамка выделения, прогресс зданий, подсказка клетки). Всё это только чтение.
 ## Отрисовка НИЧЕГО не пишет в WorldState (тест: state_hash до и после кадра равны).
 ## Экран только читает состояние и отправляет команды через CommandProcessor.enqueue().
 
@@ -23,8 +21,6 @@ signal menu_requested
 const CELL_SIZE: int = 32
 ## Изометрия вида поселения: вертикальное сжатие гексов (объём «плато», как в референсе).
 const ISO_Y: float = 0.58
-## Масштаб спрайтов ресурсов: крупнее гекса, но без сильных наложений на соседей.
-const RESOURCE_SCALE: float = 1.45
 const HUD_HEIGHT: int = 54
 const ZOOM_MIN: float = 0.65
 const ZOOM_MAX: float = 2.2
@@ -37,16 +33,8 @@ const LOCAL_PLAYER: int = 1
 ## Сколько последних строк журнала решений показывать в отладочном логе на экране.
 const DEBUG_LOG_LINES: int = 8
 
-## Сетка приказов: слева направо, сверху вниз — клавиши левой части клавиатуры
-## зеркально повторяют расположение иконок (этап 4, Grid Layout).
+## Горячие клавиши приказов: клавиши левой части клавиатуры (этап 4, Grid Layout).
 ## id — внутренний код действия, hotkey — буква-подсказка, icon — имя файла в assets/icons.
-## Короткие подписи кнопок приказов (текст вместо иконок, как в веб-прототипе).
-const COMMAND_SHORT: Dictionary = {
-	"gather": "Добыча", "move": "Идти", "hold": "Держать", "patrol": "Патруль",
-	"attack_move": "Атака", "stop": "Стоп", "build_house": "Дом", "build_farm": "Ферма",
-	"idle_worker": "Рабочий", "same_type": "Свои", "center": "Центр", "found_colony": "Колония",
-}
-
 ## Этап B: режимы панели колониста. Обзор — прежняя читающая сводка;
 ## «График» и «Работы» отправляют SET_SCHEDULE / SET_PRIORITY в очередь команд.
 const COLONIST_MODE_OVERVIEW: String = "overview"
@@ -56,8 +44,8 @@ const COLONIST_MODE_WORK: String = "work"
 const COLONIST_MODE_SKILLS: String = "skills"
 ## Внутренняя ширина содержимого панели колониста (пиксели).
 const COLONIST_INNER_W: float = 228.0
-## Тяжёлые текстовые/панельные обновления HUD — не чаще 10 Гц (карточка, панель
-## колонии, редакторы, подписи). 3D-синхронизация и health overlay остаются плавными.
+## Тяжёлые текстовые/панельные обновления HUD — не чаще 10 Гц (карточка, окно
+## «Колония», редакторы, подписи). 3D-синхронизация и health overlay остаются плавными.
 const HUD_REFRESH_INTERVAL: float = 0.1
 ## Полоски здоровья под ногами перерисовываются 30 раз/с (достаточно плавно).
 const HEALTH_REDRAW_INTERVAL: float = 1.0 / 30.0
@@ -169,7 +157,6 @@ var _card_fade_tween: Tween = null
 var _building_menu: PanelContainer = null
 var _colony_window: Control = null
 var _storage_window: Control = null
-var _legacy_panel_holder: Control = null
 var _tile_tip: PanelContainer = null
 var _tile_tip_head: Label = null
 var _tile_tip_body: Label = null
@@ -180,8 +167,6 @@ var _drag_start: Vector2 = Vector2.ZERO
 var _drag_now: Vector2 = Vector2.ZERO
 var _press_pos: Vector2 = Vector2.ZERO
 var _press_cell: Vector2i = Vector2i(-1, -1)
-var _terrain_colors: Dictionary = {}
-var _resource_colors: Dictionary = {}
 
 ## Камера: смещение и масштаб (этап 4 — закладки камеры F2..F8).
 var _cam_pan: Vector2 = Vector2.ZERO
@@ -200,15 +185,8 @@ var _sector_switch_guard_until: int = 0
 var _known_squads: Dictionary = {}
 var _zoom: float = 1.0
 
-## Сетка приказов в углу экрана.
-var _card: PanelContainer = null
-var _card_grid: GridContainer = null
-var _card_buttons: Dictionary = {}  # id действия -> CommandSlotButton
 var _info_label: Label = null
 var _target_label: Label = null
-var _sector_colonists_btn: Button = null
-## Заглушка «Графики (скоро)»: кнопка выключена, логики нет (как просил заказчик).
-var _charts_btn: Button = null
 
 ## Панель колониста (этап 2, справа): имя, пол, возраст, действие, сытость,
 ## расписание и причина из состояния мира. Только чтение WorldState — в state_hash не входит.
@@ -219,11 +197,6 @@ var _colonist_action: Label = null
 var _colonist_satiety_bar: ProgressBar = null
 ## Голод в процентах (0–100) — подпись под полосой сытости.
 var _colonist_hunger_label: Label = null
-## Визуальные (сглаженные) позиции юнитов: id -> Vector2. Только вид.
-var _unit_vis: Dictionary = {}
-## Шум для визуальных рек на «гекс-острове» (один на seed планеты). Только вид.
-var _island_noise_cache: ValueNoise = null
-var _island_noise_seed: int = -1
 var _colonist_schedule: Label = null
 var _colonist_reason: Label = null
 ## Этап B: интерактивные вкладки «Обзор / График / Работы».
@@ -254,8 +227,6 @@ var _priority_reset_btn: Button = null
 ## Этап D: вкладка «Навыки».
 var _colonist_skills_editor: VBoxContainer = null
 var _skill_rows: Dictionary = {}  # skill_id -> {"bar": ProgressBar, "level": Label}
-## Этап C: правая панель производства и исследований (только команды в мир).
-var _colony_panel: ColonyManagementPanel = null
 ## Отладочный лог решений на экране (виден только при settings.debug_mode).
 var _debug_log: Label = null
 
@@ -281,9 +252,6 @@ var settings: GameSettings = null
 ## Наведение мыши (подсказка клетки) — только вид, в состояние мира не входит.
 var _hover_cell: Vector2i = Vector2i(-1, -1)
 var _hover_pos: Vector2 = Vector2.ZERO
-## Частицы погоды (вид): ключ «seed|погода|день» и детерминированный набор точек.
-var _weather_key: String = ""
-var _weather_dots: Array[Vector3] = []
 ## Скорость камеры при управлении с клавиатуры (плавный разгон/торможение).
 var _cam_vel: Vector2 = Vector2.ZERO
 
@@ -299,12 +267,10 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if session == null or _grid != null:
 		return
-	_cache_colors()
 
 	_grid = Control.new()
 	_grid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_grid.mouse_filter = Control.MOUSE_FILTER_STOP
-	_grid.draw.connect(_draw_grid)
 	_grid.gui_input.connect(_on_grid_input)
 	_grid.mouse_exited.connect(_hide_tile_tooltip)
 	add_child(_grid)
@@ -333,20 +299,6 @@ func _ready() -> void:
 	_colonist_panel.visible = false
 	if settings != null:
 		_show_health_bars = settings.hud_health_bars
-
-	# --- Старая правая панель «Колония: производство и наука»: полностью убрана из HUD (v13).
-	# Объект и его API остаются для старых тестов/совместимости, но лежит в СКРЫТОМ
-	# контейнере: set_open(true) в тестах не показывает его на экране.
-	_colony_panel = ColonyManagementPanel.new()
-	_colony_panel.setup(session, data, LOCAL_PLAYER)
-	_colony_panel.build_requested.connect(_on_colony_panel_build_requested)
-	_colony_panel.tech_tree_requested.connect(_open_tech_tree)
-	_colony_panel.move_requested.connect(_on_colony_panel_move_requested)
-	_legacy_panel_holder = Control.new()
-	_legacy_panel_holder.visible = false
-	_legacy_panel_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_legacy_panel_holder)
-	_legacy_panel_holder.add_child(_colony_panel)
 
 	# --- Левый нижний чип: контекст выделения и подсказка режима цели ---
 	var sel_chip: PanelContainer = PanelContainer.new()
@@ -384,25 +336,6 @@ func _ready() -> void:
 	_target_label.tooltip_text = "Текущий режим указания цели. Esc — отмена."
 	_target_label.visible = false
 	sel_col.add_child(_target_label)
-
-	# Скрытые совместимые кнопки старого HUD: не показываются (требование редизайна),
-	# но остаются в дереве для старых UI-тестов.
-	_sector_colonists_btn = Button.new()
-	_sector_colonists_btn.text = "Колонисты сектора"
-	_sector_colonists_btn.focus_mode = Control.FOCUS_NONE
-	_sector_colonists_btn.tooltip_text = "Выбрать всех колонистов текущего сектора"
-	_sector_colonists_btn.custom_minimum_size = Vector2(230, 28)
-	_sector_colonists_btn.visible = false
-	_sector_colonists_btn.pressed.connect(func() -> void: _select_sector_colonists())
-	sel_col.add_child(_sector_colonists_btn)
-
-	_charts_btn = Button.new()
-	_charts_btn.text = "Графики (скоро)"
-	_charts_btn.focus_mode = Control.FOCUS_NONE
-	_charts_btn.disabled = true
-	_charts_btn.custom_minimum_size = Vector2(230, 28)
-	_charts_btn.visible = false
-	sel_col.add_child(_charts_btn)
 
 	_hint = UiTheme.label("", 12, Color("#e8dcc4"))
 	_hint.anchor_left = 0.285
@@ -511,46 +444,10 @@ func _ready() -> void:
 
 	_update_hud()
 
-func _cache_colors() -> void:
-	_terrain_colors.clear()
-	for tid: Variant in data.terrain.keys():
-		var entry: Dictionary = data.terrain_entry(String(tid))
-		_terrain_colors[String(tid)] = Color(String(entry.get("color", "#808080")))
-	_resource_colors.clear()
-	for rid: Variant in data.resources.keys():
-		var entry: Dictionary = data.resource_entry(String(rid))
-		_resource_colors[String(rid)] = Color(String(entry.get("color", "#ffffff")))
-
-
 # ---------------------------------------------------------------- Нижняя панель приказов
 
 func _build_command_card() -> Control:
-	# Скрытая совместимая сетка 12 старых кнопок: тесты проверяют её наличие,
-	# подписи и columns==12, но в новом интерфейсе она НЕ показывается.
-	_card = PanelContainer.new()
-	_card.visible = false
-	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card_grid = GridContainer.new()
-	_card_grid.columns = 12
-	_card_grid.add_theme_constant_override("h_separation", 8)
-	_card_grid.add_theme_constant_override("v_separation", 8)
-	_card.add_child(_card_grid)
-
-	for entry: Dictionary in COMMAND_GRID:
-		var cmd_id: String = String(entry.get("id", ""))
-		var b: CommandSlotButton = CommandSlotButton.new()
-		b.command_id = cmd_id
-		b.hotkey = String(entry.get("hotkey", ""))
-		b.tooltip_text = String(entry.get("title", ""))
-		b.title_text = String(COMMAND_SHORT.get(cmd_id, cmd_id))
-		b.text = b.title_text
-		b.add_theme_font_size_override("font_size", 11)
-		b.pressed.connect(func() -> void: _run_command(cmd_id))
-		_card_grid.add_child(b)
-		_card_buttons[cmd_id] = b
-	add_child(_card)
-
-	# Видимая новая панель: 5 основных приказов + «Строительство» + «Ещё».
+	# Нижняя панель: 5 основных приказов + «Строительство» + «Технологии» + «Колония»/«Склад».
 	_command_bar = HudCommandBar.new()
 	_command_bar.setup(session, data, faction_id)
 	_command_bar.command_requested.connect(_on_command_bar_requested)
@@ -913,18 +810,6 @@ func _on_building_move_pressed() -> void:
 	if b == null or not b.complete:
 		return
 	_begin_move_building(b.id)
-
-
-func _on_colony_panel_move_requested(building_id: int) -> void:
-	if session == null:
-		return
-	var b: Building = session.world.get_building(building_id)
-	if b == null or not b.complete or b.sector_id != sector_id:
-		return
-	_select_building_for_actions(building_id)
-	if _colony_panel != null:
-		_colony_panel.set_open(false)
-	_begin_move_building(building_id)
 
 
 func _select_building_for_actions(building_id: int) -> void:
@@ -1334,8 +1219,6 @@ func _toggle_display_settings() -> void:
 		_build_menu.close()
 	if _calendar_popup != null and _calendar_popup.visible:
 		_calendar_popup.close()
-	if _colony_panel != null and _colony_panel.is_open():
-		_colony_panel.set_open(false)
 	_display_popup.open_popup()
 	_display_popup.queue_redraw()
 
@@ -1851,7 +1734,7 @@ func _process(delta: float) -> void:
 	selection.prune(session.world.units)
 	_follow_selected_traveler()
 	if _hint != null:
-		_hint.visible = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open()
+		_hint.visible = not _is_modal_open()
 	# Подсказка по гексу: скрыть, если курсор ушёл на HUD/панель или открыта модалка.
 	if _tile_tip != null and _tile_tip.visible:
 		var hov: Control = get_viewport().gui_get_hovered_control()
@@ -1866,15 +1749,12 @@ func _process(delta: float) -> void:
 			_health_redraw_acc = 0.0
 			_health_overlay.queue_redraw()
 	_pan_camera(delta)
-	# HUD-текст/панели — throttle 10 Гц: _refresh_colonist_panel и панель колонии
+	# HUD-текст/панели — throttle 10 Гц: _refresh_colonist_panel и окно «Колония»
 	# пересоздавали стили/строки каждый кадр и съедали ~25 мс/кадр.
 	_hud_refresh_acc += delta
 	if _hud_refresh_acc >= HUD_REFRESH_INTERVAL:
 		_hud_refresh_acc = 0.0
 		_update_hud()
-	# В 3D-режиме 2D-сетка не рисуется (_draw_grid сразу выходит), перерисовка не нужна.
-	if _grid != null and _view3d == null:
-		_grid.queue_redraw()
 
 
 ## Этап E: если выбранный колонист автоматически перешёл в соседний сектор,
@@ -2200,7 +2080,7 @@ func _update_hud() -> void:
 		var hint_text: String = "ЛКМ — выбор  ·  ПКМ — идти / добыча  ·  Tab — карта  ·  B — строительство  ·  Esc — меню"
 		if _hint.text != hint_text:
 			_hint.text = hint_text
-		var hint_vis: bool = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open()
+		var hint_vis: bool = not _is_modal_open()
 		if _hint.visible != hint_vis:
 			_hint.visible = hint_vis
 	if _top_bar != null and _top_bar.research_bar != null:
@@ -2216,7 +2096,7 @@ func _update_hud() -> void:
 	_refresh_building_actions()
 	_sync_building_menu()
 	if _journal != null:
-		var journal_vis: bool = not (_colony_panel != null and _colony_panel.is_open()) and not _is_modal_open() and not (_calendar_popup != null and _calendar_popup.visible) and not (_building_menu != null and _building_menu.visible)
+		var journal_vis: bool = not _is_modal_open() and not (_calendar_popup != null and _calendar_popup.visible) and not (_building_menu != null and _building_menu.visible)
 		if _journal.visible != journal_vis:
 			_journal.visible = journal_vis
 		if journal_vis:
@@ -2224,13 +2104,8 @@ func _update_hud() -> void:
 	if _display_popup != null and _display_popup.visible:
 		_display_popup.refresh_from_settings()
 	_refresh_debug_log()
-	# Скрытая старая панель-совместимость не пересобирается в реальном HUD (только тесты
-	# вызывают её refresh вручную) — экономия FPS после удаления правой панели.
-	if _colony_panel != null and _legacy_panel_holder != null and _legacy_panel_holder.visible:
-		_colony_panel.refresh(w, sector_id)
 	if _schedule_strip != null:
 		_schedule_strip.refresh()
-		_schedule_strip.visible = not (_colony_panel != null and _colony_panel.is_open())
 	if _tech_overlay != null and _tech_overlay.visible:
 		_tech_overlay.refresh(w)
 	if _build_menu != null and _build_menu.visible:
@@ -2913,7 +2788,7 @@ func _center_on_selection() -> void:
 	_cam_pan = _cell_center(sector, center_cell) - _cell_center(sector, u.cell)
 
 
-# ---------------------------------------------------------------- Отрисовка
+# ---------------------------------------------------------------- Геометрия гексов и 3D-вид
 
 ## Гекс-раскладка клеток сектора (odd-r offset, pointy-top) — та же геометрия, что
 ## HexGrid на глобальной карте. Центр клетки (x, y) при радиусе гекса s.
@@ -2928,7 +2803,7 @@ static func _hex_offset_f(x: float, y: float, s: float) -> Vector2:
 	return Vector2(s * sqrt(3.0) * (x + shift), s * 1.5 * y * ISO_Y)
 
 
-## Габарит сектора в пикселях при гекс-раскладке (для камеры и фона ночи).
+## Габарит сектора в пикселях при гекс-раскладке (для камеры и пикинга).
 func _sector_px_size(sector: Sector) -> Vector2:
 	var s: float = _cell_px()
 	return Vector2(s * sqrt(3.0) * (float(sector.width) + 0.5), s * (1.5 * float(sector.height - 1) + 2.0) * ISO_Y)
@@ -2944,14 +2819,6 @@ static func _iso_poly(center: Vector2, s: float) -> PackedVector2Array:
 	return pts
 
 
-## Замкнутый контур гекса для draw_polyline (в Godot 4 полилиния не замыкается сама).
-static func _hex_outline_local(pts: PackedVector2Array) -> PackedVector2Array:
-	var out: PackedVector2Array = PackedVector2Array(pts)
-	if not pts.is_empty():
-		out.append(pts[0])
-	return out
-
-
 ## «Гекс-остров»: клетки сектора, входящие в большой шестиугольник — как сектор
 ## на глобальной карте. Углы квадратной сетки не рисуются и не ловит пикинг.
 static func _in_island(sector: Sector, x: int, y: int) -> bool:
@@ -2960,383 +2827,9 @@ static func _in_island(sector: Sector, x: int, y: int) -> bool:
 	return HexGrid.distance(HexGrid.offset_to_axial(x, y), center) <= radius
 
 
-func _island_noise(world_seed: int) -> ValueNoise:
-	if _island_noise_cache == null or _island_noise_seed != world_seed:
-		_island_noise_cache = ValueNoise.new(world_seed ^ 0xA11CE)
-		_island_noise_seed = world_seed
-	return _island_noise_cache
-
-
 ## Вода ли это (рельеф воды/реки/озера — в данных он непроходим).
 static func _is_water_terrain(t: String) -> bool:
 	return t.find("water") >= 0 or t.find("river") >= 0 or t.find("lake") >= 0
-
-
-func _draw_grid() -> void:
-	if _view3d != null and _view3d_host != null and _view3d_host.visible:
-		return
-	if session == null or _grid == null:
-		return
-	# Поселение отрисовывается только 3D-видом. Старый 2D-фолбэк оставлен в коде
-	# как исторический, но больше не выводится даже на первом кадре/при сбое 3D.
-	return
-	var gs: Control = _grid
-	# Фон — глубокая вода: сектор читается как «остров» из гексов (как в референсе).
-	gs.draw_rect(Rect2(Vector2.ZERO, gs.size), VisualAssets.terrain_color(data, "water_deep") if (data.visual_cfg("palette", {}) as Dictionary).has("water_deep") else Color("#3a2a1c"))
-	var w: WorldState = session.world
-	var sector: Sector = w.get_sector(sector_id)
-	if sector == null:
-		return
-	var world_seed: int = w.planet.seed_value if w.planet != null else 0
-	var px: float = _cell_px()
-	var size_now: Vector2 = _sector_px_size(sector)
-	var origin: Vector2 = _sector_origin() - size_now * 0.5
-	var view: Rect2 = Rect2(Vector2.ZERO, gs.size)
-	var f: float = px / float(maxi(1, VisualAssets.tile_size(data)))
-
-	# --- 1) Колонки-гексы (псевдо-3D): верхняя грань поднята на высоту рельефа
-	# (terrain.json: вода 0, низина 1, равнина/лес 2, холмы 3, горы 4); по нижним
-	# рёбрам — скальные грани до уровня соседа: гексы «стакаются», как в референсе.
-	var hex_w: float = float(VisualAssets.HEX_TEX_W) * (2.0 * px / float(VisualAssets.HEX_TEX_H))
-	var hex_h: float = 2.0 * px * ISO_Y
-	var step_px: float = _step_px()
-	for y: int in range(sector.height):
-		for x: int in range(sector.width):
-			if not _in_island(sector, x, y):
-				continue
-			var c: SectorCell = sector.cell_at(x, y)
-			if c == null:
-				continue
-			var h: float = _column_h(sector, x, y)
-			var top: Vector2 = origin + _hex_offset(x, y, px) + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y) - Vector2(0.0, h * step_px)
-			var rect: Rect2 = Rect2(top - Vector2(hex_w, hex_h) * 0.5, Vector2(hex_w, hex_h))
-			if view.intersects(rect.grow(px * 2.0)):
-				var v: int = VisualAssets.variant_for(world_seed, x, y, sector_id)
-				var sample: Vector2 = HexGrid.to_pixel(HexGrid.offset_to_axial(x, y), 1.0)
-				gs.draw_texture_rect(VisualAssets.hex_tile(data, c.terrain, v, sample), rect, false)
-			var odd: bool = (y & 1) == 1
-			var v_r: Vector2 = top + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y * 0.5)
-			var v_l: Vector2 = top + Vector2(-px * sqrt(3.0) * 0.5, px * ISO_Y * 0.5)
-			var v_b: Vector2 = top + Vector2(0.0, px * ISO_Y)
-			var d_r: float = (h - _column_h(sector, x + (1 if odd else 0), y + 1)) * step_px
-			var d_l: float = (h - _column_h(sector, x - (0 if odd else 1), y + 1)) * step_px
-			if d_r > 0.5:
-				gs.draw_colored_polygon(PackedVector2Array([v_r, v_b, v_b + Vector2(0, d_r), v_r + Vector2(0, d_r)]), Color("#5d4732"))
-				gs.draw_colored_polygon(PackedVector2Array([v_r + Vector2(0, d_r * 0.55), v_b + Vector2(0, d_r * 0.55), v_b + Vector2(0, d_r), v_r + Vector2(0, d_r)]), Color("#3c2d1e"))
-				gs.draw_polyline(PackedVector2Array([v_r + Vector2(0, 1.0), v_b + Vector2(0, 1.0)]), Color("#d8c49a"), 1.5, true)
-			if d_l > 0.5:
-				gs.draw_colored_polygon(PackedVector2Array([v_l, v_b, v_b + Vector2(0, d_l), v_l + Vector2(0, d_l)]), Color("#4a3826"))
-				gs.draw_colored_polygon(PackedVector2Array([v_l + Vector2(0, d_l * 0.55), v_b + Vector2(0, d_l * 0.55), v_b + Vector2(0, d_l), v_l + Vector2(0, d_l)]), Color("#2e2316"))
-				gs.draw_polyline(PackedVector2Array([v_l + Vector2(0, 1.0), v_b + Vector2(0, 1.0)]), Color("#d8c49a"), 1.5, true)
-
-	# --- 1a) Второй проход — перерисовка стыков: контур по ПОЛНОЙ границе каждого
-	# гекса поверх всех плиток. Соседние плитки делят одну общую линию шва
-	# (как в референсе): светлыe просветы и перерезанные соседями кромки исключены.
-	var ink: Color = Color("#1c1712")
-	for y6: int in range(sector.height):
-		for x6: int in range(sector.width):
-			if not _in_island(sector, x6, y6):
-				continue
-			if sector.cell_at(x6, y6) == null:
-				continue
-			var sc: Vector2 = origin + _hex_offset(x6, y6, px) + Vector2(px * sqrt(3.0) * 0.5, px * ISO_Y) - Vector2(0.0, _column_h(sector, x6, y6) * _step_px())
-			gs.draw_polyline(_hex_outline_local(_iso_poly(sc, px)), ink, 2.0, true)
-
-	# --- 1b) Реки (вид): извилистые ленты вдоль узкой полосы шума — тёмный берег
-	# и светлая сердцевина, как в референсе. Ничего не пишут в мир.
-	var inz: ValueNoise = _island_noise(world_seed)
-	for y3: int in range(sector.height):
-		for x3: int in range(sector.width):
-			if not _in_island(sector, x3, y3):
-				continue
-			var c3: SectorCell = sector.cell_at(x3, y3)
-			if c3 == null or _is_water_terrain(c3.terrain):
-				continue
-			var hex_ax: Vector2i = HexGrid.offset_to_axial(x3, y3)
-			var hp: Vector2 = HexGrid.to_pixel(hex_ax, 1.0)
-			var band: float = inz.fbm(hp.x * 0.55, hp.y * 0.55, 3)
-			if band < 0.485 or band > 0.515:
-				continue
-			# Течь — к соседу со значением шума, ближайшим к своему (вдоль полосы).
-			var best: Vector2i = Vector2i(-9999, -9999)
-			var best_d: float = 1e9
-			for nb: Vector2i in HexGrid.neighbors(hex_ax):
-				var off: Vector2i = HexGrid.axial_to_offset(nb)
-				if off.x < 0 or off.y < 0 or off.x >= sector.width or off.y >= sector.height:
-					continue
-				var cn: SectorCell = sector.cell_at_vec(off)
-				if cn == null or not _in_island(sector, off.x, off.y) or _is_water_terrain(cn.terrain):
-					continue
-				var np: Vector2 = HexGrid.to_pixel(nb, 1.0)
-				var dn: float = absf(inz.fbm(np.x * 0.55, np.y * 0.55, 3) - band)
-				if dn < best_d:
-					best_d = dn
-					best = off
-			if best.x < -100:
-				continue
-			var a: Vector2 = _cell_top_center(sector, x3, y3)
-			var b2: Vector2 = _cell_top_center(sector, best.x, best.y)
-			gs.draw_polyline(PackedVector2Array([a, b2]), Color("#274a66", 0.9), 5.0, true)
-			gs.draw_polyline(PackedVector2Array([a, b2]), Color("#8fb6d4", 0.95), 2.5, true)
-
-	# --- 2) Объекты с тенью: ресурсы (дерево/руда), здания, поселения ---
-	var shadow: Texture2D = VisualAssets.shadow_texture(64, 24)
-	for y2: int in range(sector.height):
-		for x2: int in range(sector.width):
-			if not _in_island(sector, x2, y2):
-				continue
-			var c2: SectorCell = sector.cell_at(x2, y2)
-			if c2 == null:
-				continue
-			var center: Vector2 = _cell_top_center(sector, x2, y2)
-			if c2.resource != "":
-				var ratio: float = 0.0
-				if c2.max_amount > 0.0:
-					ratio = clampf(c2.amount / c2.max_amount, 0.0, 1.0)
-				elif c2.amount > 0.0:
-					ratio = 1.0
-				var spr: Texture2D = VisualAssets.resource_sprite(c2.resource, ratio, data)
-				var h: float = 28.0 * f * RESOURCE_SCALE
-				var wd: float = 24.0 * f * RESOURCE_SCALE
-				gs.draw_texture_rect(shadow, Rect2(center + Vector2(-wd * 0.5, px * 0.05), Vector2(wd, px * 0.3)), false, Color(1, 1, 1, 1))
-				gs.draw_texture_rect(spr, Rect2(center + Vector2(-wd * 0.5, px * 0.38 - h), Vector2(wd, h)), false)
-			if c2.occupant_kind == "building":
-				var b: Building = w.get_building(c2.occupant_id)
-				if b != null:
-					var bspr: Texture2D = VisualAssets.building_sprite(b.type_id, data)
-					var bw: float = 38.0 * f * 1.25
-					var bh: float = 36.0 * f * 1.25
-					var base_y: float = center.y + px * 0.42
-					gs.draw_texture_rect(shadow, Rect2(Vector2(center.x - bw * 0.5, base_y - px * 0.14), Vector2(bw, px * 0.34)), false)
-					gs.draw_texture_rect(bspr, Rect2(Vector2(center.x - bw * 0.5, base_y - bh), Vector2(bw, bh)), false, Color(1, 1, 1, 0.62) if not b.complete else Color.WHITE)
-					if not b.complete and b.work_required > 0.0:
-						var prog: float = clampf(b.work_done / b.work_required, 0.0, 1.0)
-						var pr: Rect2 = Rect2(center + Vector2(-px * 0.4, -px * 0.62), Vector2(px * 0.8, 4.0))
-						gs.draw_rect(pr, Color(0, 0, 0, 0.6))
-						gs.draw_rect(Rect2(pr.position, Vector2(pr.size.x * prog, pr.size.y)), Color("#e8b04a"))
-					elif b.idle_reason != "":
-						gs.draw_circle(center + Vector2(px * 0.34, -px * 0.42), 3.5, Color("#e8b04a"))
-
-	# --- 3) Поселения: спрайт поселения + кольцо фракции + подпись ---
-	for colony: Colony in w.colonies.values():
-		if colony.sector_id != sector_id:
-			continue
-		var fid_c: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
-		var col_color: Color = data.faction_color(fid_c)
-		var cc: Vector2 = _cell_center(sector, colony.cell)
-		var cw: float = 38.0 * f * 1.4
-		var ch: float = 36.0 * f * 1.4
-		var cbase: float = cc.y + px * 0.45
-		gs.draw_texture_rect(shadow, Rect2(Vector2(cc.x - cw * 0.5, cbase - px * 0.16), Vector2(cw, px * 0.38)), false)
-		gs.draw_texture_rect(VisualAssets.building_sprite("settlement", data, col_color), Rect2(Vector2(cc.x - cw * 0.5, cbase - ch), Vector2(cw, ch)), false)
-		gs.draw_arc(cc, px * 0.5, 0.0, TAU, 24, col_color, 2.0)
-		var label: String = colony.name if colony.name != "" else "Поселение %d" % colony.id
-		var text: String = "%s (%d)" % [label, colony.population]
-		gs.draw_string(ThemeDB.fallback_font, cc + Vector2(-32.0, -px * 0.72), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f0dca8"))
-
-	# --- 4) Ночь (вид) и погода ---
-	var cal: Dictionary = GameCalendar.info(data, world_seed, w.tick)
-	var night_f: float = GameCalendar.night_factor(cal)
-	if night_f > 0.01:
-		var dark: float = clampf(float((data.visual_cfg("night", {}) as Dictionary).get("darken", 0.5)), 0.0, 0.9)
-		var pal: Dictionary = data.visual_cfg("palette", {}) as Dictionary
-		var nc: Color = VisualAssets.terrain_color(data, "night") if (pal as Dictionary).has("night") else Color("#2a2219")
-		# Затемнение ТОЛЬКО по гексам острова: прямоугольник по габариту сектора
-		# давал вокруг «гекс-острова» видимую тёмную квадратную зону.
-		for y4: int in range(sector.height):
-			for x4: int in range(sector.width):
-				if not _in_island(sector, x4, y4):
-					continue
-				var nc_center: Vector2 = _cell_top_center(sector, x4, y4)
-				gs.draw_colored_polygon(_iso_poly(nc_center, px * 0.99), Color(nc.r, nc.g, nc.b, dark * night_f))
-
-	# --- 5) Юниты: спрайт колониста (одежда фракции, волосы, экипировка, кадры ходьбы) + тень ---
-	var uids: Array = w.units.keys()
-	uids.sort()
-	for key: Variant in uids:
-		var u: Unit = w.units[key] as Unit
-		if u == null or u.sector_id != sector_id:
-			continue
-		var dts: float = clampf(get_process_delta_time(), 0.001, 0.1)
-		var target: Vector2 = _unit_screen_pos(sector, u)
-		# Плавность: спрайт экспоненциально догоняет расчётную позицию (тики идут 10/с,
-		# кадры — 60/с; без сглаживания шаг был виден рывками).
-		var vis: Vector2 = (_unit_vis.get(u.id, target) as Vector2).lerp(target, clampf(dts * 14.0, 0.0, 1.0))
-		if vis.distance_to(target) < 0.75:
-			vis = target
-		_unit_vis[u.id] = vis
-		var pos: Vector2 = vis
-		if not view.grow(px).has_point(target):
-			continue
-		# Idle-анимация: стоящий колонист слегка «дышит» (покачивание по вертикали),
-		# у идущего уже есть кадры походки — сцена не выглядит застывшей.
-		var bob: float = 0.0
-		if not u.is_moving():
-			bob = (0.5 + 0.5 * sin(_now * 2.4 + float(u.id % 9) * 1.7)) * 1.8
-		var params: Dictionary = _colonist_params(u, world_seed)
-		var uspr: Texture2D = VisualAssets.colonist_sprite(params)
-		var uw: float = float(uspr.get_width()) * f * 1.25
-		var uh: float = float(uspr.get_height()) * f * 1.25
-		gs.draw_texture_rect(shadow, Rect2(pos + Vector2(-uw * 0.6, px * 0.08), Vector2(uw * 1.2, px * 0.26)), false)
-		gs.draw_texture_rect(uspr, Rect2(pos + Vector2(-uw * 0.5, px * 0.34 - uh - bob), Vector2(uw, uh)), false)
-		var owner_fid: String = VisualAssets.faction_for_owner(w, u.owner, faction_id)
-		var owner_col: Color = data.faction_color(owner_fid)
-		if selection.has_unit(u.id):
-			gs.draw_arc(pos, px * 0.42, 0.0, TAU, 20, Color("#ffffff"), 2.0)
-		elif u.owner != LOCAL_PLAYER:
-			gs.draw_arc(pos, px * 0.40, 0.0, TAU, 16, Color(owner_col, 0.7), 1.5)
-		if u.max_hp > 0.0 and u.hp < u.max_hp:
-			var hw: float = px * 0.7
-			var hp_rect: Rect2 = Rect2(pos + Vector2(-hw * 0.5, -px * 0.55), Vector2(hw, 3.0))
-			gs.draw_rect(hp_rect, Color(0, 0, 0, 0.6))
-			gs.draw_rect(Rect2(hp_rect.position, Vector2(hw * clampf(u.hp / u.max_hp, 0.0, 1.0), 3.0)), Color("#b8432f"))
-
-	# --- 6) Тёплые огни поселений и готовых построек ночью (вид) ---
-	if night_f > 0.01:
-		var light_hex: Color = VisualAssets.terrain_color(data, "warm_light") if (data.visual_cfg("palette", {}) as Dictionary).has("warm_light") else Color("#e0a050")
-		var radius_cells: float = float((data.visual_cfg("night", {}) as Dictionary).get("light_radius_cells", 3.0))
-		var lr: float = px * radius_cells
-		for colony2: Colony in w.colonies.values():
-			if colony2.sector_id == sector_id:
-				gs.draw_circle(_cell_center(sector, colony2.cell), lr, Color(light_hex, 0.10 * night_f))
-				gs.draw_circle(_cell_center(sector, colony2.cell), lr * 0.45, Color(light_hex, 0.14 * night_f))
-
-	_draw_weather(gs, cal, world_seed, view, night_f)
-
-	if _unit_vis.size() > 1024:
-		_unit_vis.clear()
-
-	# --- 7) Наложения: выделенная клетка, рамка, подсказка ---
-	if _selected.x >= 0:
-		var sel_center: Vector2 = _cell_top_center(sector, _selected.x, _selected.y)
-		gs.draw_polyline(_hex_outline_local(_iso_poly(sel_center, px * 1.02)), Color.WHITE, 2.0, true)
-	if _dragging:
-		var a: Vector2 = Vector2(minf(_drag_start.x, _drag_now.x), minf(_drag_start.y, _drag_now.y))
-		var b: Vector2 = Vector2(maxf(_drag_start.x, _drag_now.x), maxf(_drag_start.y, _drag_now.y))
-		gs.draw_rect(Rect2(a, b - a), Color(HudFx.C_MINT, 0.22), true)
-		gs.draw_rect(Rect2(a, b - a), HudFx.C_MINT, false, 1.5)
-	_draw_tooltip(gs, sector, view)
-
-
-## Визуальные параметры колониста (вид): пол, дети, волосы, одежда фракции, экипировка, кадр.
-## Детерминировано по (seed, id юнита) через FNV — не трогает состояние мира.
-func _colonist_params(u: Unit, world_seed: int) -> Dictionary:
-	var look: Dictionary = data.visual_cfg("look", {}) as Dictionary
-	var girl_every: int = maxi(1, int(look.get("girl_every", 2)))
-	var child_every: int = maxi(1, int(look.get("child_every", 9)))
-	var hairs: Array = look.get("hair_colors", ["#4a3524", "#2b2b33", "#8a6338"]) as Array
-	var h: int = WorldState.fnv1a_32("%d|unit|%d" % [world_seed, u.id])
-	var fid: String = VisualAssets.faction_for_owner(session.world, u.owner, faction_id)
-	var hair: Color = Color("#4a3524")
-	if not hairs.is_empty():
-		hair = Color(String(hairs[h % hairs.size()]))
-	var frame: int = 0
-	if u.is_moving():
-		frame = int(_now * 6.0 + float(h % 4)) % 4
-	return {
-		"child": (h / girl_every) % child_every == 0,
-		"girl": h % girl_every == 0,
-		"frame": frame,
-		"hair": hair,
-		"clothes": data.faction_color(fid),
-		"weapon": u.item_in_slot("weapon") != "",
-		"armour": u.item_in_slot("armour") != "",
-		"headwear": u.item_in_slot("headwear") != "",
-	}
-
-
-## Погода (вид): дождь/снег/туман — точки из DetRng по (seed, погода, день).
-func _draw_weather(gs: Control, cal: Dictionary, world_seed: int, view: Rect2, night_f: float) -> void:
-	var wid: String = String(cal.get("weather_id", "clear"))
-	if wid == "clear" or wid == "":
-		return
-	var key: String = "%d|%s|%s" % [world_seed, wid, String(cal.get("date", ""))]
-	if key != _weather_key:
-		_weather_key = key
-		_weather_dots.clear()
-		var rng: DetRng = DetRng.new(WorldState.fnv1a_32(key))
-		for i: int in range(140):
-			_weather_dots.append(Vector3(rng.randf(), rng.randf(), 0.4 + rng.randf()))
-	if wid == "fog":
-		gs.draw_rect(view, Color(0.8, 0.74, 0.62, 0.10))
-		return
-	var rain: bool = wid == "rain"
-	var col: Color = Color(0.72, 0.62, 0.45, 0.45) if rain else Color(1, 1, 1, 0.75)
-	for d: Vector3 in _weather_dots:
-		var sx: float = fposmod(d.x * view.size.x + _now * (260.0 if rain else 30.0), view.size.x)
-		var sy: float = fposmod(d.y * view.size.y + _now * (520.0 if rain else 70.0) * d.z, view.size.y)
-		if rain:
-			gs.draw_line(Vector2(sx, sy), Vector2(sx - 2.0, sy + 9.0 * d.z), col, 1.0)
-		else:
-			gs.draw_circle(Vector2(sx, sy), 1.4 + d.z, col)
-	# Ночью погода чуть темнее — без отдельной логики.
-	if night_f > 0.01:
-		gs.draw_rect(view, Color(0.043, 0.035, 0.027, 0.10 * night_f))
-
-
-## Подсказка под курсором: рельеф, ресурс, постройка или юнит (только чтение состояния).
-func _draw_tooltip(gs: Control, sector: Sector, view: Rect2) -> void:
-	if _hover_cell.x < 0:
-		return
-	var text: String = _tooltip_text(sector, _hover_cell)
-	if text == "":
-		return
-	var font: Font = ThemeDB.fallback_font
-	var lines: PackedStringArray = text.split("\n")
-	var width: float = 0.0
-	for ln: String in lines:
-		width = maxf(width, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
-	var box: Rect2 = Rect2(_hover_pos + Vector2(16.0, 12.0), Vector2(width + 18.0, 18.0 * float(lines.size()) + 10.0))
-	box.position.x = clampf(box.position.x, 4.0, maxf(4.0, view.size.x - box.size.x - 4.0))
-	box.position.y = clampf(box.position.y, 4.0, maxf(4.0, view.size.y - box.size.y - 4.0))
-	gs.draw_rect(box, Color(UiTheme.PANEL, 0.94))
-	gs.draw_rect(box, UiTheme.PANEL_BORDER, false, 1.0)
-	for i: int in range(lines.size()):
-		gs.draw_string(font, box.position + Vector2(9.0, 18.0 + 18.0 * float(i)), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.TEXT)
-
-
-## Текст подсказки для клетки: рельеф, ресурс, стройка/здание, юнит или поселение.
-func _tooltip_text(sector: Sector, cell: Vector2i) -> String:
-	var c: SectorCell = sector.cell_at_vec(cell)
-	if c == null:
-		return ""
-	var w: WorldState = session.world
-	var parts: PackedStringArray = PackedStringArray()
-	parts.append("%s (%d;%d)" % [String(data.terrain_entry(c.terrain).get("title", c.terrain)), cell.x, cell.y])
-	if c.resource != "":
-		parts.append("%s: %.1f / %.0f" % [String(data.resource_entry(c.resource).get("title", c.resource)), c.amount, c.max_amount])
-	# Дикая природа в клетке: зайцы и нора (только чтение).
-	for animal: Dictionary in w.animals_at(sector_id, cell):
-		parts.append("Заяц — HP %.0f/%.0f" % [float(animal.get("hp", 0.0)), float(animal.get("max_hp", 0.0))])
-	var den: Dictionary = w.den_at(sector_id, cell)
-	if not den.is_empty():
-		var den_line: String = "Нора зайцев"
-		if not w.has_tech("hunting", LOCAL_PLAYER):
-			den_line += " (охота — после технологии «Охота»)"
-		else:
-			den_line += " — следующий заяц через %.0f с" % maxf(float(den.get("spawn_timer", 0.0)), 0.0)
-		parts.append(den_line)
-	if c.occupant_kind == "building":
-		var b: Building = w.get_building(c.occupant_id)
-		if b != null:
-			var st: String = "готово" if b.complete else "стройка %.0f%%" % (100.0 * clampf(b.work_done / maxf(b.work_required, 0.001), 0.0, 1.0))
-			if b.complete and b.idle_reason != "":
-				st += ", простой: " + b.idle_reason
-			parts.append("%s — %s" % [String(data.building_entry(b.type_id).get("title", b.type_id)), st])
-	var colony: Colony = w.colony_at(sector_id, cell)
-	if colony != null:
-		parts.append("%s — население %d, жильё %d" % [colony.name if colony.name != "" else "Поселение", colony.population, colony.housing(data)])
-	var u: Unit = null
-	if c.occupant_kind == "unit":
-		u = w.units.get(c.occupant_id, null) as Unit
-	if u != null:
-		parts.append("%s — HP %.0f/%.0f, сытость %d%%" % [String(data.colonist_entry(u.type_id).get("title", "Юнит")), u.hp, u.max_hp, satiety_pct(u.satiety)])
-		var eq: PackedStringArray = PackedStringArray()
-		for it: String in u.equipped_items():
-			eq.append(String(data.item_entry(it).get("title", it)))
-		if not eq.is_empty():
-			parts.append("Экипировка: " + ", ".join(eq))
-	return "\n".join(parts)
 
 
 ## Ленивое создание 3D-вида: он единственный вид поселения.
@@ -3404,8 +2897,6 @@ func _sync_building_menu() -> void:
 		and not (_calendar_popup != null and _calendar_popup.visible) \
 		and not (_display_popup != null and _display_popup.visible)
 	if allow:
-		if _colony_panel != null and _colony_panel.is_open():
-			_colony_panel.set_open(false)
 		_building_menu.open_for(b)
 		if _building_bar != null:
 			_building_bar.visible = false
@@ -3704,7 +3195,7 @@ func _update_tile_tooltip() -> void:
 	if _tile_tip == null or session == null:
 		return
 	if _dragging or _hover_cell.x < 0 or _is_modal_open() or (_display_popup != null and _display_popup.visible) \
-			or (_calendar_popup != null and _calendar_popup.visible) or (_colony_panel != null and _colony_panel.is_open()):
+			or (_calendar_popup != null and _calendar_popup.visible):
 		_tile_tip.visible = false
 		return
 	var lines: Array[String] = _tile_lines_for(_hover_cell)
@@ -4772,16 +4263,6 @@ func _issue_build(type_id: String, cell: Vector2i, manual_units: bool = true) ->
 	session.commands.enqueue(Command.make_build(LOCAL_PLAYER, colony.id, type_id, cell, builders))
 
 
-## Сигнал панели производства: включаем режим выбора клетки для мастерской/центра.
-func _on_colony_panel_build_requested(type_id: String) -> void:
-	if session == null or data == null:
-		return
-	if data.building_entry(type_id).is_empty():
-		return
-	_target_shift = false
-	_set_target_mode("build_%s" % type_id)
-
-
 ## Выбор здания в новом окне «Строительство»: закрываем окно и включаем тот же
 ## существующий режим размещения (build_house / build_farm / ... / build_mine).
 func _on_build_menu_chosen(type_id: String) -> void:
@@ -5304,7 +4785,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_refresh_card_info()
 		return
 
-	# --- Сетка приказов: Q W E R / A S D F / Z X C V ---
+# --- Горячие клавиши приказов: Q W E R / A S D F / Z X C V ---
 	var cmd_id: String = _command_for_key(code)
 	if cmd_id != "":
 		_run_command(cmd_id, shift)
