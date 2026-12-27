@@ -199,7 +199,11 @@ static func _test_gold_hexes_and_mining() -> bool:
 	var u: Unit = TestStage5._spawn(data, w1, 1, Vector2i(4, 4), {"mining": 1})
 	u.priorities["mining"] = 2
 	TestBehavior._step_at_hour(s1, 10)
-	t.check(u.order_kind == Unit.ORDER_GATHER and u.order_cell == gold_pos, "шахтёр получил авто-добычу золотой жилы")
+	# Золото — валюта: авто-назначение его не добывает (иначе игрок получает золото
+	# без приказа); добыча только явным ПКМ-приказом или рудником.
+	t.check(not (u.order_kind == Unit.ORDER_GATHER and u.order_cell == gold_pos), "авто-добыча не берёт золотую жилу без приказа")
+	var manual: Dictionary = s1.commands.execute(Command.make_gather(1, [u.id], gold_pos))
+	t.check(bool(manual.get("ok", false)), "ручной приказ на золотую жилу принят (%s)" % String(manual.get("reason", "")))
 	var guard: int = 0
 	while col1.stock_of("gold") < 1.0 - 1e-6 and guard < 300:
 		s1.sim.step(0.1)

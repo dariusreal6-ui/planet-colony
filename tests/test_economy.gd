@@ -254,7 +254,9 @@ static func _test_real_economic_chain() -> bool:
 	for u: Unit in units:
 		var on: Dictionary = session.commands.execute(Command.make_set_priority(1, u.id, "research", 4))
 		t.check(bool(on.get("ok", false)), "приоритет исследований 4 принят (%s)" % u.name)
-	_run(session, 30)
+	# Запас хода с запасом: после отключения авто-добычи золота колонисты могли
+	# задержаться на другой работе и дольше идти к исследовательскому центру.
+	_run(session, 60)
 	t.check(scientist.order_kind == Unit.ORDER_PRODUCE and scientist.order_task_id == center.id and scientist.auto_order, "учёный сам сел за исследовательский отчёт")
 	guard = 0
 	while home.stock_of("research") < 40.0 - 1e-6 and guard < 18000:

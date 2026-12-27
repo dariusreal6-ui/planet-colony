@@ -492,6 +492,10 @@ func _mining_candidates(world: WorldState, u: Unit) -> Array[Dictionary]:
 			continue
 		if c.resource == "berries":
 			continue  # ягоды — работа «Сбор ягод», а не добыча руды/дерева
+		if c.resource == "gold":
+			# Золото — валюта, а не обычный расходник: авто-назначение не должно
+			# приносить его «само»; игрок добывает золото явным ПКМ-приказом или рудником.
+			continue
 		if not world.is_resource_unlocked(c.resource, _data, u.owner):
 			continue
 		if not _resource_skill_ok(u, c.resource):
@@ -655,6 +659,8 @@ func _preferred_gather_resource(world: WorldState, u: Unit, candidates: Array[Di
 	var best_score: float = 0.0
 	for rid2: String in _data.resource_ids():
 		if not available.has(rid2):
+			continue
+		if rid2 == "gold":
 			continue
 		var entry: Dictionary = _data.resource_entry(rid2)
 		var target: float = float(entry.get("gather_target", 0.0))
