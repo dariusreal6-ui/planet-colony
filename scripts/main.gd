@@ -604,7 +604,7 @@ func _process(delta: float) -> void:
 func _read_mp_args() -> Dictionary:
 	var out: Dictionary = {
 		"host": false, "join": "", "test": false, "auto": false,
-		"port": 7777, "seed": -1, "shots": "",
+		"port": 7777, "seed": -1, "shots": "", "latency": 0,
 	}
 	for arg: String in OS.get_cmdline_user_args():
 		if arg == "--mp-host":
@@ -621,6 +621,8 @@ func _read_mp_args() -> Dictionary:
 			out["seed"] = int(arg.trim_prefix("--mp-seed="))
 		elif arg.begins_with("--mp-shots="):
 			out["shots"] = arg.trim_prefix("--mp-shots=")
+		elif arg.begins_with("--mp-latency="):
+			out["latency"] = int(arg.trim_prefix("--mp-latency="))
 	return out
 
 
@@ -640,7 +642,8 @@ func _mp_begin() -> void:
 			return
 		lobby = _net().lobby
 		_local_player_id = _net().local_player_id
-		print("MP_BEGIN role=host port=%d" % port)
+		_net().set_simulated_latency(int(_mp_args.get("latency", 0)))
+		print("MP_BEGIN role=host port=%d latency_one_way_ms=%d" % [port, int(_mp_args.get("latency", 0))])
 		go_to(SCREEN_LOBBY)
 	else:
 		_mp_role = "client"
@@ -654,7 +657,8 @@ func _mp_begin() -> void:
 			return
 		lobby = LobbyState.new()
 		_local_player_id = 0
-		print("MP_BEGIN role=client address=%s port=%d" % [address, port2])
+		_net().set_simulated_latency(int(_mp_args.get("latency", 0)))
+		print("MP_BEGIN role=client address=%s port=%d latency_one_way_ms=%d" % [address, port2, int(_mp_args.get("latency", 0))])
 		go_to(SCREEN_LOBBY)
 
 
@@ -865,7 +869,10 @@ func _mp_build_result(ok: bool, reason: String) -> Dictionary:
 	var hashes: Dictionary = {}
 	if session != null and session.world != null:
 		for key: Variant in session.world.state_hashes.keys():
-			hashes[str(int(key))] = int(session.world.state_hashes[key])
+			# Канонический срез 10..end_tick: при задержке хост успевает протикать дальше,
+			# пока ждёт отчёт клиента, поэтому тики > end_tick в MP_RESULT не сравниваем.
+			if int(key) <= _mp_end_tick:
+				hashes[str(int(key))] = int(session.world.state_hashes[key])
 	var lobby_players: Array = []
 	if _net().lobby != null:
 		lobby_players = (_net().lobby.to_dict() as Dictionary).get("players", []) as Array

@@ -25,6 +25,8 @@ var _seed: int = 20261225
 var _out_dir: String = ""
 var _exe: String = ""
 var _timeout_sec: float = 90.0
+## Искусственная задержка RPC в одну сторону на КАЖДОМ процессе (мс; RTT ≈ 2×).
+var _latency_ms: int = 0
 var _checks: Array[Dictionary] = []
 var _summary: Dictionary = {}
 
@@ -41,6 +43,8 @@ func _initialize() -> void:
 			_exe = arg.trim_prefix("--exe=")
 		elif arg.begins_with("--timeout="):
 			_timeout_sec = float(arg.trim_prefix("--timeout="))
+		elif arg.begins_with("--latency="):
+			_latency_ms = int(arg.trim_prefix("--latency="))
 	if _exe == "":
 		_exe = OS.get_executable_path()
 	if _out_dir == "":
@@ -53,7 +57,7 @@ func _initialize() -> void:
 	if FileAccess.file_exists(client_log):
 		DirAccess.remove_absolute(client_log)
 	var project_dir: String = ProjectSettings.globalize_path("res://").trim_suffix("/").trim_suffix("\\")
-	print("MP_SMOKE start port=%d seed=%d exe=%s" % [_port, _seed, _exe])
+	print("MP_SMOKE start port=%d seed=%d latency_one_way_ms=%d exe=%s" % [_port, _seed, _latency_ms, _exe])
 	print("MP_SMOKE project=%s" % project_dir)
 	print("MP_SMOKE out=%s" % _out_dir)
 
@@ -61,6 +65,7 @@ func _initialize() -> void:
 	var host_args: PackedStringArray = PackedStringArray([
 		"--headless", "--path", project_dir, "--log-file", host_log, "--",
 		"--mp-host", "--mp-test", "--mp-port=%d" % _port, "--mp-seed=%d" % _seed,
+		"--mp-latency=%d" % _latency_ms,
 	])
 	var host_pid: int = OS.create_process(_exe, host_args)
 	if host_pid <= 0:
@@ -88,6 +93,7 @@ func _initialize() -> void:
 	var client_args: PackedStringArray = PackedStringArray([
 		"--headless", "--path", project_dir, "--log-file", client_log, "--",
 		"--mp-join=127.0.0.1", "--mp-test", "--mp-port=%d" % _port, "--mp-seed=%d" % _seed,
+		"--mp-latency=%d" % _latency_ms,
 	])
 	var client_pid: int = OS.create_process(_exe, client_args)
 	if client_pid <= 0:
@@ -136,6 +142,8 @@ func _initialize() -> void:
 	_check(client_exit == 0, "клиент завершился с кодом 0 (получено %d)" % client_exit)
 	_check(not host_res.is_empty(), "хост напечатал MP_RESULT")
 	_check(not client_res.is_empty(), "клиент напечатал MP_RESULT")
+	_check(host_text.find("NET_LATENCY one_way_ms=%d" % _latency_ms) >= 0 and client_text.find("NET_LATENCY one_way_ms=%d" % _latency_ms) >= 0,
+		"искусственная задержка включена на обоих: one-way %d мс (RTT ~%d мс)" % [_latency_ms, _latency_ms * 2])
 	_check(host_text.find("SCRIPT ERROR") < 0, "в логе хоста нет SCRIPT ERROR")
 	_check(client_text.find("SCRIPT ERROR") < 0, "в логе клиента нет SCRIPT ERROR")
 	_check(host_text.find("MP_ERROR") < 0 and client_text.find("MP_ERROR") < 0, "нет MP_ERROR")
@@ -294,6 +302,7 @@ func _initialize() -> void:
 			"port": _port,
 			"seed": _seed,
 			"end_tick": END_TICK,
+			"latency_one_way_ms": _latency_ms,
 			"elapsed_sec": elapsed,
 			"host_exit": host_exit,
 			"client_exit": client_exit,
@@ -359,7 +368,7 @@ func _write_summary() -> void:
 		jf.close()
 	var lines: Array[String] = []
 	lines.append("Planet Colony — two-process ENet smoke")
-	lines.append("port=%d seed=%d end_tick=%d elapsed=%.1fs" % [_port, _seed, END_TICK, float(_summary.get("elapsed_sec", 0.0))])
+	lines.append("port=%d seed=%d end_tick=%d latency_one_way_ms=%d elapsed=%.1fs" % [_port, _seed, END_TICK, _latency_ms, float(_summary.get("elapsed_sec", 0.0))])
 	lines.append("host_exit=%s client_exit=%s" % [str(_summary.get("host_exit", "?")), str(_summary.get("client_exit", "?"))])
 	lines.append("host_log=%s" % str(_summary.get("host_log", "")))
 	lines.append("client_log=%s" % str(_summary.get("client_log", "")))

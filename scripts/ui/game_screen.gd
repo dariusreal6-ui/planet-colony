@@ -2492,6 +2492,9 @@ func _draw_grid() -> void:
 		return
 	if session == null or _grid == null:
 		return
+	# Поселение отрисовывается только 3D-видом. Старый 2D-фолбэк оставлен в коде
+	# как исторический, но больше не выводится даже на первом кадре/при сбое 3D.
+	return
 	var gs: Control = _grid
 	# Фон — глубокая вода: сектор читается как «остров» из гексов (как в референсе).
 	gs.draw_rect(Rect2(Vector2.ZERO, gs.size), VisualAssets.terrain_color(data, "water_deep") if (data.visual_cfg("palette", {}) as Dictionary).has("water_deep") else Color("#1e4268"))
@@ -2860,8 +2863,10 @@ func _ensure_3d() -> void:
 	_view3d_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_view3d_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_view3d = ColonyView3D.new()
-	_view3d_host.add_child(_view3d)
 	_grid.add_child(_view3d_host)
+	# Сначала host попадает в дерево, затем в него — ColonyView3D: так его _ready
+	# гарантированно выполняется ДО rebuild(), иначе _struct_root/_terrain_root ещё null.
+	_view3d_host.add_child(_view3d)
 	_view3d.rebuild(session, sector_id, data)
 	# Прогресс зданий рисуем 2D-полосами в HudWorldOverlay, старые Label3D скрываем.
 	_view3d.show_progress_labels = false

@@ -114,6 +114,12 @@ var _host_ready_deadline_ms: int = 0
 
 # --- служебное для тестов/логов ---
 var _last_hash_report_ms: int = 0
+## Искусственная задержка доставки RPC в одну сторону, мс (0 — выключено).
+## Нужна для проверки устойчивости барьерной синхронизации к пингу (--mp-latency=300).
+## Все исходящие RPC идут через FIFO-outbox: порядок сообщений сохраняется,
+## как в надёжном упорядоченном ENet-канале; задерживаются все сообщения одинаково.
+var simulated_latency_ms: int = 0
+var _outbox: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -122,6 +128,107 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+func _process(_delta: float) -> void:
+	if _outbox.is_empty():
+		return
+	var now: int = Time.get_ticks_msec()
+	while not _outbox.is_empty():
+		var item: Dictionary = _outbox[0]
+		if int(item.get("due_ms", 0)) > now:
+			break
+		_outbox.pop_front()
+		_rpc_emit(item.get("method", &"") as StringName, item.get("args", []) as Array, int(item.get("target_id", 0)))
+
+
+## Задать искусственную задержку в одну сторону (мс). RTT ≈ 2 × значение.
+func set_simulated_latency(ms: int) -> void:
+	simulated_latency_ms = clampi(ms, 0, 2000)
+	print("NET_LATENCY one_way_ms=%d rtt_ms=%d" % [simulated_latency_ms, simulated_latency_ms * 2])
+
+
+## Единая точка отправки RPC: при simulated_latency_ms > 0 кладёт в FIFO-outbox,
+## иначе отправляет сразу. Порядок исходящих сообщений сохраняется (важно для барьера:
+## команда, принятая на тике T, уходит раньше tick_done(T+1)).
+func _rpc_out(method: StringName, args: Array, target_id: int = 0) -> void:
+	if simulated_latency_ms <= 0:
+		_rpc_emit(method, args, target_id)
+		return
+	_outbox.append({
+		"due_ms": Time.get_ticks_msec() + simulated_latency_ms,
+		"method": method,
+		"args": args,
+		"target_id": target_id,
+	})
+
+
+## Динамический вызов @rpc-метода (явный match: без variadic-магии, типы проверяются).
+func _rpc_emit(method: StringName, args: Array, target_id: int) -> void:
+	if multiplayer == null or multiplayer.multiplayer_peer == null:
+		return
+	if target_id == 0:
+		if mode == MODE_HOST:
+			if not _has_clients():
+				return
+		elif mode == MODE_CLIENT:
+			if not _client_link_ok():
+				return
+		else:
+			return
+	elif mode == MODE_HOST:
+		if multiplayer.get_peers().find(target_id) < 0:
+			return
+	match method:
+		&"_rpc_hello":
+			if target_id > 0:
+				_rpc_hello.rpc_id(target_id, args[0] as Dictionary)
+		&"_rpc_ready_request":
+			if target_id > 0:
+				_rpc_ready_request.rpc_id(target_id, bool(args[0]))
+		&"_rpc_faction_request":
+			if target_id > 0:
+				_rpc_faction_request.rpc_id(target_id, String(args[0]))
+		&"_rpc_welcome":
+			if target_id > 0:
+				_rpc_welcome.rpc_id(target_id, int(args[0]))
+		&"_rpc_reject":
+			if target_id > 0:
+				_rpc_reject.rpc_id(target_id, String(args[0]))
+		&"_rpc_lobby_snapshot":
+			if target_id > 0:
+				_rpc_lobby_snapshot.rpc_id(target_id, args[0] as Dictionary)
+			else:
+				_rpc_lobby_snapshot.rpc(args[0] as Dictionary)
+		&"_rpc_start_game":
+			if target_id > 0:
+				_rpc_start_game.rpc_id(target_id, args[0] as Dictionary)
+			else:
+				_rpc_start_game.rpc(args[0] as Dictionary)
+		&"_rpc_client_ready":
+			if target_id > 0:
+				_rpc_client_ready.rpc_id(target_id)
+		&"_rpc_command_request":
+			if target_id > 0:
+				_rpc_command_request.rpc_id(target_id, args[0] as Dictionary)
+		&"_rpc_command_accepted":
+			if target_id > 0:
+				_rpc_command_accepted.rpc_id(target_id, args[0] as Dictionary, int(args[1]))
+			else:
+				_rpc_command_accepted.rpc(args[0] as Dictionary, int(args[1]))
+		&"_rpc_tick_done":
+			if target_id > 0:
+				_rpc_tick_done.rpc_id(target_id, int(args[0]))
+			else:
+				_rpc_tick_done.rpc(int(args[0]))
+		&"_rpc_state_hash":
+			if target_id > 0:
+				_rpc_state_hash.rpc_id(target_id, int(args[0]), int(args[1]))
+			else:
+				_rpc_state_hash.rpc(int(args[0]), int(args[1]))
+		&"_rpc_hash_report":
+			if target_id > 0:
+				_rpc_hash_report.rpc_id(target_id, int(args[0]), int(args[1]), int(args[2]), int(args[3]))
 
 
 # ================================================================ Публичный API
@@ -232,6 +339,8 @@ func reset_state() -> void:
 	error_text = ""
 	_hash_interval = 10
 	_last_hash_report_ms = 0
+	_outbox.clear()
+	# simulated_latency_ms намеренно НЕ сбрасывается: его ставят из CLI/теста до/после старта.
 	# mode/port/address/status намеренно не сбрасываются: их ставят host_game/join_game/leave_network.
 
 
@@ -247,7 +356,7 @@ func bind_session(p_session: GameSession) -> void:
 		if _has_clients() and not client_ready:
 			print("NET_HOST_WAIT_CLIENT_READY timeout_ms=%d" % CLIENT_READY_TIMEOUT_MS)
 	elif mode == MODE_CLIENT and game_active:
-		_rpc_client_ready.rpc_id(1)
+		_rpc_out(&"_rpc_client_ready", [], 1)
 		print("NET_CLIENT_READY_SENT tick0")
 
 
@@ -276,7 +385,7 @@ func start_game(seed_value: int = -1, gen_settings_dict: Dictionary = {}) -> boo
 	_host_tick = 0
 	_set_status("playing", "Партия запущена: seed %d" % s)
 	if _has_clients():
-		_rpc_start_game.rpc(packet)
+		_rpc_out(&"_rpc_start_game", [packet])
 	print("NET_START role=host seed=%d players=%d delay_ticks=%d" % [s, lobby.count(), COMMAND_DELAY_TICKS])
 	emit_signal("game_started", packet.duplicate(true))
 	return true
@@ -290,7 +399,7 @@ func send_ready(ready: bool) -> void:
 		lobby.set_ready(local_player_id, ready)
 		_broadcast_lobby()
 	elif mode == MODE_CLIENT:
-		_rpc_ready_request.rpc_id(1, ready)
+		_rpc_out(&"_rpc_ready_request", [ready], 1)
 
 
 ## Хост: сменить свою фракцию. Клиент: запрос хосту.
@@ -303,7 +412,7 @@ func send_faction(faction: String) -> void:
 		lobby.set_faction(local_player_id, faction)
 		_broadcast_lobby()
 	elif mode == MODE_CLIENT:
-		_rpc_faction_request.rpc_id(1, faction)
+		_rpc_out(&"_rpc_faction_request", [faction], 1)
 
 
 # ---------------------------------------------------------------- Синхронизация: геттеры
@@ -352,7 +461,7 @@ func intercept_enqueue(command: Command, world: WorldState) -> bool:
 		if not _client_link_ok():
 			print("NET_WARN клиент не подключён к хосту — команда %s отброшена" % command.type)
 			return true
-		_rpc_command_request.rpc_id(1, command.to_dict())
+		_rpc_out(&"_rpc_command_request", [command.to_dict()], 1)
 		print("NET_CMD_SENT role=client type=%s" % command.type)
 		return true
 	if mode == MODE_HOST:
@@ -405,7 +514,7 @@ func after_local_tick(tick: int) -> void:
 	if mode != MODE_HOST or not game_active:
 		return
 	if _has_clients():
-		_rpc_tick_done.rpc(tick)
+		_rpc_out(&"_rpc_tick_done", [tick])
 
 
 ## Вызывается Simulation._maybe_hash() после world.state_hash().
@@ -416,7 +525,7 @@ func notify_local_hash(tick: int, hash_value: int) -> void:
 	if mode == MODE_HOST:
 		_host_hashes[tick] = hash_value
 		if _has_clients():
-			_rpc_state_hash.rpc(tick, hash_value)
+			_rpc_out(&"_rpc_state_hash", [tick, hash_value])
 		print("NET_HASH role=host tick=%d hash=%d" % [tick, hash_value])
 	elif mode == MODE_CLIENT:
 		if _host_hashes.has(tick):
@@ -509,7 +618,7 @@ func _accept_host_command(command: Command, origin: String) -> void:
 	print("NET_CMD_ACCEPTED role=host seq=%d type=%s origin=%s accept_tick=%d exec_tick=%d" % [
 		command.seq, command.type, origin, accept_tick, command.execute_tick])
 	if _has_clients():
-		_rpc_command_accepted.rpc(command.to_dict(), accept_tick)
+		_rpc_out(&"_rpc_command_accepted", [command.to_dict(), accept_tick])
 	command_accepted.emit(command.seq)
 
 
@@ -537,7 +646,7 @@ func _client_compare_hash(tick: int, client_hash: int) -> void:
 		tick, host_hash, client_hash, str(ok), _mismatches, _last_ok_tick, _applied_count])
 	sync_report.emit(last_sync.duplicate(true))
 	if _client_link_ok():
-		_rpc_hash_report.rpc_id(1, tick, client_hash, _applied_count, _late_count)
+		_rpc_out(&"_rpc_hash_report", [tick, client_hash, _applied_count, _late_count], 1)
 
 
 func _record_sync(report: Dictionary) -> void:
@@ -568,7 +677,7 @@ func _rpc_hello(payload: Dictionary) -> void:
 	if not _peer_to_player.has(sender):
 		return
 	if int(payload.get("protocol", 0)) != PROTOCOL_VERSION:
-		_rpc_reject.rpc_id(sender, "Несовместимая версия протокола (нужна %d)" % PROTOCOL_VERSION)
+		_rpc_out(&"_rpc_reject", ["Несовместимая версия протокола (нужна %d)" % PROTOCOL_VERSION], sender)
 		return
 	var pid: int = int(_peer_to_player[sender])
 	var p: LobbyPlayer = lobby.get_player(pid) if lobby != null else null
@@ -581,7 +690,7 @@ func _rpc_hello(payload: Dictionary) -> void:
 	p.ready = true
 	p.local = false
 	print("NET_HELLO peer=%d player=%d nickname=%s faction=%s" % [sender, pid, p.nickname, p.faction])
-	_rpc_welcome.rpc_id(sender, pid)
+	_rpc_out(&"_rpc_welcome", [pid], sender)
 	_broadcast_lobby()
 
 
@@ -779,10 +888,10 @@ func _on_peer_connected(peer_id: int) -> void:
 	if mode != MODE_HOST:
 		return
 	if game_active:
-		_rpc_reject.rpc_id(peer_id, "Игра уже идёт — late-join не поддерживается")
+		_rpc_out(&"_rpc_reject", ["Игра уже идёт — late-join не поддерживается"], peer_id)
 		return
 	if lobby == null or lobby.count() >= MAX_PLAYERS:
-		_rpc_reject.rpc_id(peer_id, "Лобби заполнено (%d игроков)" % MAX_PLAYERS)
+		_rpc_out(&"_rpc_reject", ["Лобби заполнено (%d игроков)" % MAX_PLAYERS], peer_id)
 		return
 	# Фракция по умолчанию — первая из данных; клиент пришлёт свою в hello.
 	var fac: String = "human"
@@ -791,7 +900,7 @@ func _on_peer_connected(peer_id: int) -> void:
 		fac = fids[0]
 	var p: LobbyPlayer = lobby.add_player("Игрок %d" % (lobby.count() + 1), fac, false, false)
 	if p == null:
-		_rpc_reject.rpc_id(peer_id, "Лобби заполнено")
+		_rpc_out(&"_rpc_reject", ["Лобби заполнено"], peer_id)
 		return
 	p.ready = false
 	_peer_to_player[peer_id] = p.id
@@ -826,18 +935,19 @@ func _on_connected_to_server() -> void:
 		return
 	_set_status("handshake", "Соединение установлено, ждём лобби…")
 	print("NET_CONNECTED_TO_SERVER peer=%d" % multiplayer.get_unique_id())
-	_rpc_hello.rpc_id(1, {
+	_rpc_out(&"_rpc_hello", [{
 		"nickname": local_nickname,
 		"faction": local_faction,
 		"protocol": PROTOCOL_VERSION,
 		"version": BUILD_VERSION,
-	})
+	}], 1)
 
 
 func _on_connection_failed() -> void:
 	if mode != MODE_CLIENT or _closing:
 		return
 	print("NET_CONNECTION_FAILED address=%s port=%d" % [address, port])
+	_outbox.clear()
 	_closing = true
 	_teardown_peer()
 	_closing = false
@@ -849,6 +959,7 @@ func _on_server_disconnected() -> void:
 	if mode != MODE_CLIENT or _closing:
 		return
 	print("NET_SERVER_DISCONNECTED")
+	_outbox.clear()
 	# Без хоста тикать нельзя: сбрасываем разрешённый тик, чтобы клиент замер
 	# (догоняющей синхронизации/миграции хоста нет — это осознанное ограничение).
 	_host_tick = -1
@@ -888,7 +999,7 @@ func _broadcast_lobby() -> void:
 		return
 	var snap: Dictionary = lobby.to_dict()
 	if mode == MODE_HOST and _has_clients():
-		_rpc_lobby_snapshot.rpc(snap)
+		_rpc_out(&"_rpc_lobby_snapshot", [snap])
 	lobby_updated.emit(snap)
 
 

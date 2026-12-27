@@ -1,4 +1,17 @@
 # CHANGELOG — Planet Colony
+## Не выпущено после v1.0.0 — убран 2D-фолбэк поселения и тест задержек сети
+
+- **Почему на старте/скриншоте был 2D-сектор:** `GameScreen._draw_grid` — старый 2D-фолбэк
+  поселения; он рисовался до ленивого создания `ColonyView3D` в первом `_process`. Теперь
+  `_draw_grid` сразу выходит (2D-сектор не рисуется вообще), а `_ensure_3d` остаётся в `_process`;
+  первая пара кадров до создания 3D — пустой фон, не «плоская» карта. Глобальная карта (`Tab`)
+  по-прежнему отдельный 2D-стратегический экран, это не поселение. Все 148/3527 тестов зелёные,
+  `SCRIPT ERROR` нет.
+- **Симуляция задержки сети (net-dev):** `Net.simulated_latency_ms`, FIFO-outbox, `set_simulated_latency`;
+  CLI `--mp-latency=<ms>`, `tools/mp_two_process.gd --latency=`; проверено 0 мс и 300 мс one-way
+  (RTT≈600): `MP_SMOKE PASS 59/59`, state_hash совпал на тиках 10..90, 4 команды применены,
+  last_sync ok, mismatches=0. Это тестовый хук, по умолчанию 0.
+
 ## Не выпущено после v1.0.0 — локальный ENet-кооператив (net-dev)
 
 - **Реальная сеть host=server / client (ENetMultiplayerPeer, порт 7777):** новый autoload
