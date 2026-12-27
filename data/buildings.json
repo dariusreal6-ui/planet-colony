@@ -133,5 +133,19 @@
     "default_recipe": "berry_stew",
     "worker_slots": 2,
     "storage_slots": 3
+  },
+  "tavern": {
+    "title": "Таверна",
+    "description": "Таверна: 3 еды + 2 мяса + 2 ягоды -> 2 сытных жарких; 3 ягоды + 1 еда -> ягодная медовуха. Пиршественные блюда сытнее и поднимают радость. Нужна технология «Пиршество».",
+    "cost": {"wood": 30.0, "planks": 10.0, "iron": 5.0},
+    "work": 26.0,
+    "radius": 4,
+    "provides": {},
+    "requires_tech": "feasts",
+    "requires": {"skill": "construction", "min_level": 1},
+    "work_requires": {"skill": "cooking", "min_level": 1},
+    "default_recipe": "tavern_feast",
+    "worker_slots": 3,
+    "storage_slots": 3
   }
 }

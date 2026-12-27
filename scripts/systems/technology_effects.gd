@@ -14,6 +14,7 @@ extends RefCounted
 ##     craft_yield_mult     — выход всех рецептов мастерской (ProductionSystem);
 ##     cookhouse_output_mult — выход рецептов поварни (ProductionSystem);
 ##     leather_yield_mult   — выход выделки шкур tan_hides (ProductionSystem);
+##     tavern_joy_bonus     — множитель радости от пиршественных блюд/напитков (NeedsSystem);
 ##     build_speed_mult     — скорость строительных работ (ConstructionSystem);
 ##     research_speed_mult  — скорость изучения технологий (ResearchSystem).
 ##   АДДИТИВНЫЕ БОНУСЫ (суммируются между технологиями игрока):
@@ -38,6 +39,7 @@ const MULTIPLIER_KEYS: Array[String] = [
 	"hunt_yield_mult",
 	"cookhouse_output_mult",
 	"leather_yield_mult",
+	"tavern_joy_bonus",
 ]
 const ADDITIVE_KEYS: Array[String] = ["craft_quality_bonus"]
 
@@ -156,6 +158,11 @@ static func leather_yield_mult(world: WorldState, player_id: int, data: GameData
 	return multiplier(world, player_id, "leather_yield_mult", data)
 
 
+## Бонус радости от пиршественных блюд и напитков (технология «Пиршество»).
+static func tavern_joy_bonus(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return multiplier(world, player_id, "tavern_joy_bonus", data)
+
+
 ## Множитель добычи конкретного ресурса на гексе/в руднике.
 ## wood -> wood_yield_mult; iron/metal/coal -> ore_mult; остальные — 1.0.
 static func gather_mult(world: WorldState, player_id: int, resource_id: String, data: GameData = null) -> float:
@@ -188,6 +195,13 @@ static func recipe_output_mult(world: WorldState, player_id: int, recipe_id: Str
 		"research_center":
 			return research_output_mult(world, player_id, data)
 		"workshop":
+			# Экипировка всегда крафтится по 1 предмету: craft_yield_mult действует только на
+			# материалы (доски/слитки), иначе «Инструменты» давали бы 1.1 топора/кирки.
+			var out: Dictionary = d.recipe_entry(recipe_id).get("output", {}) as Dictionary
+			var out_keys: Array = out.keys()
+			out_keys.sort()
+			if not out_keys.is_empty() and not d.item_entry(String(out_keys[0])).is_empty():
+				return 1.0
 			return craft_yield_mult(world, player_id, data)
 		"sawmill":
 			return multiplier(world, player_id, "sawmill_output_mult", data)
@@ -239,6 +253,8 @@ static func effect_title(key: String) -> String:
 			return "выход еды в поварне"
 		"leather_yield_mult":
 			return "выход кожи при выделке"
+		"tavern_joy_bonus":
+			return "радость от пиршества"
 	return key
 
 

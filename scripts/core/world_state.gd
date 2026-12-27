@@ -579,7 +579,7 @@ func remove_unit(unit: Unit, drop_items: bool = true) -> void:
 			if drop_items:
 				for item_id: String in unit.equipped_items():
 					c.dropped_items.append(item_id)
-	unit.equipment = {"weapon": "", "armour": "", "tool": "", "headwear": ""}
+	unit.equipment = {"weapon": "", "armour": "", "tool": "", "headwear": "", "footwear": ""}
 	units.erase(unit.id)
 
 

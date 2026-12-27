@@ -22,7 +22,8 @@
     "requires": {"skill": "mining", "min_level": 1},
     "modifiers": {"damage": 0.0, "armor": 0.0, "work_speed": 0.15},
     "cost": {"iron_ingot": 1.0},
-    "description": "Инструмент: +15% к скорости работы."
+    "auto_equip": true,
+    "description": "Инструмент: +15% к скорости работы. Куётся в мастерской после «Инструментов» и надевается работником автоматически, если слот инструмента свободен."
   },
   "mining_helmet": {
     "title": "Шахтёрский шлем",
@@ -30,7 +31,8 @@
     "requires": {},
     "modifiers": {"damage": 0.0, "armor": 1.0, "work_speed": 0.05},
     "cost": {"planks": 1.0},
-    "description": "Головной убор: +1 броня, +5% к скорости работы."
+    "auto_equip": true,
+    "description": "Головной убор: +1 броня, +5% к скорости работы. Шьётся из кожи и доски после «Кожевенного дела»."
   },
   "leather_clothes": {
     "title": "Кожаная одежда",
@@ -49,5 +51,32 @@
     "cost": {"leather": 1.0},
     "auto_equip": true,
     "description": "Кожаные перчатки: +10% к скорости работы. После пошива надеваются работником автоматически, если слот инструмента свободен."
+  },
+  "wood_axe": {
+    "title": "Топор лесоруба",
+    "slot": "tool",
+    "requires": {"skill": "mining", "min_level": 1},
+    "modifiers": {"damage": 0.0, "armor": 0.0, "work_speed": 0.0, "woodcut_mult": 1.25},
+    "cost": {"iron_ingot": 2.0, "planks": 2.0},
+    "auto_equip": true,
+    "description": "Топор: +25% к скорости рубки дерева. Куётся после «Инструментов»; надевается автоматически, если слот инструмента свободен."
+  },
+  "work_boots": {
+    "title": "Рабочие сапоги",
+    "slot": "footwear",
+    "requires": {},
+    "modifiers": {"damage": 0.0, "armor": 1.0, "work_speed": 0.10},
+    "cost": {"leather": 2.0, "planks": 1.0},
+    "auto_equip": true,
+    "description": "Рабочие сапоги: +10% к скорости работы, +1 броня. Шьются в кожевенной мастерской и надеваются автоматически, если слот обуви свободен."
+  },
+  "iron_helmet": {
+    "title": "Железный шлем",
+    "slot": "headwear",
+    "requires": {},
+    "modifiers": {"damage": 0.0, "armor": 2.0, "work_speed": 0.0},
+    "cost": {"iron_ingot": 2.0, "planks": 1.0},
+    "auto_equip": true,
+    "description": "Железный шлем: +2 брони. Куётся после «Кузнечного дела» и надевается автоматически, если слот головы свободен."
   }
 }

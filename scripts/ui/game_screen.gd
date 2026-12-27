@@ -596,6 +596,8 @@ func _building_short_title(b: Building) -> String:
 			return "Кожевенная"
 		"cookhouse":
 			return "Поварня"
+		"tavern":
+			return "Таверна"
 	return String(data.building_entry(b.type_id).get("title", b.type_id)) if data != null else b.type_id
 
 

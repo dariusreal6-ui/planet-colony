@@ -20,10 +20,10 @@ const INNER_W: float = 330.0
 const TOP_OFFSET: float = 88.0
 ## Нижний отступ: оставляем место для нижней панели приказов (y≈662..712).
 const BOTTOM_GAP: float = 74.0
-const BUILDABLE: Array[String] = ["workshop", "research_center", "mine", "sawmill", "hunter_hut", "smelter", "tailor", "cookhouse"]
+const BUILDABLE: Array[String] = ["workshop", "research_center", "mine", "sawmill", "hunter_hut", "smelter", "tailor", "cookhouse", "tavern"]
 const TAB_PRODUCTION: String = "production"
 const TAB_RESEARCH: String = "research"
-const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр", "mine": "Рудник", "sawmill": "Лесопилка", "hunter_hut": "Охотн. хижина", "smelter": "Плавильня", "tailor": "Кожевенная", "cookhouse": "Поварня"}
+const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр", "mine": "Рудник", "sawmill": "Лесопилка", "hunter_hut": "Охотн. хижина", "smelter": "Плавильня", "tailor": "Кожевенная", "cookhouse": "Поварня", "tavern": "Таверна"}
 
 var session: GameSession = null
 var data: GameData = null
@@ -170,7 +170,7 @@ func _build_production_box() -> VBoxContainer:
 	box.add_child(row)
 	box.add_child(_hint_label("Нажмите, затем укажите свободную клетку рядом с колонией. Нужные материалы спишутся сразу; работники с приоритетом «Строительство» подключатся сами."))
 	box.add_child(_section_label("Здания колонии"))
-	_empty_buildings_label = _hint_label("В этом секторе пока нет фермы, мастерской, лесопилки, плавильни, кожевенной мастерской, поварни, охотничьей хижины, исследовательского центра или рудника.")
+	_empty_buildings_label = _hint_label("В этом секторе пока нет фермы, мастерской, лесопилки, плавильни, кожевенной мастерской, поварни, таверны, охотничьей хижины, исследовательского центра или рудника.")
 	box.add_child(_empty_buildings_label)
 	_buildings_box = VBoxContainer.new()
 	_buildings_box.add_theme_constant_override("separation", 7)

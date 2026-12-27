@@ -126,7 +126,13 @@ func _tick_eat(world: WorldState, u: Unit) -> void:
 			continue
 		if colony.pay({rid: need}):
 			paid = true
-			world.log_decision(u, "eat", "съел %.2f %s (сытость +%.2f)" % [need, String(entry.get("title", rid)), gain])
+			# Пиршественные блюда/напитки (resources.json -> joy_bonus) сразу поднимают радость;
+			# технология «Пиршество» (tavern_joy_bonus) усиливает этот бонус.
+			var joy_bonus: float = float(entry.get("joy_bonus", 0.0))
+			if joy_bonus > 0.0:
+				joy_bonus *= TechnologyEffects.tavern_joy_bonus(world, u.owner, _data)
+				u.joy = clampf(u.joy + joy_bonus, 1.0, 100.0)
+			world.log_decision(u, "eat", "съел %.2f %s (сытость +%.2f, радость +%.1f)" % [need, String(entry.get("title", rid)), gain, joy_bonus])
 			break
 	if not paid:
 		return  # еды нет — колонист ждёт у склада (при S = 0 теряет здоровье)

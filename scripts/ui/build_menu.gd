@@ -10,7 +10,7 @@ signal closed
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
-const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "hunter_hut", "smelter", "tailor", "cookhouse", "research_center", "mine"]
+const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "hunter_hut", "smelter", "tailor", "cookhouse", "tavern", "research_center", "mine"]
 const ICONS: Dictionary = {
 	"house": "icon_skill_construction",
 	"farm": "icon_skill_farming",
@@ -22,6 +22,7 @@ const ICONS: Dictionary = {
 	"smelter": "icon_skill_crafting",
 	"tailor": "icon_skill_crafting",
 	"cookhouse": "icon_skill_cooking",
+	"tavern": "icon_skill_cooking",
 }
 const TIPS: Dictionary = {
 	"house": "Жильё для колонистов: +4 места. Доступно с самого начала.",
@@ -34,6 +35,7 @@ const TIPS: Dictionary = {
 	"smelter": "Плавильня: 2 железа + 1 уголь -> 2 железных слитка за 4.5 с. Вдвое выгоднее мастерской; уголь — топливо. Нужна «Металлургия».",
 	"tailor": "Кожевенная мастерская: 3 кожи + 1 доска -> одежда (+2 брони, +5% работы); 1 кожа -> перчатки (+10% работы). Нужно «Кожевенное дело».",
 	"cookhouse": "Поварня: 2 ягоды + 2 мяса -> 5 еды; 1 мясо -> 2 еды; 3 ягоды -> 2 еды. Нужна «Кулинария».",
+	"tavern": "Таверна: 3 еды + 2 мяса + 2 ягоды -> 2 сытных жарких; 3 ягоды + 1 еда -> медовуха. Блюда сытнее и дают радость. Нужно «Пиршество».",
 }
 const TIME_SUFFIX: String = " с"
 ## Короткие заголовки для узких карточек сетки 5×2 (полное название не влезает в две строки).
@@ -134,12 +136,19 @@ func _build() -> void:
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(sep)
 
-	# ---------------- Сетка карточек (10 зданий: 5×2, чтобы все помещались в 1280×720)
+	# ---------------- Сетка карточек (11 зданий: 5 колонок; 2 ряда видны, 3-й — прокруткой)
+	var grid_scroll: ScrollContainer = ScrollContainer.new()
+	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	grid_scroll.custom_minimum_size = Vector2(0, 492)
+	grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(grid_scroll)
 	_grid = GridContainer.new()
 	_grid.columns = 5
+	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid.add_theme_constant_override("h_separation", 12)
 	_grid.add_theme_constant_override("v_separation", 12)
-	col.add_child(_grid)
+	grid_scroll.add_child(_grid)
 
 	for type_id: String in ORDER:
 		_make_card(type_id)

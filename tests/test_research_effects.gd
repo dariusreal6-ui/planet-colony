@@ -27,7 +27,7 @@ static func _test_tech_tree_data() -> bool:
 	var t: MiniTest = MiniTest.new("Исследования: дерево технологий, эффекты и unlocks")
 	var data: GameData = GameData.get_instance()
 	var ids: Array[String] = data.tech_ids()
-	t.check(ids.size() >= 10 and ids.size() <= 12, "в дереве 10–12 технологий (сейчас %d)" % ids.size())
+	t.check(ids.size() >= 13 and ids.size() <= 13, "в дереве 13 технологий (сейчас %d)" % ids.size())
 	for legacy: String in ["forestry", "metallurgy", "agriculture", "scholarship", "irrigation", "blacksmithing", "tools", "engineering", "foraging", "hunting"]:
 		t.check(ids.has(legacy), "существующая технология «%s» сохранена" % legacy)
 

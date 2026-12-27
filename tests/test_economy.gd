@@ -1101,11 +1101,13 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 		var rbuttons: Dictionary = row.get("buttons", {}) as Dictionary
 		t.check(rtitle.text.find("Мастерская") >= 0 and rtitle.text.find("строится") < 0, "готовая мастерская подписана без «строится»")
 		t.check(rstatus.text != "", "статус здания читается из мира")
-		t.equal(rbuttons.size(), 4, "в мастерской доступны 4 кнопки рецептов")
+		t.equal(rbuttons.size(), 8, "в мастерской доступны 8 кнопок рецептов (4 прежних + кирка, топор, шахтёрский и железный шлемы)")
 		t.check((rbuttons["planks"] as Button).button_pressed, "по умолчанию подсвечен рецепт «Доски»")
 		t.check(not (rbuttons["planks"] as Button).disabled and not (rbuttons["iron_ingot"] as Button).disabled, "доски и слитки доступны без технологий")
 		t.check((rbuttons["craft_iron_sword"] as Button).disabled and (rbuttons["craft_iron_armor"] as Button).disabled, "меч и броня заблокированы до кузнечного дела")
 		t.check((rbuttons["craft_iron_sword"] as Button).tooltip_text.find("Кузнечное дело") >= 0, "подсказка объясняет, какая технология нужна")
+		t.check((rbuttons["craft_pickaxe"] as Button).disabled and (rbuttons["craft_wood_axe"] as Button).disabled, "кирка и топор заблокированы до «Инструментов»")
+		t.check((rbuttons["craft_mining_helmet"] as Button).disabled and (rbuttons["craft_iron_helmet"] as Button).disabled, "шахтёрский и железный шлемы заблокированы до технологий")
 	# Этап D: ПКМ по готовой мастерской назначает выбранного ремесленника на её рецепт.
 	screen.selection.select_units([units[2].id])
 	screen._smart_right_click(workshop.cell)

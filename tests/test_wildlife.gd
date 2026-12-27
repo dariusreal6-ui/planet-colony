@@ -87,7 +87,7 @@ static func _test_data_and_ui() -> bool:
 	t.check((BuildMenuScript.TIPS as Dictionary).has("hunter_hut"), "hunter_hut есть в подсказках build_menu.TIPS")
 	t.check((ManagementPanelScript.BUILDABLE as Array).has("hunter_hut"), "hunter_hut есть в ColonyManagementPanel.BUILDABLE")
 	t.check((ManagementPanelScript.SHORT_BUILDINGS as Dictionary).has("hunter_hut"), "hunter_hut есть в SHORT_BUILDINGS")
-	t.check((BuildMenuScript.ORDER as Array).size() == 10, "в окне строительства 10 карточек (7 прежних + плавильня, кожевенная, поварня)")
+	t.check((BuildMenuScript.ORDER as Array).size() == 11, "в окне строительства 11 карточек (8 прежних + плавильня, кожевенная, поварня, таверна)")
 
 	# Эффекты технологий.
 	var w: WorldState = WorldState.new()

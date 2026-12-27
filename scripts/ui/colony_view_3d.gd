@@ -126,6 +126,14 @@ var _land_tiles: Array[Vector3] = []
 ## Кэш материалов и мешей ресурсов (деревья/камни/золото) — не плодим по экземпляру.
 var _res_mats: Dictionary = {}
 var _res_meshes: Dictionary = {}
+## Дикая природа и истощённый лес (визуал): зайцы, норы, ягодные кусты, пни.
+var _animal_root: Node3D = null
+var _animal_nodes: Dictionary = {}
+var _animal_disp: Dictionary = {}
+## Клетка ("sid:x:y") -> {group, stump, sid, cell, w, top_y, v} для дерево↔пень.
+var _wood_vis: Dictionary = {}
+## Клетка -> {group, berries: Array, shown, sid, cell} для кустов (amount → ягоды).
+var _berry_vis: Dictionary = {}
 
 func _ready() -> void:
 	own_world_3d = true
@@ -180,6 +188,9 @@ func _ready() -> void:
 	add_child(_struct_root)
 	_unit_root = Node3D.new()
 	add_child(_unit_root)
+	_animal_root = Node3D.new()
+	_animal_root.name = "Wildlife"
+	add_child(_animal_root)
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.size = _zoom
@@ -314,6 +325,8 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_detail_items = {"blade": [], "flower": [], "pebble": []}
 	_land_tiles.clear()
 	_resource_labels.clear()
+	_wood_vis.clear()
+	_berry_vis.clear()
 	var n_island: int = 0
 	var acc: Vector3 = Vector3.ZERO
 	for y: int in range(sector.height):
@@ -352,6 +365,14 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 				var nw: Vector3 = _world_of(float(nx), float(ny)) - _mid + shift
 				_island_radius = maxf(_island_radius, Vector2(nw.x, nw.z).length())
 				_add_column(nx, ny, nc, nw, data, nb.id)
+	# Норы зайцев (low-poly земляные холмики с тёмным входом) — текущий сектор и соседи.
+	for vsid: int in [sid] + sector.neighbors:
+		var vsec: Sector = session.world.get_sector(vsid)
+		if vsec == null:
+			continue
+		var vshift: Vector3 = _sector_shift(session.world, vsid)
+		for den: Dictionary in vsec.dens:
+			_add_den(vsec, den, vshift)
 	_build_ground_details()
 	_place_camera()
 	if _atmosphere != null:
@@ -400,7 +421,8 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData, cell
 		# Рудные клетки — порода/кристаллы: траву и цветы на них не растим.
 		if ore_kind == "":
 			_queue_ground_details(c, w, top_y, tv)
-	if c.resource != "" and c.amount > 0.0:
+	# Берри и лес рисуем и при amount<=0: пустой куст/пень (см. _add_resource).
+	if c.resource != "" and (c.amount > 0.0 or c.resource.find("wood") >= 0 or c.resource.find("berries") >= 0):
 		_add_resource(c, w, top_y, v, "%d:%d:%d" % [(cell_sid if cell_sid >= 0 else _built_sid), x, y])
 
 func _column_h_at(x: int, y: int, c: SectorCell, data: GameData) -> float:
@@ -414,6 +436,13 @@ func _column_h_at(x: int, y: int, c: SectorCell, data: GameData) -> float:
 func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: String = "") -> void:
 	var g := Node3D.new()
 	if c.resource.find("wood") >= 0 or c.resource.find("tree") >= 0:
+		if c.amount <= 0.0:
+			# Истощённая лесная клетка: пень с порослью вместо живого дерева.
+			g.add_child(ColonyArt.build_stump())
+			g.position = Vector3(w.x, top_y, w.z)
+			_terrain_root.add_child(g)
+			_wood_vis[cell_key] = {"group": g, "stump": true, "sid": _sid_from_key(cell_key), "cell": Vector2i(c.x, c.y), "w": w, "top_y": top_y, "v": v}
+			return
 		# Хвоя: три яруса (тёмный низ → светлая макушка) из кэшированных мешей/материалов.
 		var tone: int = int(floor(v * 3.0)) % TREE_TONES.size()
 		var trunk := MeshInstance3D.new()
@@ -432,6 +461,13 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 		# Разброс размера дерева по клетке (0.88..1.16) — лес не выглядит строем.
 		var ts: float = 0.88 + 0.28 * _h2(int(round(w.x * 31.0)), int(round(w.z * 29.0)))
 		g.scale = Vector3(ts, ts, ts)
+		_wood_vis[cell_key] = {"group": g, "stump": false, "sid": _sid_from_key(cell_key), "cell": Vector2i(c.x, c.y), "w": w, "top_y": top_y, "v": v}
+	elif c.resource.find("berries") >= 0:
+		# Ягодный куст: 10 ягод, видимость масштабируется по amount/max_amount.
+		_build_berry_into(g, c, cell_key)
+		g.position = Vector3(w.x, top_y, w.z)
+		_terrain_root.add_child(g)
+		return
 	elif _resource_kind(c.resource) != "":
 		# Железо / металлы / уголь: цветные кристаллические вкрапления + подпись.
 		_add_ore_cluster(g, _resource_kind(c.resource), c, v, cell_key)
@@ -468,6 +504,149 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 		g.add_child(nugget)
 	g.position = Vector3(w.x, top_y, w.z)
 	_terrain_root.add_child(g)
+
+
+func _sid_from_key(key: String) -> int:
+	var parts: PackedStringArray = key.split(":")
+	return int(parts[0]) if parts.size() >= 1 and parts[0].is_valid_int() else _built_sid
+
+
+func _build_berry_into(g: Node3D, c: SectorCell, cell_key: String) -> void:
+	var bush: Node3D = ColonyArt.build_berry_bush()
+	g.add_child(bush)
+	var berries: Array = []
+	for ch: Node in bush.get_children():
+		if String(ch.name).begins_with("Berry_"):
+			berries.append(ch)
+	var info: Dictionary = {"group": g, "berries": berries, "shown": -1, "sid": _sid_from_key(cell_key), "cell": Vector2i(c.x, c.y)}
+	_berry_vis[cell_key] = info
+	_apply_berry_ratio(info, c)
+
+
+## amount/max_amount → сколько ягод на кусте видно (0 — пустой куст).
+func _apply_berry_ratio(info: Dictionary, cell: SectorCell) -> void:
+	var berries: Array = info.get("berries", []) as Array
+	var ratio: float = 0.0
+	if cell != null and cell.max_amount > 0.0:
+		ratio = clampf(cell.amount / cell.max_amount, 0.0, 1.0)
+	var n: int = int(ceil(ratio * float(berries.size()))) if ratio > 0.0 else 0
+	if n == int(info.get("shown", -1)):
+		return
+	info["shown"] = n
+	for i: int in range(berries.size()):
+		var b: Node3D = berries[i] as Node3D
+		if b != null and is_instance_valid(b):
+			b.visible = i < n
+			var s: float = 0.8 + 0.35 * ratio
+			b.scale = Vector3(s, s, s)
+
+
+## Точечная синхронизация визуала ресурсов с симуляцией: дерево→пень при amount<=0,
+## пень→дерево при восстановлении; число ягод на кустах. Ничего не пишет в мир.
+func _sync_resource_visuals(world: WorldState) -> void:
+	for key: String in _wood_vis.keys():
+		var info: Dictionary = _wood_vis[key] as Dictionary
+		var sec: Sector = world.get_sector(int(info.get("sid", -1)))
+		var cell: SectorCell = sec.cell_at_vec(info.get("cell", Vector2i(-1, -1))) if sec != null else null
+		var depleted: bool = cell == null or cell.resource.find("wood") < 0 or cell.amount <= 0.0
+		if depleted == bool(info.get("stump", false)):
+			continue
+		var old_g: Node3D = info.get("group") as Node3D
+		if old_g != null and is_instance_valid(old_g):
+			old_g.queue_free()
+		if depleted:
+			var st: Node3D = Node3D.new()
+			st.add_child(ColonyArt.build_stump())
+			var w0: Vector3 = info.get("w") as Vector3
+			st.position = Vector3(w0.x, float(info.get("top_y", 0.0)), w0.z)
+			_terrain_root.add_child(st)
+			info["group"] = st
+			info["stump"] = true
+		else:
+			info["stump"] = false
+			info["group"] = null
+			if cell != null:
+				_add_resource(cell, info.get("w") as Vector3, float(info.get("top_y", 0.0)), float(info.get("v", 0.5)), key)
+	for key2: String in _berry_vis.keys():
+		var binfo: Dictionary = _berry_vis[key2] as Dictionary
+		var bsec: Sector = world.get_sector(int(binfo.get("sid", -1)))
+		var bcell: SectorCell = bsec.cell_at_vec(binfo.get("cell", Vector2i(-1, -1))) if bsec != null else null
+		var bg: Node3D = binfo.get("group") as Node3D
+		if bcell == null:
+			if bg != null and is_instance_valid(bg):
+				bg.visible = false
+			continue
+		if bg != null and is_instance_valid(bg):
+			bg.visible = true
+		_apply_berry_ratio(binfo, bcell)
+
+
+## Нора: low-poly холмик с тёмным входом; вход повёрнут к камере.
+func _add_den(sec: Sector, den: Dictionary, shift: Vector3) -> void:
+	var cell: Vector2i = den.get("cell", Vector2i(-1, -1)) as Vector2i
+	if cell.x < 0 or cell.y < 0 or cell.x >= sec.width or cell.y >= sec.height:
+		return
+	var c: SectorCell = sec.cell_at_vec(cell)
+	if c == null:
+		return
+	var wp: Vector3 = _world_of(float(cell.x), float(cell.y)) - _mid + shift
+	var ty: float = _column_h(sec, cell.x, cell.y, _built_data) * STEP
+	var g: Node3D = ColonyArt.build_den()
+	g.position = Vector3(wp.x, ty + PlanetTiles.CAP_TOP_OFFSET, wp.z)
+	g.rotation.y = _az
+	_terrain_root.add_child(g)
+
+
+## Зайцы: sync по world.animals (id/cell/sector/hp/state), плавное перемещение
+## между клетками + подпрыгивание; узлы переиспользуются по id, лишние удаляются.
+func _sync_wildlife(world: WorldState, sid: int, delta: float) -> void:
+	var t: float = float(Time.get_ticks_msec()) * 0.001
+	var sector: Sector = world.get_sector(sid)
+	if sector == null:
+		return
+	var seen: Dictionary = {}
+	var sids: Array[int] = [sid]
+	for nb: int in sector.neighbors:
+		sids.append(nb)
+	for vsid: int in sids:
+		var vs: Sector = world.get_sector(vsid)
+		if vs == null:
+			continue
+		var shift: Vector3 = _sector_shift(world, vsid)
+		for av: Variant in world.animals_in_sector(vsid):
+			var a: Dictionary = av as Dictionary
+			var aid: int = int(a.get("id", 0))
+			if aid <= 0 or float(a.get("hp", 1.0)) <= 0.0 or String(a.get("species", "hare")) != "hare":
+				continue
+			var acell: Vector2i = a.get("cell", Vector2i(-1, -1)) as Vector2i
+			var wp: Vector3 = _world_of(float(acell.x), float(acell.y)) - _mid + shift
+			var ty: float = _column_h(vs, acell.x, acell.y, _built_data) * STEP
+			seen[aid] = true
+			var node: Node3D = _animal_nodes.get(aid) as Node3D
+			if node == null or not is_instance_valid(node):
+				node = ColonyArt.build_hare()
+				_animal_root.add_child(node)
+				_animal_nodes[aid] = node
+				_animal_disp[aid] = Vector2(wp.x, wp.z)
+			var curp: Vector2 = _animal_disp.get(aid, Vector2(wp.x, wp.z)) as Vector2
+			curp = curp.lerp(Vector2(wp.x, wp.z), clampf(delta * 6.0, 0.0, 1.0))
+			_animal_disp[aid] = curp
+			var fleeing: bool = String(a.get("state", "idle")) == "flee"
+			var hop: float = absf(sin(t * (6.0 if fleeing else 3.3) + float(aid) * 1.7))
+			node.position = Vector3(curp.x, ty + PlanetTiles.CAP_TOP_OFFSET + 0.015 + hop * (0.10 if fleeing else 0.055), curp.y)
+			node.rotation = Vector3(-0.10 * hop, _az + 0.35 + float(aid) * 0.7, 0.0)
+			node.scale = Vector3(0.9, 0.9, 0.9)
+	var dead: Array = []
+	for id: Variant in _animal_nodes.keys():
+		if not seen.has(id):
+			dead.append(id)
+	for id2: int in dead:
+		var n: Node3D = _animal_nodes.get(id2) as Node3D
+		if n != null and is_instance_valid(n):
+			n.queue_free()
+		_animal_nodes.erase(id2)
+		_animal_disp.erase(id2)
+
 
 ## Кэш материала ресурса: один StandardMaterial3D на ключ (а не на каждый гекс).
 func _res_mat(key: String, color: Color, roughness: float = 0.95, metallic: float = 0.0) -> StandardMaterial3D:
@@ -1098,6 +1277,8 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 	# Сначала здания/метки (и карта клеток зданий), затем фигурки: колонист,
 	# стоящий в руднике или у ратуши, сразу получает визуальный сдвиг ко входу.
 	_sync_structures(world, sid)
+	_sync_resource_visuals(world)
+	_sync_wildlife(world, sid, delta)
 	_animate_structures()
 	_update_atmosphere(delta)
 	var seen: Dictionary = {}

@@ -57,9 +57,9 @@
       "cost": {"research": 50, "iron_ingot": 4},
       "time": 80.0,
       "requires": ["metallurgy"],
-      "unlocks": ["recipe:craft_iron_sword", "recipe:craft_iron_armor"],
+      "unlocks": ["recipe:craft_iron_sword", "recipe:craft_iron_armor", "recipe:craft_iron_helmet"],
       "effects": {"craft_quality_bonus": 0.10},
-      "description": "Открывает ковку железного меча и брони. Качество изделий мастерской +10%."
+      "description": "Открывает ковку меча, брони и железного шлема. Качество изделий мастерской +10%."
     },
     "tools": {
       "title": "Инструменты",
@@ -67,9 +67,9 @@
       "cost": {"research": 45, "planks": 5},
       "time": 70.0,
       "requires": ["metallurgy"],
-      "unlocks": ["effect:craft_yield_mult", "effect:build_speed_mult"],
+      "unlocks": ["effect:craft_yield_mult", "effect:build_speed_mult", "recipe:craft_pickaxe", "recipe:craft_wood_axe"],
       "effects": {"craft_yield_mult": 1.10, "build_speed_mult": 1.15},
-      "description": "Мастерская даёт +10% выхода, строительство идёт на 15% быстрее."
+      "description": "Мастерская: +10% выхода. Стройка: +15%. Открывает кирку и топор лесоруба."
     },
     "engineering": {
       "title": "Инженерия",
@@ -107,9 +107,9 @@
       "cost": {"research": 45, "leather": 2, "wood": 10},
       "time": 65.0,
       "requires": ["hunting"],
-      "unlocks": ["building:tailor", "recipe:sew_leather_clothes", "recipe:sew_leather_gloves", "effect:leather_yield_mult"],
+      "unlocks": ["building:tailor", "recipe:sew_leather_clothes", "recipe:sew_leather_gloves", "recipe:craft_mining_helmet", "recipe:craft_work_boots", "effect:leather_yield_mult"],
       "effects": {"leather_yield_mult": 1.25},
-      "description": "Открывает кожевенную мастерскую: одежда (+2 брони), перчатки (+10% работы). Выделка шкур: +25% кожи."
+      "description": "Открывает мастерскую: одежда (+2 брони), перчатки, сапоги (+10% работы), шлем. Кожа: +25%."
     },
     "cuisine": {
       "title": "Кулинария",
@@ -120,6 +120,16 @@
       "unlocks": ["building:cookhouse", "recipe:berry_stew", "recipe:roast_meat", "recipe:berry_jam", "effect:cookhouse_output_mult"],
       "effects": {"cookhouse_output_mult": 1.20},
       "description": "Открывает поварню: рагу (2 ягоды + 2 мяса → 5 еды), жаркое и джем. Еда поварни: +20%."
+    },
+    "feasts": {
+      "title": "Пиршество",
+      "level": 3,
+      "cost": {"research": 70, "food": 6, "meat": 2, "berries": 4},
+      "time": 80.0,
+      "requires": ["cuisine", "scholarship"],
+      "unlocks": ["building:tavern", "recipe:tavern_feast", "recipe:brew_mead", "effect:tavern_joy_bonus"],
+      "effects": {"tavern_joy_bonus": 1.5},
+      "description": "Открывает таверну: сытное жаркое и ягодная медовуха. Радость от пиршества +50%."
     }
   }
 }

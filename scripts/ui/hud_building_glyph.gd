@@ -98,6 +98,18 @@ func _paint() -> void:
 			draw_circle(o + Vector2(27, 20) * k, 2.2 * k, col)
 			_lines(o, k, Color("#a9e2d5"), [[Vector2(19, 16), Vector2(17, 12), Vector2(19, 8)], [Vector2(27, 14), Vector2(25, 10), Vector2(27, 6)], [Vector2(35, 16), Vector2(33, 12), Vector2(35, 8)]], 1.6)
 			draw_colored_polygon(PackedVector2Array([o + Vector2(27, 46) * k, o + Vector2(31, 49) * k, o + Vector2(27, 50) * k, o + Vector2(23, 49) * k]), Color("#f0a35e"))
+		"tavern":
+			col = Color("#f2c46d")
+			# Таверна: пивная кружка с пеной и ручкой.
+			_lines(o, k, col, [[Vector2(15, 22), Vector2(15, 43), Vector2(20, 46), Vector2(35, 46), Vector2(39, 43), Vector2(39, 22)]], 2.6)
+			draw_line(o + Vector2(15, 22) * k, o + Vector2(39, 22) * k, col, 2.6, true)
+			draw_arc(o + Vector2(41, 32) * k, 7.5 * k, -PI * 0.5, PI * 0.5, 14, col, 2.8, true)
+			for bx: float in [17.0, 23.0, 29.0, 35.0]:
+				draw_circle(o + Vector2(bx, 19) * k, 4.6 * k, Color("#f7e7c0"))
+			draw_circle(o + Vector2(20, 15) * k, 3.2 * k, Color("#f7e7c0"))
+			draw_circle(o + Vector2(32, 15) * k, 3.0 * k, Color("#f7e7c0"))
+			draw_circle(o + Vector2(26, 31) * k, 1.6 * k, Color(col, 0.6))
+			draw_circle(o + Vector2(33, 35) * k, 1.3 * k, Color(col, 0.5))
 		_:
 			draw_circle(o + Vector2(27, 27) * k, 12.0 * k, col)
 

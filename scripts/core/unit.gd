@@ -34,8 +34,8 @@ const ORDER_HUNT_HAUL: String = "hunt_haul"
 
 ## Миграция навыков этапа 5: старые id -> новые (набор из 12 навыков skills.json).
 const SKILL_MIGRATION: Dictionary = {"gather": "mining", "build": "construction"}
-## Слоты экипировки (items.json -> slot).
-const EQUIP_SLOTS: Array[String] = ["weapon", "armour", "tool", "headwear"]
+## Слоты экипировки (items.json -> slot). footwear — обувь (рабочие сапоги).
+const EQUIP_SLOTS: Array[String] = ["weapon", "armour", "tool", "headwear", "footwear"]
 ## Виды дня для расписания (data/schedule.json day_kinds): будний день и выходной.
 const DAY_KIND_WEEKDAY: String = "weekday"
 const DAY_KIND_WEEKEND: String = "weekend"
@@ -73,8 +73,8 @@ var satiety: float = 1.0
 ## Радость 1..100 (100 — счастлив, 1 — несчастлив). Обновляется NeedsSystem
 ## детерминированно от сытости, здоровья и текущего занятия; входит в to_dict/hash.
 var joy: float = 50.0
-## Экипировка: слот -> item_id ("" — пусто). Слоты: weapon, armour, tool, headwear.
-var equipment: Dictionary = {"weapon": "", "armour": "", "tool": "", "headwear": ""}
+## Экипировка: слот -> item_id ("" — пусто). Слоты: weapon, armour, tool, headwear, footwear.
+var equipment: Dictionary = {"weapon": "", "armour": "", "tool": "", "headwear": "", "footwear": ""}
 ## В бою ли юнит в этом тике (выставляет CombatSystem). В бою экипировку не меняют.
 var in_combat: bool = false
 
@@ -263,6 +263,24 @@ func stats(data: GameData) -> Dictionary:
 		"work_speed": maxf(work_speed, 0.0) * m,
 		"m": m,
 	}
+
+
+## Множитель рубки дерева от экипировки (modifiers.woodcut_mult, напр. топор лесоруба).
+## Применяется в GatherSystem._chop_wood; на другие работы не влияет.
+func woodcut_mult(data: GameData) -> float:
+	var total: float = 1.0
+	for slot: String in EQUIP_SLOTS:
+		var item_id: String = item_in_slot(slot)
+		if item_id == "":
+			continue
+		var entry: Dictionary = data.item_entry(item_id)
+		if entry.is_empty():
+			continue
+		var mods: Dictionary = entry.get("modifiers", {}) as Dictionary
+		var raw: Variant = mods.get("woodcut_mult", 1.0)
+		if typeof(raw) == TYPE_FLOAT or typeof(raw) == TYPE_INT:
+			total *= float(raw)
+	return total
 
 
 # ---------------------------------------------------------------- Миграция навыков (этап 5)

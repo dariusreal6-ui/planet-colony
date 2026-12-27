@@ -320,7 +320,7 @@ func _chop_wood(world: WorldState, u: Unit, dt: float, cell: SectorCell) -> void
 	var speed_mult: float = float(u.stats(_data).get("work_speed", 1.0))
 	# Технологии: forestry -> +25% к рубке дерева (TechnologyEffects.gather_mult).
 	var rate: float = _data.skill_rate_per_level(skill) * float(level) * speed_mult \
-		* TechnologyEffects.gather_mult(world, u.owner, "wood", _data)
+		* TechnologyEffects.gather_mult(world, u.owner, "wood", _data) * u.woodcut_mult(_data)
 	u.chop_progress += rate * dt
 	var room: int = maxi(0, u.carry_capacity - u.carry_amount)
 	var whole: int = int(floor(u.chop_progress + 1e-6))

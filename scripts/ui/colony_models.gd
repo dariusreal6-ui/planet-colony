@@ -65,6 +65,20 @@ static var PALETTE: Dictionary = {
 	"crop_green": {"c": "79b449", "r": 0.9},
 	"crop_pumpkin": {"c": "d9802f", "r": 0.85},
 	"hay": {"c": "d9b66b", "r": 0.95},
+	# новые производства и дикая природа
+	"berry_red": {"c": "c53b45", "r": 0.45},
+	"berry_blue": {"c": "3c59bf", "r": 0.45},
+	"berry_dark": {"c": "7c2b35", "r": 0.55},
+	"hide": {"c": "c9b18b", "r": 0.95},
+	"hide_dark": {"c": "8e7352", "r": 0.95},
+	"meat": {"c": "a84a44", "r": 0.8},
+	"fur": {"c": "b7b0a2", "r": 0.95},
+	"fur_dark": {"c": "827b6e", "r": 0.95},
+	"water": {"c": "4a8da8", "r": 0.25, "m": 0.1},
+	"copper": {"c": "c07840", "r": 0.4, "m": 0.5},
+	"cloth_red": {"c": "b8483d", "r": 0.9},
+	"cloth_blue": {"c": "42618f", "r": 0.9},
+	"cream_cloth": {"c": "e9dcc2", "r": 0.9},
 	# стройплощадка
 	"site_slab": {"c": "d9a43c", "r": 0.85, "a": 0.5},
 	"site_wood": {"c": "c79a3c", "r": 0.85},
@@ -382,6 +396,18 @@ static func label_lift(type_id: String) -> float:
 		return 1.74
 	if type_id.find("farm") >= 0:
 		return 1.52
+	if type_id.find("sawmill") >= 0:
+		return 1.68
+	if type_id.find("hunter") >= 0:
+		return 1.62
+	if type_id.find("smelter") >= 0:
+		return 1.86
+	if type_id.find("tailor") >= 0:
+		return 1.56
+	if type_id.find("cookhouse") >= 0:
+		return 1.72
+	if type_id.find("tavern") >= 0:
+		return 1.96
 	return 1.46
 
 ## Точка входа/края, куда визуально становится колонист на клетке здания (не влияет на симуляцию).
@@ -409,6 +435,18 @@ static func build_building(type_id: String, complete: bool) -> Node3D:
 		_build_research(g, complete)
 	elif t.find("farm") >= 0:
 		_build_farm(g, complete)
+	elif t.find("sawmill") >= 0:
+		_build_sawmill(g, complete)
+	elif t.find("hunter") >= 0:
+		_build_hunter_hut(g, complete)
+	elif t.find("smelter") >= 0:
+		_build_smelter(g, complete)
+	elif t.find("tailor") >= 0 or t.find("tannery") >= 0:
+		_build_tailor(g, complete)
+	elif t.find("cookhouse") >= 0 or t.find("kitchen") >= 0:
+		_build_cookhouse(g, complete)
+	elif t.find("tavern") >= 0:
+		_build_tavern(g, complete)
 	else:
 		# house и любой неизвестный тип — жилой дом (обратная совместимость).
 		_build_house(g, complete)
@@ -545,6 +583,390 @@ static func _build_house(g: Node3D, complete: bool) -> void:
 	_sphere(g, 0.07, 0.11, Vector3(-0.255, 0.145, 0.37), "leaf", 8, 5)
 	_sphere(g, 0.058, 0.095, Vector3(-0.175, 0.125, 0.385), "leaf_dark", 8, 5)
 	_sphere(g, 0.064, 0.10, Vector3(0.245, 0.135, 0.36), "leaf", 8, 5)
+
+## Дымок над трубой: узлы Smoke1..SmokeN, ColonyView3D._animate_structures их качает.
+static func _add_smoke(g: Node3D, base: Vector3, n: int = 3) -> void:
+	for i: int in range(n):
+		var s: MeshInstance3D = _sphere(g, 0.05 + 0.018 * float(i), 0.08 + 0.026 * float(i),
+			base + Vector3(0.022 * float(i), 0.085 * float(i), -0.012 * float(i)), "smoke", 8, 5, "Smoke%d" % (i + 1))
+		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+# ---------------------------------------------------------------- лесопилка
+
+static func _build_sawmill(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.92, 0.84))
+		return
+	_box(g, Vector3(0.92, 0.07, 0.84), Vector3(0.0, 0.035, 0.0), "stone_dark")
+	_box(g, Vector3(0.86, 0.045, 0.78), Vector3(0.0, 0.09, 0.0), "wood")
+	# открытый навес на столбах
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_box(g, Vector3(0.065, 0.58, 0.065), Vector3(0.31 * sx, 0.39, 0.28 * sz), "wood_dark")
+			_box(g, Vector3(0.085, 0.05, 0.085), Vector3(0.31 * sx, 0.115, 0.28 * sz), "stone")
+	_box(g, Vector3(0.74, 0.055, 0.06), Vector3(0.0, 0.68, -0.28), "wood_dark")
+	_box(g, Vector3(0.74, 0.055, 0.06), Vector3(0.0, 0.68, 0.28), "wood_dark")
+	_prism(g, Vector3(0.86, 0.24, 0.72), Vector3(0.0, 0.82, 0.0), Vector3(0.0, 90.0, 0.0), "roof_slate")
+	_box(g, Vector3(0.9, 0.035, 0.055), Vector3(0.0, 0.955, 0.0), "metal_dark")
+	# станина и большая дисковая пила (видна спереди)
+	_box(g, Vector3(0.16, 0.08, 0.34), Vector3(0.02, 0.35, 0.22), "metal_dark")
+	_cyl(g, 0.17, 0.17, 0.035, Vector3(0.02, 0.46, 0.36), "metal_light", 16, Vector3(90.0, 0.0, 0.0))
+	for i: int in range(10):
+		var a: float = TAU * float(i) / 10.0
+		_box(g, Vector3(0.042, 0.052, 0.028), Vector3(0.02 + cos(a) * 0.185, 0.46 + sin(a) * 0.185, 0.36), "steel", Vector3(0.0, 0.0, rad_to_deg(a)))
+	_cyl(g, 0.04, 0.04, 0.055, Vector3(0.02, 0.46, 0.36), "brass", 10, Vector3(90.0, 0.0, 0.0))
+	_box(g, Vector3(0.5, 0.04, 0.10), Vector3(0.02, 0.32, 0.25), "wood_light")
+	# штабель брёвен слева
+	for row: int in range(3):
+		for col: int in range(2):
+			var lp: Vector3 = Vector3(-0.27, 0.155 + float(row) * 0.13, 0.03 + float(col) * 0.16 - 0.04 * float(row))
+			_cyl(g, 0.062, 0.068, 0.44, lp, "wood" if (row + col) % 2 == 0 else "wood_light", 8, Vector3(0.0, 0.0, 90.0))
+			for e: float in [-1.0, 1.0]:
+				_cyl(g, 0.058, 0.058, 0.012, lp + Vector3(0.226 * e, 0.0, 0.0), "wood_light", 8, Vector3(0.0, 0.0, 90.0))
+	# штабель досок справа-сзади
+	for i2: int in range(4):
+		_box(g, Vector3(0.30, 0.035, 0.12), Vector3(0.27, 0.13 + float(i2) * 0.045, -0.28), "wood_light" if i2 % 2 == 0 else "wood", Vector3(0.0, 8.0 * float(i2), 0.0))
+	# опилки у пилы
+	for i3: int in range(7):
+		var ang2: float = float(i3) * 0.9
+		_sphere(g, 0.035 + 0.012 * float(i3 % 3), 0.028, Vector3(0.14 + cos(ang2) * 0.2, 0.115, 0.33 + sin(ang2) * 0.11), "straw", 6, 4)
+	# водяное колесо/привод (вращается вокруг Z)
+	var mount := Node3D.new()
+	mount.name = "RotorMount"
+	mount.position = Vector3(-0.43, 0.39, 0.10)
+	g.add_child(mount)
+	var rotor := Node3D.new()
+	rotor.name = "Rotor"
+	mount.add_child(rotor)
+	_cyl(rotor, 0.22, 0.22, 0.055, Vector3.ZERO, "wood", 14, Vector3(90.0, 0.0, 0.0))
+	_torus(rotor, 0.205, 0.245, Vector3.ZERO, "metal_dark", Vector3(90.0, 0.0, 0.0))
+	for i4: int in range(8):
+		var a2: float = TAU * float(i4) / 8.0
+		_box(rotor, Vector3(0.045, 0.42, 0.035), Vector3.ZERO, "wood_dark", Vector3(0.0, 0.0, rad_to_deg(a2)))
+	_box(g, Vector3(0.16, 0.12, 0.52), Vector3(-0.38, 0.16, 0.12), "wood_dark")
+	_box(g, Vector3(0.11, 0.035, 0.48), Vector3(-0.38, 0.225, 0.12), "water")
+
+
+# ---------------------------------------------------------------- охотничья хижина
+
+static func _build_hunter_hut(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.86, 0.80))
+		return
+	_box(g, Vector3(0.88, 0.06, 0.80), Vector3(0.0, 0.03, 0.0), "stone_dark")
+	_box(g, Vector3(0.82, 0.10, 0.74), Vector3(0.0, 0.08, 0.0), "stone")
+	# бревенчатые стены
+	_box(g, Vector3(0.68, 0.40, 0.60), Vector3(0.0, 0.32, 0.0), "wood")
+	for i: int in range(4):
+		var y: float = 0.17 + float(i) * 0.105
+		for sz: float in [-1.0, 1.0]:
+			_cyl(g, 0.05, 0.05, 0.74, Vector3(0.0, y, 0.32 * sz), "wood_dark" if i % 2 == 0 else "wood", 8, Vector3(0.0, 0.0, 90.0))
+		for sx: float in [-1.0, 1.0]:
+			_cyl(g, 0.05, 0.05, 0.66, Vector3(0.34 * sx, y, 0.0), "wood_light" if i % 2 == 0 else "wood", 8, Vector3(90.0, 0.0, 0.0))
+	_prism(g, Vector3(0.86, 0.30, 0.76), Vector3(0.0, 0.70, 0.0), Vector3(0.0, 90.0, 0.0), "roof_red_dark")
+	_box(g, Vector3(0.9, 0.04, 0.055), Vector3(0.0, 0.86, 0.0), "wood_dark")
+	# труба из камня
+	_box(g, Vector3(0.12, 0.30, 0.12), Vector3(-0.22, 0.85, -0.15), "stone")
+	_box(g, Vector3(0.15, 0.045, 0.15), Vector3(-0.22, 1.015, -0.15), "stone_dark")
+	_box(g, Vector3(0.08, 0.025, 0.08), Vector3(-0.22, 1.05, -0.15), "black")
+	# дверь и тёплое окно
+	_box(g, Vector3(0.20, 0.31, 0.035), Vector3(0.05, 0.29, 0.325), "wood_dark")
+	_box(g, Vector3(0.045, 0.34, 0.05), Vector3(-0.075, 0.29, 0.33), "wood_light")
+	_box(g, Vector3(0.045, 0.34, 0.05), Vector3(0.175, 0.29, 0.33), "wood_light")
+	_box(g, Vector3(0.245, 0.045, 0.05), Vector3(0.05, 0.465, 0.33), "wood_light")
+	_sphere(g, 0.018, 0.036, Vector3(0.11, 0.29, 0.35), "brass", 8, 5)
+	_add_window(g, Vector3(0.26, 0.37, 0.305), Vector2(0.14, 0.15), "z", "wood_light", "window", "wood_dark")
+	# растянутая шкура на стене слева от двери
+	_box(g, Vector3(0.25, 0.20, 0.025), Vector3(-0.24, 0.36, 0.35), "hide")
+	_box(g, Vector3(0.15, 0.12, 0.032), Vector3(-0.24, 0.36, 0.355), "hide_dark")
+	for sx2: float in [-1.0, 1.0]:
+		for sy2: float in [-1.0, 1.0]:
+			_sphere(g, 0.018, 0.03, Vector3(-0.24 + 0.135 * sx2, 0.36 + 0.11 * sy2, 0.36), "wood_light", 6, 4)
+	# рога над входом
+	_sphere(g, 0.055, 0.075, Vector3(0.05, 0.565, 0.335), "cream", 8, 5)
+	_beam(g, Vector3(-0.01, 0.60, 0.34), Vector3(-0.13, 0.74, 0.32), 0.024, "cream")
+	_beam(g, Vector3(-0.13, 0.74, 0.32), Vector3(-0.20, 0.81, 0.31), 0.018, "cream")
+	_beam(g, Vector3(0.11, 0.60, 0.34), Vector3(0.23, 0.74, 0.32), 0.024, "cream")
+	_beam(g, Vector3(0.23, 0.74, 0.32), Vector3(0.30, 0.81, 0.31), 0.018, "cream")
+	# сушащееся мясо на раме у правой стены
+	for pz: float in [0.20, 0.42]:
+		_box(g, Vector3(0.03, 0.34, 0.03), Vector3(0.40, 0.20, pz), "wood")
+	_box(g, Vector3(0.035, 0.035, 0.28), Vector3(0.40, 0.38, 0.31), "wood_dark")
+	for i3: int in range(3):
+		_box(g, Vector3(0.025, 0.13, 0.055), Vector3(0.40, 0.29, 0.23 + float(i3) * 0.075), "meat")
+	# костровище с огнём слева спереди
+	for i4: int in range(7):
+		var a3: float = TAU * float(i4) / 7.0
+		_sphere(g, 0.038, 0.055, Vector3(-0.30 + cos(a3) * 0.11, 0.115, 0.34 + sin(a3) * 0.11), "stone", 7, 4)
+	_box(g, Vector3(0.16, 0.035, 0.045), Vector3(-0.30, 0.13, 0.34), "wood_dark", Vector3(0.0, 35.0, 0.0))
+	_sphere(g, 0.05, 0.11, Vector3(-0.30, 0.20, 0.34), "forge", 8, 5)
+	_sphere(g, 0.03, 0.075, Vector3(-0.28, 0.25, 0.34), "lamp", 7, 4)
+	# копьё у стены
+	_beam(g, Vector3(0.43, 0.10, -0.10), Vector3(0.35, 0.72, -0.14), 0.022, "wood")
+	_cyl(g, 0.002, 0.026, 0.09, Vector3(0.345, 0.77, -0.145), "metal_light", 5, Vector3(8.0, 0.0, 8.0))
+
+
+# ---------------------------------------------------------------- плавильня
+
+static func _build_smelter(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.90, 0.84))
+		return
+	_box(g, Vector3(0.90, 0.08, 0.82), Vector3(0.0, 0.04, 0.0), "stone_dark")
+	_box(g, Vector3(0.84, 0.045, 0.76), Vector3(0.0, 0.10, 0.0), "stone")
+	# массивная кирпичная печь
+	_box(g, Vector3(0.52, 0.50, 0.48), Vector3(-0.08, 0.375, -0.10), "brick")
+	_box(g, Vector3(0.56, 0.075, 0.52), Vector3(-0.08, 0.64, -0.10), "stone_dark")
+	_box(g, Vector3(0.36, 0.10, 0.30), Vector3(-0.08, 0.73, -0.10), "brick_dark")
+	# труба с дымом
+	_box(g, Vector3(0.18, 0.56, 0.18), Vector3(-0.22, 1.00, -0.20), "brick")
+	_box(g, Vector3(0.23, 0.05, 0.23), Vector3(-0.22, 1.30, -0.20), "stone_dark")
+	_box(g, Vector3(0.13, 0.035, 0.13), Vector3(-0.22, 1.34, -0.20), "black")
+	_add_smoke(g, Vector3(-0.22, 1.42, -0.20), 3)
+	# открытый горн с оранжевым свечением спереди
+	_box(g, Vector3(0.30, 0.23, 0.06), Vector3(-0.08, 0.36, 0.155), "stone_dark")
+	_box(g, Vector3(0.24, 0.17, 0.045), Vector3(-0.08, 0.355, 0.185), "forge")
+	_box(g, Vector3(0.17, 0.11, 0.03), Vector3(-0.08, 0.36, 0.21), "lamp")
+	for sx: float in [-1.0, 1.0]:
+		_box(g, Vector3(0.055, 0.25, 0.09), Vector3(-0.08 + 0.165 * sx, 0.36, 0.17), "stone")
+	_box(g, Vector3(0.33, 0.055, 0.12), Vector3(-0.08, 0.495, 0.17), "stone_light")
+	# тигель/котёл справа
+	_cyl(g, 0.115, 0.085, 0.17, Vector3(0.29, 0.24, 0.17), "metal_dark", 10)
+	_torus(g, 0.10, 0.135, Vector3(0.29, 0.325, 0.17), "metal_light", Vector3(0.0, 0.0, 0.0))
+	_box(g, Vector3(0.025, 0.025, 0.18), Vector3(0.29, 0.34, 0.06), "metal_dark")
+	_sphere(g, 0.07, 0.07, Vector3(0.29, 0.33, 0.17), "forge", 8, 4)
+	# слитки и куча угля
+	for i: int in range(3):
+		_box(g, Vector3(0.13, 0.045, 0.065), Vector3(0.29 + 0.03 * float(i), 0.13 + 0.048 * float(i), 0.36), "gold" if i == 1 else "metal_light", Vector3(0.0, 13.0 * float(i), 0.0))
+	for i2: int in range(6):
+		var a: float = float(i2) * 1.1
+		_sphere(g, 0.06 + 0.012 * float(i2 % 2), 0.075, Vector3(0.06 + cos(a) * 0.15, 0.135 + 0.04 * float(i2 % 3), 0.34 + sin(a) * 0.07), "void" if i2 % 2 == 0 else "black", 7, 4)
+	# искры над горном (статичные светящиеся точки; дым уже даёт _add_smoke)
+	_sphere(g, 0.018, 0.03, Vector3(-0.02, 0.63, 0.18), "forge", 6, 4)
+	_sphere(g, 0.013, 0.024, Vector3(0.03, 0.70, 0.17), "lamp", 6, 4)
+
+
+# ---------------------------------------------------------------- кожевенная мастерская
+
+static func _build_tailor(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.86, 0.80))
+		return
+	_box(g, Vector3(0.88, 0.06, 0.80), Vector3(0.0, 0.03, 0.0), "stone_dark")
+	_box(g, Vector3(0.84, 0.045, 0.76), Vector3(0.0, 0.085, 0.0), "wood")
+	# небольшой цех с навесом
+	_box(g, Vector3(0.46, 0.38, 0.44), Vector3(-0.16, 0.30, -0.12), "plaster")
+	_box(g, Vector3(0.50, 0.07, 0.48), Vector3(-0.16, 0.12, -0.12), "stone")
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_box(g, Vector3(0.05, 0.40, 0.05), Vector3(-0.16 + 0.23 * sx, 0.30, -0.12 + 0.22 * sz), "wood_dark")
+	_prism(g, Vector3(0.62, 0.24, 0.58), Vector3(-0.16, 0.60, -0.12), Vector3(0.0, 90.0, 0.0), "roof_cream")
+	_box(g, Vector3(0.66, 0.035, 0.05), Vector3(-0.16, 0.73, -0.12), "wood_dark")
+	# навес над рабочим столом справа
+	for sx2: float in [-1.0, 1.0]:
+		_box(g, Vector3(0.045, 0.44, 0.045), Vector3(0.28 + 0.10 * sx2, 0.32, 0.22), "wood_dark")
+	_box(g, Vector3(0.34, 0.035, 0.24), Vector3(0.33, 0.55, 0.22), "cloth_red", Vector3(10.0, 0.0, 0.0))
+	# стол с рулонами кожи/ткани
+	_box(g, Vector3(0.36, 0.045, 0.22), Vector3(0.32, 0.26, 0.28), "wood_light")
+	for i: int in range(3):
+		_cyl(g, 0.038, 0.038, 0.24, Vector3(0.21 + float(i) * 0.085, 0.31, 0.28), ["cloth_red", "cloth_blue", "cream_cloth"][i] as String, 9, Vector3(90.0, 0.0, 0.0))
+	# stretched hides on frames
+	for j: int in range(2):
+		var fx: float = 0.28 + float(j) * 0.16
+		_box(g, Vector3(0.028, 0.34, 0.028), Vector3(fx - 0.08, 0.23, 0.42), "wood")
+		_box(g, Vector3(0.028, 0.34, 0.028), Vector3(fx + 0.08, 0.23, 0.42), "wood")
+		_box(g, Vector3(0.20, 0.028, 0.028), Vector3(fx, 0.40, 0.42), "wood_dark")
+		_box(g, Vector3(0.16, 0.22, 0.022), Vector3(fx, 0.29, 0.43), "hide" if j == 0 else "hide_dark")
+		for cx: float in [-1.0, 1.0]:
+			for cy: float in [-1.0, 1.0]:
+				_sphere(g, 0.014, 0.024, Vector3(fx + 0.08 * cx, 0.29 + 0.11 * cy, 0.44), "wood_light", 6, 4)
+	# ножницы и игла на столе
+	_torus(g, 0.012, 0.026, Vector3(0.40, 0.30, 0.31), "metal_light", Vector3(90.0, 0.0, 25.0))
+	_beam(g, Vector3(0.39, 0.30, 0.31), Vector3(0.47, 0.30, 0.31), 0.012, "metal_light")
+	_beam(g, Vector3(0.45, 0.32, 0.26), Vector3(0.50, 0.33, 0.31), 0.01, "metal_light")
+	# вывеска с иглой над входом
+	_box(g, Vector3(0.03, 0.30, 0.03), Vector3(-0.48, 0.34, 0.16), "wood_dark")
+	_box(g, Vector3(0.20, 0.14, 0.03), Vector3(-0.39, 0.44, 0.16), "hide")
+	_beam(g, Vector3(-0.44, 0.42, 0.18), Vector3(-0.34, 0.46, 0.18), 0.012, "metal_light")
+	_box(g, Vector3(0.20, 0.26, 0.032), Vector3(-0.16, 0.30, 0.115), "wood_dark")
+	_box(g, Vector3(0.07, 0.15, 0.025), Vector3(-0.16, 0.31, 0.135), "window")
+
+
+# ---------------------------------------------------------------- поварня
+
+static func _build_cookhouse(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.88, 0.82))
+		return
+	_box(g, Vector3(0.90, 0.07, 0.82), Vector3(0.0, 0.035, 0.0), "stone_dark")
+	_box(g, Vector3(0.84, 0.045, 0.76), Vector3(0.0, 0.09, 0.0), "wood")
+	# небольшой домик-цех с печью
+	_box(g, Vector3(0.56, 0.40, 0.50), Vector3(-0.12, 0.31, -0.10), "plaster")
+	_box(g, Vector3(0.60, 0.09, 0.52), Vector3(-0.12, 0.13, -0.10), "stone")
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_box(g, Vector3(0.055, 0.42, 0.055), Vector3(-0.12 + 0.28 * sx, 0.31, -0.10 + 0.25 * sz), "wood_dark")
+	_prism(g, Vector3(0.72, 0.28, 0.64), Vector3(-0.12, 0.64, -0.10), Vector3(0.0, 90.0, 0.0), "roof_red")
+	_box(g, Vector3(0.76, 0.04, 0.055), Vector3(-0.12, 0.79, -0.10), "roof_red_dark")
+	# печь/труба
+	_box(g, Vector3(0.14, 0.42, 0.14), Vector3(-0.30, 0.80, -0.18), "brick")
+	_box(g, Vector3(0.18, 0.045, 0.18), Vector3(-0.30, 1.03, -0.18), "stone_dark")
+	_box(g, Vector3(0.09, 0.025, 0.09), Vector3(-0.30, 1.07, -0.18), "black")
+	_add_smoke(g, Vector3(-0.30, 1.14, -0.18), 3)
+	# открытая кухонная печь/очаг и котёл
+	_box(g, Vector3(0.30, 0.24, 0.12), Vector3(-0.12, 0.25, 0.23), "brick_dark")
+	_box(g, Vector3(0.22, 0.14, 0.035), Vector3(-0.12, 0.27, 0.30), "forge")
+	_box(g, Vector3(0.16, 0.08, 0.025), Vector3(-0.12, 0.27, 0.32), "lamp")
+	_cyl(g, 0.12, 0.09, 0.14, Vector3(-0.12, 0.43, 0.25), "metal_dark", 10)
+	_torus(g, 0.105, 0.135, Vector3(-0.12, 0.50, 0.25), "metal_light")
+	_sphere(g, 0.075, 0.08, Vector3(-0.12, 0.50, 0.25), "smoke", 8, 4)
+	# стол с ягодами/мясом и горшками справа
+	_box(g, Vector3(0.34, 0.045, 0.22), Vector3(0.30, 0.26, 0.22), "wood_light")
+	for lx: float in [0.20, 0.40]:
+		_box(g, Vector3(0.035, 0.22, 0.035), Vector3(lx, 0.16, 0.22), "wood_dark")
+	for i: int in range(7):
+		var a: float = float(i) * 0.9
+		_sphere(g, 0.034, 0.042, Vector3(0.23 + cos(a) * 0.075, 0.31, 0.22 + sin(a) * 0.04), "berry_red" if i % 3 != 2 else "berry_blue", 7, 4)
+	for i2: int in range(3):
+		_box(g, Vector3(0.085, 0.04, 0.06), Vector3(0.33 + 0.02 * float(i2), 0.31, 0.27), "meat", Vector3(0.0, 15.0 * float(i2), 0.0))
+	_cyl(g, 0.055, 0.045, 0.07, Vector3(0.42, 0.315, 0.18), "cream", 9)
+	_sphere(g, 0.045, 0.028, Vector3(0.42, 0.36, 0.18), "straw", 7, 4)
+	# бочки у стены
+	for bx: float in [-0.42, 0.44]:
+		_cyl(g, 0.085, 0.085, 0.21, Vector3(bx, 0.17, 0.30), "wood", 10)
+		_torus(g, 0.078, 0.095, Vector3(bx, 0.10, 0.30), "metal_dark")
+		_torus(g, 0.078, 0.095, Vector3(bx, 0.24, 0.30), "metal_dark")
+
+
+# ---------------------------------------------------------------- таверна (на будущее)
+
+static func _build_tavern(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.94, 0.86))
+		return
+	_box(g, Vector3(0.92, 0.07, 0.84), Vector3(0.0, 0.035, 0.0), "stone_dark")
+	_box(g, Vector3(0.86, 0.10, 0.78), Vector3(0.0, 0.09, 0.0), "stone")
+	# первый этаж
+	_box(g, Vector3(0.72, 0.40, 0.62), Vector3(0.0, 0.33, 0.0), "plaster")
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_box(g, Vector3(0.06, 0.42, 0.06), Vector3(0.35 * sx, 0.33, 0.30 * sz), "wood_dark")
+	_box(g, Vector3(0.78, 0.055, 0.66), Vector3(0.0, 0.55, 0.0), "wood_dark")
+	# второй этаж с небольшим свесом
+	_box(g, Vector3(0.80, 0.36, 0.68), Vector3(0.0, 0.75, 0.0), "cream")
+	for sx2: float in [-1.0, 1.0]:
+		for sz2: float in [-1.0, 1.0]:
+			_box(g, Vector3(0.058, 0.38, 0.058), Vector3(0.39 * sx2, 0.75, 0.33 * sz2), "wood_dark")
+	_box(g, Vector3(0.84, 0.05, 0.72), Vector3(0.0, 0.95, 0.0), "wood_dark")
+	_prism(g, Vector3(0.96, 0.34, 0.84), Vector3(0.0, 1.14, 0.0), Vector3(0.0, 90.0, 0.0), "roof_red")
+	_box(g, Vector3(1.0, 0.045, 0.055), Vector3(0.0, 1.31, 0.0), "roof_red_dark")
+	_box(g, Vector3(0.12, 0.34, 0.12), Vector3(-0.26, 1.20, -0.17), "brick")
+	_box(g, Vector3(0.16, 0.045, 0.16), Vector3(-0.26, 1.39, -0.17), "stone_dark")
+	_add_smoke(g, Vector3(-0.26, 1.46, -0.17), 3)
+	# дверь, крыльцо, окна на двух этажах
+	_box(g, Vector3(0.22, 0.33, 0.04), Vector3(0.0, 0.28, 0.33), "wood_dark")
+	_box(g, Vector3(0.05, 0.36, 0.05), Vector3(-0.14, 0.29, 0.335), "wood_light")
+	_box(g, Vector3(0.05, 0.36, 0.05), Vector3(0.14, 0.29, 0.335), "wood_light")
+	_box(g, Vector3(0.26, 0.05, 0.055), Vector3(0.0, 0.49, 0.335), "wood_light")
+	_sphere(g, 0.02, 0.04, Vector3(0.065, 0.29, 0.36), "brass", 8, 5)
+	_box(g, Vector3(0.32, 0.035, 0.16), Vector3(0.0, 0.03, 0.40), "stone_light")
+	_add_window(g, Vector3(-0.25, 0.34, 0.315), Vector2(0.16, 0.17), "z", "wood_light", "window", "wood_dark")
+	_add_window(g, Vector3(0.27, 0.34, 0.315), Vector2(0.14, 0.17), "z", "wood_light", "window", "wood_dark")
+	_add_window(g, Vector3(-0.25, 0.75, 0.345), Vector2(0.16, 0.16), "z", "wood_light", "window", "wood_dark")
+	_add_window(g, Vector3(0.25, 0.75, 0.345), Vector2(0.16, 0.16), "z", "wood_light", "window", "wood_dark")
+	_add_window(g, Vector3(0.405, 0.74, 0.10), Vector2(0.14, 0.15), "x", "wood_light", "window", "wood_dark")
+	# вывеска-кружка на кронштейне
+	_beam(g, Vector3(0.40, 0.62, 0.36), Vector3(0.60, 0.62, 0.36), 0.028, "wood_dark")
+	_beam(g, Vector3(0.40, 0.50, 0.36), Vector3(0.50, 0.62, 0.36), 0.022, "wood_dark")
+	_box(g, Vector3(0.20, 0.18, 0.03), Vector3(0.53, 0.53, 0.36), "wood_light")
+	_cyl(g, 0.052, 0.045, 0.095, Vector3(0.53, 0.535, 0.39), "gold", 10, Vector3(90.0, 0.0, 0.0))
+	_torus(g, 0.028, 0.046, Vector3(0.585, 0.535, 0.39), "gold", Vector3(90.0, 0.0, 0.0))
+	_sphere(g, 0.055, 0.028, Vector3(0.53, 0.585, 0.39), "cream", 8, 4)
+	# бочки и столы со скамьями перед входом
+	for bx: float in [-0.42, 0.43]:
+		_cyl(g, 0.085, 0.085, 0.22, Vector3(bx, 0.16, 0.39), "wood", 10)
+		_torus(g, 0.078, 0.095, Vector3(bx, 0.08, 0.39), "metal_dark")
+		_torus(g, 0.078, 0.095, Vector3(bx, 0.23, 0.39), "metal_dark")
+	_box(g, Vector3(0.26, 0.04, 0.15), Vector3(0.32, 0.24, 0.42), "wood_light")
+	for lx: float in [0.21, 0.43]:
+		_box(g, Vector3(0.03, 0.20, 0.03), Vector3(lx, 0.15, 0.42), "wood_dark")
+	_box(g, Vector3(0.26, 0.035, 0.07), Vector3(0.32, 0.12, 0.51), "wood")
+	_cyl(g, 0.04, 0.035, 0.07, Vector3(0.32, 0.30, 0.42), "brass", 8)
+	_sphere(g, 0.03, 0.02, Vector3(0.32, 0.345, 0.42), "cream", 7, 4)
+
+
+# ---------------------------------------------------------------- дикая природа и пни
+
+## Ягодный куст: листва + 10 ягод (дочерние "Berry_0".."Berry_9"); view скрывает
+## часть ягод по amount/max_amount (0 — пустой куст).
+static func build_berry_bush() -> Node3D:
+	var g := Node3D.new()
+	g.name = "BerryBush"
+	_sphere(g, 0.25, 0.28, Vector3(0.0, 0.20, 0.0), "leaf_dark", 9, 6)
+	_sphere(g, 0.19, 0.23, Vector3(-0.17, 0.22, 0.06), "leaf", 8, 5)
+	_sphere(g, 0.18, 0.22, Vector3(0.16, 0.19, -0.09), "leaf", 8, 5)
+	var spots: Array[Vector3] = [
+		Vector3(-0.10, 0.32, 0.13), Vector3(0.05, 0.38, 0.10), Vector3(0.17, 0.30, 0.07),
+		Vector3(-0.19, 0.24, 0.15), Vector3(0.09, 0.27, 0.19), Vector3(-0.03, 0.25, 0.22),
+		Vector3(0.21, 0.28, -0.06), Vector3(-0.11, 0.37, -0.02), Vector3(0.04, 0.22, 0.23),
+	]
+	for i: int in range(spots.size()):
+		var mat: String = "berry_red" if i % 3 != 2 else "berry_blue"
+		var b: MeshInstance3D = _sphere(g, 0.036 + 0.007 * float(i % 2), 0.048, spots[i], mat, 7, 4, "Berry_%d" % i)
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return g
+
+
+## Нора: земляной холмик, тёмный вход (смотрит в +Z; view поворачивает к камере), камни.
+static func build_den() -> Node3D:
+	var g := Node3D.new()
+	g.name = "Den"
+	_sphere(g, 0.33, 0.20, Vector3(0.0, 0.07, 0.0), "soil_dark", 10, 6)
+	_sphere(g, 0.25, 0.16, Vector3(-0.15, 0.06, 0.11), "soil", 9, 5)
+	_sphere(g, 0.21, 0.14, Vector3(0.17, 0.05, 0.13), "soil_dark", 9, 5)
+	var hole: MeshInstance3D = _sphere(g, 0.145, 0.18, Vector3(0.0, 0.14, 0.27), "void", 10, 6)
+	hole.scale = Vector3(1.0, 0.78, 0.34)
+	for i: int in range(5):
+		var a: float = PI * (0.12 + 0.76 * float(i) / 4.0)
+		_sphere(g, 0.042 + 0.012 * float(i % 2), 0.055, Vector3(cos(a) * 0.18, 0.16 + sin(a) * 0.07, 0.30), "stone", 7, 4)
+	_sphere(g, 0.06, 0.08, Vector3(-0.26, 0.11, 0.20), "rock", 7, 4)
+	return g
+
+
+## Заяц: компактная серо-белая фигурка с длинными ушами (вид сбоку/спереди).
+static func build_hare() -> Node3D:
+	var g := Node3D.new()
+	g.name = "Hare"
+	_sphere(g, 0.105, 0.15, Vector3(0.0, 0.115, 0.0), "fur", 9, 6)
+	_sphere(g, 0.072, 0.09, Vector3(0.0, 0.19, 0.075), "fur", 8, 5)
+	_sphere(g, 0.042, 0.05, Vector3(0.0, 0.185, 0.135), "cream", 7, 4)
+	var ear_l: MeshInstance3D = _sphere(g, 0.026, 0.135, Vector3(-0.04, 0.31, 0.06), "fur_dark", 7, 5)
+	ear_l.rotation_degrees = Vector3(-14.0, 0.0, -12.0)
+	var ear_r: MeshInstance3D = _sphere(g, 0.026, 0.135, Vector3(0.04, 0.315, 0.06), "fur_dark", 7, 5)
+	ear_r.rotation_degrees = Vector3(-14.0, 0.0, 12.0)
+	_sphere(g, 0.045, 0.05, Vector3(0.0, 0.15, -0.11), "cream", 7, 4)
+	return g
+
+
+## Пень: низкий спил с кольцами, корнями и молодой порослью.
+static func build_stump() -> Node3D:
+	var g := Node3D.new()
+	g.name = "Stump"
+	_cyl(g, 0.15, 0.20, 0.16, Vector3(0.0, 0.08, 0.0), "wood_dark", 10)
+	_cyl(g, 0.135, 0.145, 0.025, Vector3(0.0, 0.166, 0.0), "wood_light", 10)
+	_torus(g, 0.065, 0.095, Vector3(0.0, 0.18, 0.0), "wood", Vector3(90.0, 0.0, 0.0))
+	_sphere(g, 0.035, 0.03, Vector3(0.0, 0.18, 0.0), "wood", 7, 4)
+	for i: int in range(3):
+		var a: float = TAU * float(i) / 3.0 + 0.4
+		_beam(g, Vector3(cos(a) * 0.14, 0.10, sin(a) * 0.14), Vector3(cos(a) * 0.30, 0.045, sin(a) * 0.30), 0.055, "wood_dark")
+	# поросль/листва у основания
+	_sphere(g, 0.075, 0.10, Vector3(0.24, 0.10, 0.12), "leaf", 7, 4)
+	_sphere(g, 0.055, 0.085, Vector3(0.31, 0.09, 0.04), "leaf_dark", 7, 4)
+	_sphere(g, 0.06, 0.08, Vector3(-0.25, 0.09, 0.14), "leaf_dark", 7, 4)
+	_sphere(g, 0.14, 0.025, Vector3(-0.02, 0.11, 0.24), "straw", 8, 3)
+	return g
+
 
 # ---------------------------------------------------------------- ферма
 

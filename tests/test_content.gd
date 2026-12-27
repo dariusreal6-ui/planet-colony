@@ -98,7 +98,7 @@ static func _test_data_and_ui() -> bool:
 	t.equal(String(r_lg.get("building", "")), "tailor", "sew_leather_gloves привязан к tailor")
 	t.near(float((r_lg.get("input", {}) as Dictionary).get("leather", 0.0)), 1.0, 1e-9, "sew_leather_gloves: 1 кожа")
 	t.near(float((r_lg.get("output", {}) as Dictionary).get("leather_gloves", 0.0)), 1.0, 1e-9, "sew_leather_gloves: 1 предмет")
-	t.check((data.recipes_for_building("tailor") as Array).size() == 2, "tailor: два рецепта (одежда, перчатки)")
+	t.check((data.recipes_for_building("tailor") as Array).size() == 3, "tailor: три рецепта (одежда, перчатки, рабочие сапоги)")
 
 	# --- Предметы и ресурсы
 	var it_c: Dictionary = data.item_entry("leather_clothes")
@@ -116,7 +116,7 @@ static func _test_data_and_ui() -> bool:
 
 	# --- Технологии
 	var techs: Array[String] = data.tech_ids()
-	t.equal(techs.size(), 12, "в дереве 12 технологий (10 прежних + tailoring + cuisine)")
+	t.equal(techs.size(), 13, "в дереве 13 технологий (10 прежних + tailoring + cuisine + feasts)")
 	for old_id: String in OLD_TECHS:
 		t.check(techs.has(old_id), "прежняя технология %s сохранена" % old_id)
 	var t_tail: Dictionary = data.tech_entry("tailoring")
@@ -147,7 +147,7 @@ static func _test_data_and_ui() -> bool:
 	t.check((t_met.get("unlocks", []) as Array).has("resource:metal"), "metallurgy по-прежнему открывает resource:metal")
 
 	# --- UI: окно строительства, панель колонии, глифы
-	t.equal((BuildMenuScript.ORDER as Array).size(), 10, "build_menu.ORDER: 10 карточек")
+	t.equal((BuildMenuScript.ORDER as Array).size(), 11, "build_menu.ORDER: 11 карточек")
 	for type_id: String in NEW_BUILDINGS:
 		t.check((BuildMenuScript.ORDER as Array).has(type_id), "%s есть в build_menu.ORDER" % type_id)
 		t.check((BuildMenuScript.TIPS as Dictionary).has(type_id), "%s есть в build_menu.TIPS" % type_id)
