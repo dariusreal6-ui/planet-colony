@@ -63,6 +63,12 @@ static var RESOURCE_LOOKS: Dictionary = {
 		"label": Color("d6ddec"), "label_outline": Color("05080e"),
 		"gems": 5, "tall": 0.72, "rough": 0.26, "metal": 0.3,
 	},
+	"gold": {
+		"title": "Золото", "label_title": "Золото", "rock": Color("6e6652"),
+		"gem": Color("f0c63c"), "gem_hi": Color("fff0a0"),
+		"label": Color("ffe98a"), "label_outline": Color("2c2208"),
+		"gems": 4, "tall": 0.95, "rough": 0.24, "metal": 0.72,
+	},
 }
 
 var _cam: Camera3D = null
@@ -856,7 +862,9 @@ func _resource_kind(rid: String) -> String:
 	var r: String = rid.to_lower()
 	if r.find("coal") >= 0:
 		return "coal"
-	if r.find("metal") >= 0 or r.find("gold") >= 0:
+	if r.find("gold") >= 0:
+		return "gold"
+	if r.find("metal") >= 0:
 		return "metal"
 	if r.find("iron") >= 0:
 		return "iron"
@@ -1101,10 +1109,9 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			continue
 		var cs: Sector = world.get_sector(col.sector_id)
 		var shift: Vector3 = _sector_shift(world, col.sector_id)
-		var cw: Vector3 = _world_of(float(col.cell.x), float(col.cell.y)) - _mid + shift
-		var cm := _make_colony_mesh()
-		cm.position = Vector3(cw.x, _column_h(cs, col.cell.x, col.cell.y, _built_data) * STEP, cw.z)
-		_struct_root.add_child(cm)
+		# Стартовой ратуши больше нет: городской центр — это здание town_hall (после
+		# улучшения склада), оно рисуется в общем цикле зданий ниже. Пока ратуши нет,
+		# на якорной клетке колонии ничего не строим.
 		for b: Building in col.buildings:
 			if b.sector_id != col.sector_id:
 				continue
@@ -1447,7 +1454,7 @@ func _refresh_unit_cargo(node: Node3D, u: Unit) -> void:
 
 
 func _is_work_order(kind: String) -> bool:
-	return kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_MINE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_TEACH or kind == Unit.ORDER_HAUL
+	return kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_MINE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_TEACH or kind == Unit.ORDER_HAUL or kind == Unit.ORDER_CARRY
 
 
 ## Процедурная анимация фигурки (без Physics): шаг ногами и покачивание при ходьбе,

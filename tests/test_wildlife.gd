@@ -87,7 +87,7 @@ static func _test_data_and_ui() -> bool:
 	t.check((BuildMenuScript.TIPS as Dictionary).has("hunter_hut"), "hunter_hut есть в подсказках build_menu.TIPS")
 	t.check((ManagementPanelScript.BUILDABLE as Array).has("hunter_hut"), "hunter_hut есть в ColonyManagementPanel.BUILDABLE")
 	t.check((ManagementPanelScript.SHORT_BUILDINGS as Dictionary).has("hunter_hut"), "hunter_hut есть в SHORT_BUILDINGS")
-	t.check((BuildMenuScript.ORDER as Array).size() == 11, "в окне строительства 11 карточек (8 прежних + плавильня, кожевенная, поварня, таверна)")
+	t.check((BuildMenuScript.ORDER as Array).size() == 13, "в окне строительства 13 карточек (11 прежних + склад, обменный пункт; ратуша — только апгрейд)")
 
 	# Эффекты технологий.
 	var w: WorldState = WorldState.new()
@@ -477,6 +477,7 @@ static func _test_hunting_and_processing() -> bool:
 	hut.recipe_id = "smoke_meat"
 	home.stock["meat"] = 2.0
 	home.stock["food"] = 0.0
+	var meat_before: float = home.stock_of("meat") + float(hut.storage.get("meat", 0.0))
 	cook.priorities["cooking"] = 4
 	w.tick = _hour_tick(data, 10) - 1
 	s.sim._pending_ticks = 0.0
@@ -486,7 +487,9 @@ static func _test_hunting_and_processing() -> bool:
 		s.sim.step(0.1)
 		guard += 1
 	t.check(home.stock_of("food") >= 3.0 - 1e-6, "smoke_meat: 2 мяса -> 3 еды (food %.2f, %d тиков)" % [home.stock_of("food"), guard])
-	t.near(home.stock_of("meat"), 0.0, 1e-6, "smoke_meat списал ровно 2 мяса")
+	# Часть мяса охотники уже положили в storage хижины; ProductionSystem сначала
+	# расходует storage, затем склад колонии. Проверяем сумму.
+	t.near(home.stock_of("meat") + float(hut.storage.get("meat", 0.0)), meat_before - 2.0, 1e-6, "smoke_meat списал ровно 2 мяса (склад + storage)")
 	t.check(cook.order_kind == Unit.ORDER_PRODUCE and cook.order_task_id == hut.id, "повар работает в охотничьей хижине")
 
 	# tan_hides: 2 шкуры -> 1 кожа (ремесленник, смена рецепта).
@@ -495,6 +498,7 @@ static func _test_hunting_and_processing() -> bool:
 	tanner.priorities["crafting"] = 4
 	home.stock["hides"] = 2.0
 	home.stock["leather"] = 0.0
+	var hides_before: float = home.stock_of("hides") + float(hut.storage.get("hides", 0.0))
 	var setr: Dictionary = s.commands.execute(Command.make_set_recipe(1, hut.id, "tan_hides", []))
 	t.check(bool(setr.get("ok", false)), "SET_RECIPE tan_hides принят")
 	w.tick = _hour_tick(data, 10) - 1
@@ -504,7 +508,7 @@ static func _test_hunting_and_processing() -> bool:
 		s.sim.step(0.1)
 		guard += 1
 	t.check(home.stock_of("leather") >= 1.0 - 1e-6, "tan_hides: 2 шкуры -> 1 кожа (leather %.0f, %d тиков)" % [home.stock_of("leather"), guard])
-	t.near(home.stock_of("hides"), 0.0, 1e-6, "tan_hides списал ровно 2 шкуры")
+	t.near(home.stock_of("hides") + float(hut.storage.get("hides", 0.0)), hides_before - 2.0, 1e-6, "tan_hides списал ровно 2 шкуры (склад + storage)")
 	t.equal(hut.recipe_id, "tan_hides", "рецепт хижины сменён на tan_hides")
 	t.check(tanner.order_kind == Unit.ORDER_PRODUCE and tanner.order_task_id == hut.id, "ремесленник работает в охотничьей хижине")
 

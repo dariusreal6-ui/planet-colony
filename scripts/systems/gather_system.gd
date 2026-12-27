@@ -29,6 +29,9 @@ func tick(world: WorldState, dt: float) -> void:
 	ids.sort()
 	for key: Variant in ids:
 		var u: Unit = world.units[key]
+		if u.order_kind == Unit.ORDER_CARRY:
+			_carry_tick(world, u)
+			continue
 		if u.order_kind == Unit.ORDER_FORAGE_HAUL:
 			_haul_berries(world, u)
 			continue
@@ -481,7 +484,7 @@ func _mine_one(world: WorldState, u: Unit, dt: float) -> void:
 		u.clear_work_order()
 		return
 	var cell: SectorCell = sector.cell_at_vec(b.cell)
-	if cell == null or cell.amount <= 0.0 or (cell.resource != "iron" and cell.resource != "metal" and cell.resource != "coal"):
+	if cell == null or cell.amount <= 0.0 or (cell.resource != "iron" and cell.resource != "metal" and cell.resource != "coal" and cell.resource != "gold"):
 		_exhaust_mine(cell, b, u)
 		return
 	if u.cell != b.cell:
@@ -559,3 +562,144 @@ func _haul_mined(world: WorldState, u: Unit) -> void:
 	u.auto_order = true
 	if _movement != null:
 		_movement.issue_move(world, u, b.cell)
+
+
+# ---------------------------------------------------------------- Носильщики склада (ORDER_CARRY)
+##
+## Физический подвоз: носильщик идёт к ближайшему готовому складу/ратуше, берёт со склада
+## колонии до 5 единиц ресурса (order_job), который нужен зданию-получателю (order_cell)
+## для следующего цикла рецепта, несёт его и кладёт в Building.storage. ProductionSystem
+## при наличии полного входа в storage расходует его, иначе работает со склада колонии.
+
+func _carry_tick(world: WorldState, u: Unit) -> void:
+	var colony: Colony = world.get_colony(u.colony_id)
+	if colony == null:
+		u.clear_orders()
+		return
+	if u.carry_amount > 0:
+		var dest: Vector2i = u.order_cell
+		if dest.x < 0 or dest.y < 0:
+			_return_carry_to_stock(colony, u)
+			u.clear_orders()
+			return
+		if maxi(absi(u.cell.x - dest.x), absi(u.cell.y - dest.y)) > 1:
+			if _movement != null and not u.is_moving():
+				_movement.issue_move(world, u, dest)
+			return
+		var target: Building = _carry_building_at(world, u, dest)
+		if target == null:
+			# Здание-получатель исчезло — возвращаем груз на склад колонии (не теряем).
+			_return_carry_to_stock(colony, u)
+			u.clear_orders()
+			return
+		var rid: String = u.carry_type
+		if not target.storage.has(rid) and target.storage.size() >= target.storage_slots:
+			# В здании нет места под новый тип груза — возвращаем на склад.
+			_return_carry_to_stock(colony, u)
+			u.clear_orders()
+			return
+		var taken: Dictionary = u.carry_take(999)
+		var got: int = int(taken.get("amount", 0))
+		var res_id: String = String(taken.get("type", rid))
+		if got <= 0:
+			u.clear_orders()
+			return
+		target.storage[res_id] = float(target.storage.get(res_id, 0.0)) + float(got)
+		world.log_decision(u, "carry", "донёс %d %s до здания №%d (%s)" % [
+			got, String(_data.resource_entry(res_id).get("title", res_id)), target.id, target.type_id])
+		u.clear_orders()
+		return
+	# Фаза 1: идём на склад за грузом.
+	var wh: Building = _nearest_warehouse(world, u)
+	if wh == null:
+		u.clear_orders()
+		return
+	if maxi(absi(u.cell.x - wh.cell.x), absi(u.cell.y - wh.cell.y)) > 1:
+		if _movement != null and not u.is_moving():
+			_movement.issue_move(world, u, wh.cell)
+		return
+	var target2: Building = _carry_building_at(world, u, u.order_cell)
+	var res_id2: String = u.order_job
+	if target2 == null or res_id2 == "":
+		u.clear_orders()
+		return
+	var recipe: Dictionary = _data.recipe_entry(_recipe_id_of(target2))
+	if recipe.is_empty():
+		u.clear_orders()
+		return
+	var input: Dictionary = recipe.get("input", {}) as Dictionary
+	if not input.has(res_id2):
+		u.clear_orders()
+		return
+	var need: float = float(input[res_id2]) - float(target2.storage.get(res_id2, 0.0))
+	var have: float = colony.stock_of(res_id2)
+	var take: int = mini(u.carry_capacity, mini(int(floor(need + 1e-6)), int(floor(have + 1e-6))))
+	if take <= 0:
+		u.clear_orders()
+		return
+	if not colony.pay({res_id2: float(take)}):
+		u.clear_orders()
+		return
+	var put: int = u.carry_add(res_id2, take)
+	if put < take:
+		colony.add_stock(res_id2, float(take - put))
+	if put <= 0:
+		u.clear_orders()
+		return
+	world.log_decision(u, "carry", "взял на складе %d %s — несёт зданию №%d (%s)" % [
+		put, String(_data.resource_entry(res_id2).get("title", res_id2)), target2.id, target2.type_id])
+	# Дальше (со следующего тика) carry_amount > 0 — фаза доставки.
+
+
+func _return_carry_to_stock(colony: Colony, u: Unit) -> void:
+	if u.carry_amount <= 0:
+		return
+	var back: Dictionary = u.carry_take(999)
+	var rid: String = String(back.get("type", ""))
+	var amount: int = int(back.get("amount", 0))
+	if rid != "" and amount > 0:
+		colony.add_stock(rid, float(amount))
+
+
+## Ближайший готовый склад/ратуша своей колонии в своём секторе (при равенстве — меньший id).
+func _nearest_warehouse(world: WorldState, u: Unit) -> Building:
+	var ids: Array = world.buildings.keys()
+	ids.sort()
+	var best: Building = null
+	var best_d: int = 999999
+	for key: Variant in ids:
+		var b: Building = world.buildings[key] as Building
+		if b == null or not b.complete or b.sector_id != u.sector_id:
+			continue
+		if b.type_id != "warehouse" and b.type_id != "town_hall":
+			continue
+		var c: Colony = world.get_colony(b.colony_id)
+		if c == null or c.owner != u.owner:
+			continue
+		if u.colony_id != 0 and u.colony_id != c.id:
+			continue
+		var d: int = maxi(absi(u.cell.x - b.cell.x), absi(u.cell.y - b.cell.y))
+		if d < best_d or (d == best_d and (best == null or b.id < best.id)):
+			best = b
+			best_d = d
+	return best
+
+
+## Готовое здание-получатель в клетке (своё, тот же сектор) или null.
+func _carry_building_at(world: WorldState, u: Unit, cell: Vector2i) -> Building:
+	var ids: Array = world.buildings.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var b: Building = world.buildings[key] as Building
+		if b == null or not b.complete or b.sector_id != u.sector_id or b.cell != cell:
+			continue
+		var c: Colony = world.get_colony(b.colony_id)
+		if c != null and c.owner == u.owner:
+			return b
+	return null
+
+
+func _recipe_id_of(b: Building) -> String:
+	if b.recipe_id != "":
+		return b.recipe_id
+	return String(_data.building_entry(b.type_id).get("default_recipe", ""))

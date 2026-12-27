@@ -4,7 +4,7 @@
     "forestry": {
       "title": "Лесоводство",
       "level": 1,
-      "cost": {"research": 25, "wood": 10},
+      "cost": {"wood": 10},
       "time": 40.0,
       "requires": [],
       "unlocks": ["building:sawmill", "recipe:saw_planks"],
@@ -14,7 +14,7 @@
     "metallurgy": {
       "title": "Металлургия",
       "level": 1,
-      "cost": {"research": 40, "wood": 20},
+      "cost": {"wood": 15, "iron": 5},
       "time": 60.0,
       "requires": [],
       "unlocks": ["resource:metal", "building:smelter", "recipe:smelt_iron"],
@@ -24,7 +24,7 @@
     "agriculture": {
       "title": "Земледелие",
       "level": 1,
-      "cost": {"research": 30, "wood": 10},
+      "cost": {"wood": 12, "berries": 4},
       "time": 45.0,
       "requires": [],
       "unlocks": ["effect:farm_output_mult"],
@@ -34,7 +34,7 @@
     "scholarship": {
       "title": "Письменность",
       "level": 1,
-      "cost": {"research": 35, "wood": 5},
+      "cost": {"wood": 14, "berries": 6},
       "time": 45.0,
       "requires": [],
       "unlocks": ["effect:research_speed_mult", "effect:research_output_mult"],
@@ -44,7 +44,7 @@
     "irrigation": {
       "title": "Ирригация",
       "level": 2,
-      "cost": {"research": 35, "wood": 15},
+      "cost": {"wood": 20, "food": 6},
       "time": 55.0,
       "requires": ["agriculture"],
       "unlocks": ["effect:farm_output_mult"],
@@ -54,7 +54,7 @@
     "blacksmithing": {
       "title": "Кузнечное дело",
       "level": 2,
-      "cost": {"research": 50, "iron_ingot": 4},
+      "cost": {"iron_ingot": 6, "planks": 4},
       "time": 80.0,
       "requires": ["metallurgy"],
       "unlocks": ["recipe:craft_iron_sword", "recipe:craft_iron_armor", "recipe:craft_iron_helmet"],
@@ -64,7 +64,7 @@
     "tools": {
       "title": "Инструменты",
       "level": 2,
-      "cost": {"research": 45, "planks": 5},
+      "cost": {"planks": 6, "iron_ingot": 4},
       "time": 70.0,
       "requires": ["metallurgy"],
       "unlocks": ["effect:craft_yield_mult", "effect:build_speed_mult", "recipe:craft_pickaxe", "recipe:craft_wood_axe"],
@@ -74,7 +74,7 @@
     "engineering": {
       "title": "Инженерия",
       "level": 3,
-      "cost": {"research": 80, "iron_ingot": 8},
+      "cost": {"iron_ingot": 8, "planks": 6},
       "time": 110.0,
       "requires": ["tools", "scholarship"],
       "unlocks": ["effect:build_speed_mult", "effect:research_speed_mult"],
@@ -84,7 +84,7 @@
     "foraging": {
       "title": "Собирательство",
       "level": 1,
-      "cost": {"research": 25, "wood": 10},
+      "cost": {"wood": 8},
       "time": 40.0,
       "requires": [],
       "unlocks": ["effect:forage_yield_mult"],
@@ -94,7 +94,7 @@
     "hunting": {
       "title": "Охота",
       "level": 1,
-      "cost": {"research": 30, "wood": 10},
+      "cost": {"wood": 15, "berries": 5},
       "time": 45.0,
       "requires": [],
       "unlocks": ["building:hunter_hut", "recipe:smoke_meat", "recipe:tan_hides", "effect:hunt_yield_mult"],
@@ -104,7 +104,7 @@
     "tailoring": {
       "title": "Кожевенное дело",
       "level": 2,
-      "cost": {"research": 45, "leather": 2, "wood": 10},
+      "cost": {"leather": 4, "planks": 4},
       "time": 65.0,
       "requires": ["hunting"],
       "unlocks": ["building:tailor", "recipe:sew_leather_clothes", "recipe:sew_leather_gloves", "recipe:craft_mining_helmet", "recipe:craft_work_boots", "effect:leather_yield_mult"],
@@ -114,7 +114,7 @@
     "cuisine": {
       "title": "Кулинария",
       "level": 2,
-      "cost": {"research": 40, "berries": 6, "wood": 10},
+      "cost": {"berries": 8, "wood": 8},
       "time": 60.0,
       "requires": ["foraging"],
       "unlocks": ["building:cookhouse", "recipe:berry_stew", "recipe:roast_meat", "recipe:berry_jam", "effect:cookhouse_output_mult"],
@@ -124,7 +124,7 @@
     "feasts": {
       "title": "Пиршество",
       "level": 3,
-      "cost": {"research": 70, "food": 6, "meat": 2, "berries": 4},
+      "cost": {"food": 8, "berries": 8},
       "time": 80.0,
       "requires": ["cuisine", "scholarship"],
       "unlocks": ["building:tavern", "recipe:tavern_feast", "recipe:brew_mead", "effect:tavern_joy_bonus"],

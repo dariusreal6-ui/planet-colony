@@ -283,7 +283,7 @@ static func _test_unavailable_and_odd() -> bool:
 	# Мастерская с рецептом planks, но без дерева на складе: вход недоступен.
 	var workshop: Building = w.add_building(colony, "workshop", 0, Vector2i(4, 4), 0.0)
 	workshop.recipe_id = "planks"
-	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(3, 3), {"crafting": 1, "social": 1})
+	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(3, 3), {"crafting": 1, "construction": 1, "social": 1})
 	u.priorities["crafting"] = 4
 	_step_at_hour(session, 10)
 	t.equal(u.order_kind, Unit.ORDER_NONE, "рецепт без входа не назначается даже с приоритетом 4")

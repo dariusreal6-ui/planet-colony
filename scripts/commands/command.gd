@@ -20,6 +20,8 @@ const RESEARCH: String = "research"
 ## Этап 2: основать колонию и поднять её стадию.
 const FOUND_COLONY: String = "found_colony"
 const UPGRADE_COLONY: String = "upgrade_colony"
+## Улучшение готового здания (склад -> ратуша) на той же клетке; id здания сохраняется.
+const UPGRADE_BUILDING: String = "upgrade_building"
 ## Этап 3: общий темп игры — пауза и скорость x1 / x2 / x4.
 ## Команда ОТ ЛЮБОГО игрока меняет одни и те же часы мира (см. WorldState.clock).
 const TIME_CONTROL: String = "time_control"
@@ -28,6 +30,11 @@ const TEACH: String = "teach"
 const EQUIP_ITEM: String = "equip_item"
 const UNEQUIP_ITEM: String = "unequip_item"
 const START_RESEARCH: String = "start_research"
+## Очередь исследований: отмена/удаление из очереди (с возвратом материалов) и сдвиг позиции.
+const CANCEL_RESEARCH: String = "cancel_research"
+## Синоним CANCEL_RESEARCH (для UI/сетевых клиентов, приславших remove_research).
+const REMOVE_RESEARCH: String = "remove_research"
+const MOVE_RESEARCH: String = "move_research"
 const SET_RECIPE: String = "set_recipe"
 const ODD_JOB: String = "odd_job"
 ## Этап 6 (глобальная карта): команды поселений и разведки.
@@ -222,6 +229,19 @@ static func make_assign_build(player_id: int, units: Array, building_id: int) ->
 	return c
 
 
+## Улучшить готовое своё здание (например, warehouse -> town_hall). Стоимость/работа/цель —
+## из buildings.json: entry["upgrade_to"], затем entry целевого типа.
+static func make_upgrade_building(player_id: int, building_id: int, units: Array = []) -> Command:
+	var c: Command = Command.new()
+	c.type = UPGRADE_BUILDING
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_id = building_id
+	c.target_type = TARGET_BUILDING
+	c.params["building_id"] = building_id
+	return c
+
+
 static func make_set_weekly_block(player_id: int, unit_id: int, week_day: int, hour: int, block: String) -> Command:
 	var c: Command = Command.new()
 	c.type = SET_WEEKLY_BLOCK
@@ -364,6 +384,7 @@ static func make_unequip_item(player_id: int, unit_id: int, slot: String) -> Com
 
 
 ## Начать исследование технологии tech_id (дерево у каждого игрока своё, shared: false).
+## Теперь ДОБАВЛЯЕТ технологию в конец очереди; первая в очереди становится активной.
 static func make_start_research(player_id: int, tech_id: String) -> Command:
 	var c: Command = Command.new()
 	c.type = START_RESEARCH
@@ -371,6 +392,42 @@ static func make_start_research(player_id: int, tech_id: String) -> Command:
 	c.params["tech_id"] = tech_id
 	c.target_type = TARGET_TECH
 	return c
+
+
+## Убрать технологию из очереди исследований (активную тоже); материалы возвращаются.
+static func make_cancel_research(player_id: int, tech_id: String) -> Command:
+	var c: Command = Command.new()
+	c.type = CANCEL_RESEARCH
+	c.player = player_id
+	c.params["tech_id"] = tech_id
+	c.target_type = TARGET_TECH
+	return c
+
+
+## Синоним make_cancel_research (команда REMOVE_RESEARCH).
+static func make_remove_research(player_id: int, tech_id: String) -> Command:
+	var c: Command = make_cancel_research(player_id, tech_id)
+	c.type = REMOVE_RESEARCH
+	return c
+
+
+## Сдвинуть технологию в очереди: delta = -1 (выше) / +1 (ниже).
+static func make_move_research(player_id: int, tech_id: String, delta: int) -> Command:
+	var c: Command = Command.new()
+	c.type = MOVE_RESEARCH
+	c.player = player_id
+	c.params["tech_id"] = tech_id
+	c.params["delta"] = delta
+	c.target_type = TARGET_TECH
+	return c
+
+
+static func make_move_research_up(player_id: int, tech_id: String) -> Command:
+	return make_move_research(player_id, tech_id, -1)
+
+
+static func make_move_research_down(player_id: int, tech_id: String) -> Command:
+	return make_move_research(player_id, tech_id, 1)
 
 
 ## Задать рецепт здания building_id и (необязательно) назначить работников unit_ids.

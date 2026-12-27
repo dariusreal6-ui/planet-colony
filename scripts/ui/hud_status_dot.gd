@@ -29,16 +29,16 @@ func _draw() -> void:
 
 static func color_for_order(kind: String) -> Color:
 	match kind:
-		Unit.ORDER_SLEEP:
+		"sleep":
 			return Color("#6f86d6")
-		Unit.ORDER_REST:
+		"rest":
 			return Color("#d7b46a")
-		Unit.ORDER_EAT:
+		"eat":
 			return Color("#ffcf6b")
-		Unit.ORDER_NONE, Unit.ORDER_HOLD:
+		"", "hold":
 			return Color("#9fafab")
-		Unit.ORDER_MOVE, Unit.ORDER_TRAVEL, Unit.ORDER_ATTACK_MOVE, Unit.ORDER_ATTACK:
+		"move", "travel", "attack_move", "attack", "hunt", "forage", "patrol":
 			return Color("#7fb5ff")
-		Unit.ORDER_BUILD, Unit.ORDER_PRODUCE, Unit.ORDER_MINE, Unit.ORDER_HAUL, Unit.ORDER_GATHER, Unit.ORDER_ODD_JOB, Unit.ORDER_TEACH:
+		"build", "produce", "mine", "haul", "carry", "forage_haul", "hunt_haul", "gather", "odd_job", "teach":
 			return HudFx.C_MINT
 	return Color("#9fafab")

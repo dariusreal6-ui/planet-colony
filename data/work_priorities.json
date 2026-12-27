@@ -72,10 +72,10 @@
     },
     "haul": {
       "title": "Перенос",
-      "requires": {"skill": "social", "min_level": 1},
+      "requires": {"skill": "construction", "min_level": 1},
       "tasks": ["odd_job"],
       "odd_job": "odd_carry",
-      "source": "needs.json: odd_jobs.odd_carry (skill social)"
+      "source": "При готовом складе/ратуше — носильщик (ORDER_CARRY): берёт со склада входы рецептов и несёт в storage зданий; без склада — needs.json: odd_jobs.odd_carry (навык social растёт по ходу). Требование входа — construction>=1, чтобы носильщиком мог стать любой стартовый колонист."
     },
     "clean": {
       "title": "Уборка",

@@ -98,6 +98,8 @@ func _auto_order_valid(world: WorldState, u: Unit, block: String) -> bool:
 			base_ok = block == Unit.BLOCK_WORK and _mine_valid(world, u)
 		Unit.ORDER_HAUL:
 			base_ok = block == Unit.BLOCK_WORK and u.carry_amount > 0
+		Unit.ORDER_CARRY:
+			base_ok = block == Unit.BLOCK_WORK and _carry_valid(world, u)
 		Unit.ORDER_FORAGE_HAUL:
 			base_ok = block == Unit.BLOCK_WORK and (u.carry_amount > 0 or u.hunt_hides_pending > 0)
 		Unit.ORDER_HUNT:
@@ -112,6 +114,10 @@ func _auto_order_valid(world: WorldState, u: Unit, block: String) -> bool:
 		var current: String = _current_work_type(world, u)
 		if current == "" or u.priority_of(current) <= 0:
 			return false  # работу выключили или она больше не соответствует приоритету
+		# Носильщик: если колонист пока на разовом задании odd_carry, но появился реальный
+		# подвоз (склад + цель + свободный слот), освобождаем его — расписание назначит ORDER_CARRY.
+		if u.order_kind == Unit.ORDER_ODD_JOB and current == "haul" and not _carrier_target(world, u).is_empty():
+			return false
 	return true
 
 
@@ -215,7 +221,7 @@ func _mine_valid(world: WorldState, u: Unit) -> bool:
 	if sector == null:
 		return false
 	var c: SectorCell = sector.cell_at_vec(b.cell)
-	return c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal" or c.resource == "coal")
+	return c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal" or c.resource == "coal" or c.resource == "gold")
 
 
 ## Авто-охота: технология «Охота», цель жива и в своём секторе.
@@ -334,7 +340,13 @@ func _try_start(world: WorldState, u: Unit, work_type: String, entry: Dictionary
 			return _assign_foraging(world, u)
 		"hunting":
 			return _assign_hunting(world, u)
-		"haul", "clean":
+		"haul":
+			# Сначала физический подвоз на склад/в здания (если есть готовый склад/ратуша),
+			# иначе — прежнее разовое задание odd_carry.
+			if _assign_carrier(world, u):
+				return true
+			return _assign_odd(world, u, entry)
+		"clean":
 			return _assign_odd(world, u, entry)
 		_:
 			return _assign_production(world, u, work_type, entry)
@@ -397,7 +409,7 @@ func _operational_mine(world: WorldState, u: Unit) -> Building:
 		if u.colony_id != 0 and u.colony_id != colony.id:
 			continue
 		var c: SectorCell = world.get_sector(b.sector_id).cell_at_vec(b.cell)
-		if c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal" or c.resource == "coal"):
+		if c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal" or c.resource == "coal" or c.resource == "gold"):
 			return b
 	return null
 
@@ -777,6 +789,158 @@ static func _first_key(d: Dictionary) -> String:
 	return String(keys[0])
 
 
+# ---------------------------------------------------------------- Носильщики склада (haul)
+
+## Склад/ратуша колонии, к которому приписан носильщик (ближайший готовый, при равенстве — меньший id).
+func _warehouse_of(world: WorldState, u: Unit) -> Building:
+	var ids: Array = world.buildings.keys()
+	ids.sort()
+	var best: Building = null
+	var best_d: int = 999999
+	for key: Variant in ids:
+		var b: Building = world.buildings[key] as Building
+		if b == null or not b.complete or b.sector_id != u.sector_id:
+			continue
+		if b.type_id != "warehouse" and b.type_id != "town_hall":
+			continue
+		var c: Colony = world.get_colony(b.colony_id)
+		if c == null or c.owner != u.owner:
+			continue
+		if u.colony_id != 0 and u.colony_id != c.id:
+			continue
+		var d: int = _chebyshev(u.cell, b.cell)
+		if d < best_d or (d == best_d and (best == null or b.id < best.id)):
+			best = b
+			best_d = d
+	return best
+
+
+func _building_at_cell(world: WorldState, u: Unit, cell: Vector2i) -> Building:
+	var ids: Array = world.buildings.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var b: Building = world.buildings[key] as Building
+		if b == null or not b.complete or b.sector_id != u.sector_id or b.cell != cell:
+			continue
+		var c: Colony = world.get_colony(b.colony_id)
+		if c != null and c.owner == u.owner:
+			return b
+	return null
+
+
+func _carrier_slots_used(world: WorldState, colony_id: int, exclude_unit_id: int = 0) -> int:
+	var n: int = 0
+	for key: Variant in world.units.keys():
+		var u: Unit = world.units[key] as Unit
+		if u == null or u.id == exclude_unit_id or not u.is_colonist():
+			continue
+		if u.order_kind == Unit.ORDER_CARRY and u.colony_id == colony_id:
+			n += 1
+	return n
+
+
+## Работники, реально назначенные на здание и стоящие вплотную (как в ProductionSystem).
+func _production_workers_present(world: WorldState, b: Building) -> bool:
+	for key: Variant in world.units.keys():
+		var u: Unit = world.units[key] as Unit
+		if u == null or u.order_kind != Unit.ORDER_PRODUCE or u.order_task_id != b.id:
+			continue
+		if u.sector_id != b.sector_id:
+			continue
+		if _chebyshev(u.cell, b.cell) <= 1:
+			return true
+	return false
+
+
+## Кому и какой ресурс везти: готовое своё здание в секторе с рецептом, у которого есть
+## работники, вход не покрыт storage, а ресурс есть на складе колонии. {} — нечего везти.
+func _carrier_target(world: WorldState, u: Unit) -> Dictionary:
+	var colony: Colony = world.get_colony(u.colony_id)
+	if colony == null:
+		return {}
+	if _warehouse_of(world, u) == null:
+		return {}
+	if _carrier_slots_used(world, colony.id, u.id) >= colony.carrier_slots_total():
+		return {}
+	var ids: Array = world.buildings.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var b: Building = world.buildings[key] as Building
+		if b == null or not b.complete or b.sector_id != u.sector_id:
+			continue
+		var bc: Colony = world.get_colony(b.colony_id)
+		if bc == null or bc.owner != u.owner:
+			continue
+		if u.colony_id != 0 and u.colony_id != bc.id:
+			continue
+		var rid: String = _recipe_of(b)
+		if rid == "":
+			continue
+		var recipe: Dictionary = _data.recipe_entry(rid)
+		if recipe.is_empty():
+			continue
+		var tech: String = String(recipe.get("requires_tech", ""))
+		if tech != "" and not world.has_tech(tech, bc.owner):
+			continue
+		var input: Dictionary = recipe.get("input", {}) as Dictionary
+		if input.is_empty():
+			continue
+		if not _production_workers_present(world, b):
+			continue
+		var keys: Array = input.keys()
+		keys.sort()
+		for rk: Variant in keys:
+			var needed: String = String(rk)
+			var want: float = float(input[rk]) - float(b.storage.get(needed, 0.0))
+			if want <= 1e-6:
+				continue
+			if world.player_stock_of(u.owner, needed) < 1.0 - 1e-6:
+				continue
+			if not b.storage.has(needed) and b.storage.size() >= b.storage_slots:
+				continue
+			return {"building": b, "resource": needed}
+	return {}
+
+
+## Назначить колониста носильщиком: идёт к складу за ресурсом order_job, затем несёт
+## его в order_cell (здание-получатель). order_task_id = 0 — не занимает слоты зданий.
+func _assign_carrier(world: WorldState, u: Unit) -> bool:
+	var tgt: Dictionary = _carrier_target(world, u)
+	if tgt.is_empty():
+		return false
+	var wh: Building = _warehouse_of(world, u)
+	if wh == null:
+		return false
+	var b: Building = tgt["building"] as Building
+	var rid: String = String(tgt["resource"])
+	u.clear_orders()
+	u.order_kind = Unit.ORDER_CARRY
+	u.order_task_id = 0
+	u.order_cell = b.cell
+	u.order_job = rid
+	if _chebyshev(u.cell, wh.cell) <= 1:
+		u.auto_order = true
+		return true
+	if _send_near(world, u, wh.cell):
+		u.auto_order = true
+		return true
+	u.clear_orders()
+	return false
+
+
+## Актуален ли авто-приказ носильщика: склад ещё есть; при грузе в руках — есть получатель,
+## без груза — есть цель и ресурс (иначе GatherSystem снимет приказ, расписание выберет заново).
+func _carry_valid(world: WorldState, u: Unit) -> bool:
+	if world.get_colony(u.colony_id) == null or _warehouse_of(world, u) == null:
+		return false
+	var b: Building = _building_at_cell(world, u, u.order_cell)
+	if b == null:
+		return false
+	if u.carry_amount > 0:
+		return true
+	return u.order_job != ""
+
+
 ## Разовое задание (обучение навыку): haul -> odd_carry, clean -> odd_clean.
 func _assign_odd(world: WorldState, u: Unit, entry: Dictionary) -> bool:
 	if not _odd_available(u, entry):
@@ -809,7 +973,8 @@ func _odd_available(u: Unit, entry: Dictionary) -> bool:
 func _is_work_kind(kind: String) -> bool:
 	return kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD \
 		or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_MINE or kind == Unit.ORDER_HAUL \
-		or kind == Unit.ORDER_FORAGE_HAUL or kind == Unit.ORDER_HUNT or kind == Unit.ORDER_HUNT_HAUL
+		or kind == Unit.ORDER_FORAGE_HAUL or kind == Unit.ORDER_HUNT or kind == Unit.ORDER_HUNT_HAUL \
+		or kind == Unit.ORDER_CARRY
 
 
 ## Вид работы, которой соответствует текущий автоматический приказ ("" — неизвестно).
@@ -832,6 +997,8 @@ func _current_work_type(world: WorldState, u: Unit) -> String:
 			return "mining"
 		Unit.ORDER_HAUL:
 			return "mining"
+		Unit.ORDER_CARRY:
+			return "haul"
 		Unit.ORDER_ODD_JOB:
 			for wt: String in ids:
 				var odd: Dictionary = _data.work_type_entry(wt)
@@ -904,7 +1071,11 @@ func _work_available(world: WorldState, u: Unit, work_type: String, entry: Dicti
 			return not _foraging_candidates(world, u).is_empty()
 		"hunting":
 			return _has_hunt_tech(world, u) and _hunting_needed(world, u) and not _hunt_candidates(world, u).is_empty()
-		"haul", "clean":
+		"haul":
+			if not _carrier_target(world, u).is_empty():
+				return true
+			return _odd_available(u, entry)
+		"clean":
 			return _odd_available(u, entry)
 		_:
 			return _production_candidate(world, u, work_type, entry) != null
@@ -918,6 +1089,9 @@ func _maybe_upgrade_auto_work(world: WorldState, u: Unit) -> void:
 	# Лесной/рудный цикл: колонист с полными руками сначала доносит груз до склада/лесопилки,
 	# а уже потом переключается на более важную работу (иначе груз зависал бы в руках).
 	if u.order_kind == Unit.ORDER_HAUL and u.carry_amount > 0:
+		return
+	# Носильщик с грузом сначала доносит его до здания-получателя.
+	if u.order_kind == Unit.ORDER_CARRY and u.carry_amount > 0:
 		return
 	# Ягоды/охота: не бросаем набранный груз и шкуры при смене приоритета.
 	if u.order_kind == Unit.ORDER_FORAGE_HAUL or u.order_kind == Unit.ORDER_HUNT or u.order_kind == Unit.ORDER_HUNT_HAUL:

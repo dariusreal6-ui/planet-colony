@@ -308,8 +308,6 @@ func _fmt_cost(entry: Dictionary) -> String:
 	if cost.is_empty():
 		return "бесплатно"
 	var parts: PackedStringArray = PackedStringArray()
-	if cost.has("research"):
-		parts.append("%s иссл." % _fmt_num(float(cost["research"])))
 	var keys: Array = cost.keys()
 	keys.sort()
 	for key: Variant in keys:
@@ -318,6 +316,8 @@ func _fmt_cost(entry: Dictionary) -> String:
 			continue
 		var title: String = String(COST_SHORT.get(rid, String(data.resource_entry(rid).get("title", rid)).to_lower()))
 		parts.append("%s %s" % [title, _fmt_num(float(cost[key]))])
+	if parts.is_empty():
+		return "бесплатно"
 	return " · ".join(parts)
 
 

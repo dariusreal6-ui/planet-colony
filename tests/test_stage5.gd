@@ -53,6 +53,7 @@ static func _flat_session(seed_value: int = 20261225, slots: Array[Dictionary] =
 	w.alliances.clear()
 	w.techs.clear()
 	w.research.clear()
+	w.research_queue.clear()
 	w.production.clear()
 	session.sim._pending_ticks = 0.0
 	return session
@@ -353,24 +354,32 @@ static func _test_research() -> bool:
 	var col2: Colony = _give_colony(w, 2)
 	col1.add_stock("research", 100.0)
 	col1.add_stock("wood", 100.0)
+	col1.add_stock("iron", 100.0)
 	col2.add_stock("research", 100.0)
 	col2.add_stock("wood", 100.0)
+	col2.add_stock("iron", 100.0)
 
 	# Технология не открыта без требований (blacksmithing требует metallurgy).
 	var no_pre: Dictionary = session.commands.execute(Command.make_start_research(1, "blacksmithing"))
 	t.check(String(no_pre.get("reason", "")).begins_with("tech_required"), "blacksmithing без metallurgy -> отказ tech_required")
 	t.check(not w.has_tech("blacksmithing", 1), "технология не открыта без требований")
 
-	# START_RESEARCH списывает research со склада.
-	var before: float = col1.stock_of("research")
+	# START_RESEARCH списывает МАТЕРИАЛЫ (15 дерева + 5 железа), а не research-очки.
+	var before_wood: float = col1.stock_of("wood")
+	var before_iron: float = col1.stock_of("iron")
+	var before_research: float = col1.stock_of("research")
 	var start: Dictionary = session.commands.execute(Command.make_start_research(1, "metallurgy"))
 	t.check(bool(start.get("ok", false)), "START_RESEARCH metallurgy принимается")
-	t.check(col1.stock_of("research") < before, "research списан при старте исследования")
+	t.near(col1.stock_of("wood"), before_wood - 15.0, 1e-6, "metallurgy списала 15 дерева")
+	t.near(col1.stock_of("iron"), before_iron - 5.0, 1e-6, "metallurgy списала 5 железа")
+	t.near(col1.stock_of("research"), before_research, 1e-9, "research-очки не списаны и не нужны")
 	t.equal(w.active_research(1), "metallurgy", "активная технология игрока 1 — metallurgy")
 
-	# Вторая активная технология не запускается (очереди нет).
+	# Вторая технология встаёт в очередь (WC3-style), активной остаётся первая.
 	var second: Dictionary = session.commands.execute(Command.make_start_research(1, "forestry"))
-	t.check(String(second.get("reason", "")).begins_with("research_in_progress"), "вторая активная технология -> отказ")
+	t.check(bool(second.get("ok", false)), "вторая технология (forestry) принята в очередь")
+	t.equal(w.active_research(1), "metallurgy", "активной осталась metallurgy")
+	t.equal(w.get_research_queue(1), ["metallurgy", "forestry"] as Array[String], "очередь: [metallurgy, forestry]")
 
 	# Прогресс игрока 1 не влияет на игрока 2.
 	w.set_research_progress(1, "metallurgy", 30.0)
@@ -382,10 +391,11 @@ static func _test_research() -> bool:
 	t.check(w.player_state_hash(1) != part1_before, "часть хеша игрока 1 меняется вместе с его прогрессом")
 	t.check(not w.has_tech("metallurgy", 2), "у игрока 2 технология не открыта")
 
-	# Нехватка research -> отказ.
-	col2.stock["research"] = 0.0
+	# Нехватка материалов -> отказ.
+	col2.stock["wood"] = 0.0
+	col2.stock["iron"] = 0.0
 	var poor: Dictionary = session.commands.execute(Command.make_start_research(2, "metallurgy"))
-	t.equal(String(poor.get("reason", "")), "not enough research", "нехватка research -> отказ")
+	t.equal(String(poor.get("reason", "")), "not enough resources", "нехватка материалов -> отказ")
 
 	# research производится в исследовательском центре (рецепт research_report).
 	t.check(not data.recipe_entry("research_report").is_empty(), "рецепт research_report есть в recipes.json")
@@ -413,6 +423,7 @@ static func _test_research() -> bool:
 	t.check(col.stock_of("research") > research_before, "research_center производит research")
 
 	# Технология открывается по прогрессу: metallurgy даёт доступ к металлам.
+	w2.start_research(1, "metallurgy")
 	w2.set_research_progress(1, "metallurgy", 59.5)
 	for i: int in range(10):
 		s2.sim.step(0.1)
@@ -537,6 +548,9 @@ static func _test_network_scaffold() -> bool:
 		Command.make_equip_item(1, 1, "iron_sword"),
 		Command.make_unequip_item(1, 1, "weapon"),
 		Command.make_start_research(1, "metallurgy"),
+		Command.make_cancel_research(1, "metallurgy"),
+		Command.make_remove_research(1, "forestry"),
+		Command.make_move_research(1, "forestry", -1),
 		Command.make_set_recipe(1, 5, "planks", [1]),
 		Command.make_odd_job(1, [1], "odd_clean"),
 	]

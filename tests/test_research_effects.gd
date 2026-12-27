@@ -28,7 +28,7 @@ static func _test_tech_tree_data() -> bool:
 	var data: GameData = GameData.get_instance()
 	var ids: Array[String] = data.tech_ids()
 	t.check(ids.size() >= 13 and ids.size() <= 13, "в дереве 13 технологий (сейчас %d)" % ids.size())
-	for legacy: String in ["forestry", "metallurgy", "agriculture", "scholarship", "irrigation", "blacksmithing", "tools", "engineering", "foraging", "hunting"]:
+	for legacy: String in ["forestry", "metallurgy", "agriculture", "scholarship", "irrigation", "blacksmithing", "tools", "engineering", "foraging", "hunting", "tailoring", "cuisine", "feasts"]:
 		t.check(ids.has(legacy), "существующая технология «%s» сохранена" % legacy)
 
 	var seen_keys: Dictionary = {}
@@ -46,9 +46,9 @@ static func _test_tech_tree_data() -> bool:
 		t.check(entry.get("unlocks") is Array and not (entry.get("unlocks", []) as Array).is_empty(), "%s: unlocks не пуст" % tid)
 		t.check(desc != "" and desc.find("пока без эффекта") < 0, "%s: описание описывает реальный эффект (без «пока без эффекта»)" % tid)
 
-		# Стоимость: research + хотя бы один ресурс, все ресурсы существуют.
+		# Стоимость: только материалы (очки research убраны), все ресурсы существуют.
 		var cost: Dictionary = entry.get("cost", {}) as Dictionary
-		t.check(cost.has("research") and float(cost.get("research", 0.0)) > 0.0, "%s: стоимость содержит research" % tid)
+		t.check(not cost.has("research") or float(cost.get("research", 0.0)) <= 0.0, "%s: в стоимости нет research-очков" % tid)
 		var res_count: int = 0
 		for raw_res: Variant in cost.keys():
 			var rid: String = String(raw_res)
@@ -108,25 +108,28 @@ static func _test_tech_tree_data() -> bool:
 	t.check(multi_req >= 1, "есть технология, требующая две предыдущие (сейчас %d)" % multi_req)
 
 	# Полный охват эффектов: все заявленные в проверках множители реально используются в дереве.
-	for need_key: String in ["wood_yield_mult", "ore_mult", "farm_output_mult", "craft_yield_mult", "craft_quality_bonus", "build_speed_mult", "research_speed_mult", "research_output_mult", "sawmill_output_mult"]:
+	for need_key: String in ["wood_yield_mult", "ore_mult", "farm_output_mult", "craft_yield_mult", "craft_quality_bonus", "build_speed_mult", "research_speed_mult", "research_output_mult", "sawmill_output_mult", "forage_yield_mult", "hunt_yield_mult", "leather_yield_mult", "cookhouse_output_mult", "tavern_joy_bonus"]:
 		t.check(seen_keys.has(need_key), "в дереве есть эффект «%s»" % need_key)
 
-	# Стартовый выбор: минимум 3 доступные с самого начала технологии, каждая по карману со старта (60 research).
-	var start: Dictionary = data.start_cfg().get("stock", {}) as Dictionary
+	# Старт с нулём ресурсов: технологии 1-го уровня должны быть достижимы ручным сбором
+	# (дерево, железо, ягоды) и не требовать research-очков или техно-гейтованных ресурсов.
+	var gatherable: Array[String] = ["wood", "iron", "berries"]
 	var start_options: int = 0
 	for tid2: String in ids:
 		var e2: Dictionary = data.tech_entry(tid2)
 		if int(e2.get("level", 1)) != 1 or not (e2.get("requires", []) as Array).is_empty():
 			continue
 		var c2: Dictionary = e2.get("cost", {}) as Dictionary
-		var affordable: bool = true
+		var reachable: bool = not c2.is_empty() and not c2.has("research")
 		for raw_r: Variant in c2.keys():
-			if float(start.get(String(raw_r), 0.0)) + 1e-6 < float(c2[raw_r]):
-				affordable = false
-		if affordable:
+			if not gatherable.has(String(raw_r)):
+				reachable = false
+		if reachable:
 			start_options += 1
-	t.check(start_options >= 3, "со старта доступно минимум 3 технологии (сейчас %d)" % start_options)
-	t.near(float(start.get("research", 0.0)), 60.0, 1e-6, "стартовые 60 research не изменены")
+	t.check(start_options >= 3, "с нуля ресурсов ручным сбором достижимы минимум 3 технологии 1-го уровня (сейчас %d)" % start_options)
+	t.check(not data.tech_entry("forestry").get("cost", {}).has("research"), "forestry: стоимость без research")
+	t.near(float((data.tech_entry("forestry").get("cost", {}) as Dictionary).get("wood", 0.0)), 10.0, 1e-9, "forestry: цена 10 дерева")
+	t.equal((data.tech_entry("forestry").get("cost", {}) as Dictionary).size(), 1, "forestry: в стоимости только дерево")
 	t.check(not data.tech_entry("forestry").get("description", "").contains("пока без эффекта"), "forestry больше не «задел без эффекта»")
 	t.near(float((data.tech_entry("forestry").get("effects", {}) as Dictionary).get("wood_yield_mult", 0.0)), 1.25, 1e-9, "forestry: wood_yield_mult = 1.25")
 	return t.finish()
@@ -276,14 +279,15 @@ static func _test_effects_no_mutation() -> bool:
 
 # ---------------------------------------------------------------- 4. Реальная скорость исследований
 
-## Мир для проверки науки: колония со стартовыми 60 research, центр, работник-интеллектуал.
+## Мир для проверки науки: колония с материалами (без research-очков), центр, работник-интеллектуал.
 static func _make_research_session(with_scholarship: bool) -> Dictionary:
 	var data: GameData = GameData.get_instance()
 	var session: GameSession = TestStage5._flat_session()
 	var w: WorldState = session.world
 	var colony: Colony = TestStage5._give_colony(w)
-	colony.add_stock("research", 60.0)
 	colony.add_stock("wood", 60.0)
+	colony.add_stock("iron", 20.0)
+	colony.add_stock("berries", 20.0)
 	colony.add_stock("food", 100.0)
 	var worker: Unit = TestStage5._spawn(data, w, 1, Vector2i(3, 3), {"intellectual": 2})
 	var center: Building = w.add_building(colony, "research_center", 0, Vector2i(4, 3), 0.0)
@@ -330,24 +334,22 @@ static func _test_research_speed_real() -> bool:
 	return t.finish()
 
 
-## Реальный цикл: стартовые 60 research → START_RESEARCH forestry (25 + wood 10) →
+## Реальный цикл: START_RESEARCH forestry (10 wood, без research) →
 ## прогресс от работника центра → технология открыта → бонус к добыче дерева.
 static func _test_research_completion_forestry() -> bool:
-	var t: MiniTest = MiniTest.new("Исследования: forestry изучается за 60 очков и даёт бонус к дереву")
+	var t: MiniTest = MiniTest.new("Исследования: forestry изучается за 10 дерева (без research) и даёт бонус к дереву")
 	var data: GameData = GameData.get_instance()
 	var s: Dictionary = _make_research_session(false)
 	var session: GameSession = s["session"] as GameSession
 	var w: WorldState = s["world"] as WorldState
 	var colony: Colony = s["colony"] as Colony
 	var center: Building = s["center"] as Building
-	t.near(colony.stock_of("research"), 60.0, 1e-9, "старт: 60 research")
 	var wood_before: float = colony.stock_of("wood")
-	var research_before: float = colony.stock_of("research")
 	var started: Dictionary = session.commands.execute(Command.make_start_research(1, "forestry"))
-	t.check(bool(started.get("ok", false)), "START_RESEARCH forestry принят со стартовыми 60 очками")
+	t.check(bool(started.get("ok", false)), "START_RESEARCH forestry принят за 10 дерева (стартовые research-очки не нужны)")
 	t.equal(w.active_research(1), "forestry", "forestry стала активным исследованием")
-	t.near(colony.stock_of("research"), research_before - 25.0, 1e-3, "списано 25 research")
 	t.near(colony.stock_of("wood"), wood_before - 10.0, 1e-3, "списано 10 дерева")
+	t.near(colony.stock_of("research"), 0.0, 1e-9, "research-очки не списывались и не требовались")
 	t.near(TechnologyEffects.wood_yield_mult(w, 1, data), 1.0, 1e-9, "до завершения бонуса к дереву нет")
 
 	var guard: int = 0
@@ -358,8 +360,6 @@ static func _test_research_completion_forestry() -> bool:
 	t.equal(w.active_research(1), "", "после изучения активное исследование очищено")
 	t.near(TechnologyEffects.wood_yield_mult(w, 1, data), 1.25, 1e-9, "после изучения forestry: wood_yield_mult = 1.25")
 	t.check(TechnologyEffects.has_effect(w, 1, "forestry", data), "has_effect(forestry) = true после изучения")
-	# Центр всё это время был работником занят — research продолжал копиться.
-	t.check(w.player_stock_of(1, "research") >= 0.0, "склад исследований не ушёл в минус")
 	t.check(center.complete, "центр остался цел")
 	return t.finish()
 

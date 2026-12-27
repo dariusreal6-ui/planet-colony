@@ -83,7 +83,7 @@ func _build() -> void:
 	if display_font != null:
 		title.add_theme_font_override("font", display_font)
 	title_col.add_child(title)
-	var subtitle: Label = UiTheme.label("Исследования открывают ресурсы, рецепты и постройки. Одна активная технология за раз; клик по узлу запускает изучение.", 12, UiTheme.TEXT_DIM)
+	var subtitle: Label = UiTheme.label("Клик по доступной технологии добавляет её в очередь. Активна первая в очереди; материалы списываются при постановке.", 12, UiTheme.TEXT_DIM)
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	subtitle.custom_minimum_size = Vector2(520, 0)
 	title_col.add_child(subtitle)
@@ -93,7 +93,7 @@ func _build() -> void:
 	stock_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0c1c2a"), Color(0.914, 0.875, 0.776, 0.22), 9, 12, 7, 0))
 	head.add_child(stock_chip)
-	_stock_label = UiTheme.label("Очки исследований: 0.0", 13, HudFx.C_MINT)
+	_stock_label = UiTheme.label("Очередь исследований: 0", 13, HudFx.C_MINT)
 	stock_chip.add_child(_stock_label)
 
 	_close_btn = Button.new()
@@ -219,7 +219,11 @@ func close() -> void:
 func refresh(world: WorldState = null) -> void:
 	if not visible or world == null:
 		return
-	_stock_label.text = "Очки исследований: %.1f" % world.player_stock_of(1, "research")
+	if world.has_method("get_research_queue"):
+		var q: Array = world.call("get_research_queue", 1) as Array
+		_stock_label.text = "Очередь исследований: %d" % q.size()
+	else:
+		_stock_label.text = "Очередь исследований: %d" % (1 if world.active_research(1) != "" else 0)
 	_canvas.refresh(world)
 
 
@@ -258,8 +262,15 @@ func _on_tech_clicked(tid: String) -> void:
 	if world.has_tech(tid, 1):
 		_set_notice("«%s» уже изучено." % title, 1)
 		return
-	if world.active_research(1) == tid:
-		_set_notice("«%s» уже изучается." % title, 1)
+	var queued: bool = false
+	if world.has_method("is_tech_queued"):
+		queued = bool(world.call("is_tech_queued", 1, tid))
+	elif world.has_method("get_research_queue"):
+		queued = (world.call("get_research_queue", 1) as Array).has(tid)
+	else:
+		queued = world.active_research(1) == tid
+	if queued:
+		_set_notice("«%s» уже в очереди исследований." % title, 1)
 		return
 	var missing: PackedStringArray = PackedStringArray()
 	for req: Variant in (entry.get("requires", []) as Array):
@@ -268,16 +279,10 @@ func _on_tech_clicked(tid: String) -> void:
 	if not missing.is_empty():
 		_set_notice("«%s» заблокировано: сначала изучите «%s»." % [title, ", ".join(missing)], 2)
 		return
-	var active: String = world.active_research(1)
-	if active != "":
-		_set_notice("Сначала завершите текущее исследование «%s»." % String(data.tech_entry(active).get("title", active)), 2)
-		return
+	var active_before: String = world.active_research(1)
 	var cost: Dictionary = entry.get("cost", {}) as Dictionary
-	var need_research: float = float(cost.get("research", 0.0))
-	var stock_research: float = world.player_stock_of(1, "research")
-	if stock_research + 1e-6 < need_research:
-		_set_notice("Не хватает очков исследований: нужно %d, на складе %.1f." % [roundi(need_research), stock_research], 2)
-		return
+	# Очков исследований больше нет: проверяем и списываем только материалы (кроме
+	# возможного устаревшего ключа research — его не показываем и не требуем).
 	var cost_keys: Array = cost.keys()
 	cost_keys.sort()
 	for key: Variant in cost_keys:
@@ -291,7 +296,10 @@ func _on_tech_clicked(tid: String) -> void:
 			_set_notice("Не хватает ресурса: %s (нужно %s, есть %.1f)." % [res_title, _num_text(need), have], 2)
 			return
 	session.commands.enqueue(Command.make_start_research(1, tid))
-	_set_notice("Исследование начато: «%s». Очки и материалы списаны со склада." % title, 1)
+	if active_before == "":
+		_set_notice("Исследование начато: «%s». Материалы списаны со склада." % title, 1)
+	else:
+		_set_notice("«%s» добавлено в очередь исследований." % title, 1)
 
 
 func _num_text(v: float) -> String:

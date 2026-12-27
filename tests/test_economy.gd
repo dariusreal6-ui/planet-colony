@@ -161,6 +161,11 @@ static func _test_real_economic_chain() -> bool:
 	t.equal(ring_adjacent_to_center, 6, "все шесть внешних гексов примыкают к центральному")
 	var home: Colony = w.colonies_of(1)[0]
 	var units: Array[Unit] = w.units_of(1)
+	# Новая экономика: стартовый склад пуст. Для длинной сценарной цепочки выдаём запас,
+	# как если бы колонисты уже нарубили дерева/железа и наработали еды.
+	home.add_stock("wood", 60.0)
+	home.add_stock("iron", 20.0)
+	home.add_stock("food", 30.0)
 	t.equal(units.size(), 3, "старт: трое колонистов")
 	var roles_applied: int = _apply_quick_start_roles(session)
 	t.check(roles_applied >= 10, "ролевые приоритеты приняты командами (%d назначений)" % roles_applied)
@@ -258,14 +263,17 @@ static func _test_real_economic_chain() -> bool:
 	t.check(home.stock_of("food") > 0.0, "ферма обеспечила запас еды: %.1f" % home.stock_of("food"))
 	t.check(home.stock_of("wood") >= 20.0 - 1e-6, "из запаса осталось чем оплатить технологию: дерево %.1f >= 20" % home.stock_of("wood"))
 
-	# --- Исследование металлургии: START_RESEARCH, затем учёные двигают прогресс ---
+	# --- Исследование металлургии: START_RESEARCH (материалы, без research-очков), затем учёные двигают прогресс ---
 	var research_before: float = home.stock_of("research")
 	var wood_before: float = home.stock_of("wood")
+	var iron_before: float = home.stock_of("iron")
 	var started: Dictionary = session.commands.execute(Command.make_start_research(1, "metallurgy"))
 	t.check(bool(started.get("ok", false)), "START_RESEARCH металлургии принят")
 	t.equal(w.active_research(1), "metallurgy", "металлургия стала активным исследованием")
-	t.near(home.stock_of("research"), research_before - 40.0, 1e-3, "списано 40 очков исследований")
-	t.near(home.stock_of("wood"), wood_before - 20.0, 1e-3, "списано 20 дерева")
+	t.equal(w.get_research_queue(1), ["metallurgy"] as Array[String], "metallurgy — первая в очереди")
+	t.near(home.stock_of("wood"), wood_before - 15.0, 1e-3, "списано 15 дерева за metallurgy")
+	t.near(home.stock_of("iron"), iron_before - 5.0, 1e-3, "списано 5 железа за metallurgy")
+	t.near(home.stock_of("research"), research_before, 1e-3, "research-очки не списаны (стоимость — материалы)")
 	var research_after_pay: float = home.stock_of("research")
 	guard = 0
 	while not w.has_tech("metallurgy", 1) and guard < 3500:
@@ -273,6 +281,7 @@ static func _test_real_economic_chain() -> bool:
 		guard += 1
 	t.check(w.has_tech("metallurgy", 1), "исследование завершено трудами учёных: металлургия открыта (за %d тиков)" % guard)
 	t.equal(w.active_research(1), "", "после открытия активное исследование очищено")
+	t.equal(w.get_research_queue(1), [] as Array[String], "очередь опустела после изучения")
 	t.check(w.is_resource_unlocked("metal", data, 1), "металлы разблокированы владельцу металлургии")
 	t.check(not w.is_resource_unlocked("metal", data, 2), "у другого игрока металлы по-прежнему закрыты")
 	t.check(w.player_stock_of(1, "research") >= research_after_pay + 0.5, "центр продолжал производить отчёты во время исследования: %.1f -> %.1f" % [research_after_pay, w.player_stock_of(1, "research")])
@@ -844,9 +853,9 @@ static func _test_worldgen_integration() -> bool:
 		var cnt: int = 0
 		var types: Dictionary = {}
 		for c: SectorCell in sec.cells:
-			# Ягоды — отдельный «дикий» слой (wildlife.json), он не входит в лимиты
+			# Ягоды (wildlife.json) и золото (отдельный слой золотых жил) не входят в лимиты
 			# resource_hexes_per_sector / max_resource_types_per_sector из настроек.
-			if c.resource != "" and c.resource != "berries":
+			if c.resource != "" and c.resource != "berries" and c.resource != "gold":
 				cnt += 1
 				types[c.resource] = true
 				if not sec.is_capital and (c.amount < c.max_amount * 0.3 - 1e-4 or c.amount > c.max_amount * 0.7 + 1e-4):
@@ -915,6 +924,10 @@ static func _test_build_auto_roles() -> bool:
 	var session: GameSession = GameSession.new(data.default_seed(), data, [])
 	var w: WorldState = session.world
 	var colony: Colony = w.colonies.values()[0] as Colony
+	# Новый старт пустой: для проверки авто-стройки дома явно выдаём материалы.
+	colony.add_stock("wood", 100.0)
+	colony.add_stock("iron", 50.0)
+	colony.add_stock("food", 50.0)
 	var target: Vector2i = Vector2i(-1, -1)
 	for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 0)]:
 		var cand: Vector2i = colony.cell + d
@@ -963,6 +976,7 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	var screen: GameScreen = GameScreen.new()
 	screen.setup(session, "human")
 	tree.root.add_child(screen)
+	await tree.process_frame
 	await tree.process_frame
 	# Рабочее время буднего дня, чтобы ScheduleSystem сразу подхватил заказы.
 	w.tick = TestBehavior._hour_tick(data, 10) - 1
@@ -1024,6 +1038,14 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	screen._refresh_card_info()
 	t.check(screen._info_label.text.find("группа 1") < 0, "для одиночного произвольного выделения метка группы не показывается")
 
+	# --- Новая партия v13: материалов на старте нет — выдаём их для проверки UI-заказов ---
+	home.add_stock("wood", 200.0)
+	home.add_stock("iron", 100.0)
+	home.add_stock("planks", 40.0)
+	home.add_stock("coal", 20.0)
+	home.add_stock("leather", 10.0)
+	home.add_stock("food", 30.0)
+
 	# --- Панель создана свёрнутой; открытие и обновление — только чтение ---
 	var panel: ColonyManagementPanel = screen._colony_panel
 	t.check(panel != null, "панель управления колонией создана в GameScreen")
@@ -1032,6 +1054,9 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	var h0: int = session.state_hash()
 	panel.set_open(true)
 	screen._refresh_colonist_panel()
+	# v13: старая панель скрыта (legacy-совместимость), поэтому её refresh в _update_hud
+	# не вызывается — для проверки её API обновляем вручную.
+	panel.refresh(w, screen.sector_id)
 	t.check(panel.is_open() and panel._body.visible, "клик раскрывает содержимое панели")
 	t.check(panel._header_btn.text.find("▾") >= 0, "стрелка показывает раскрытое состояние")
 	t.equal(session.state_hash(), h0, "открытие/обновление панели не меняет state_hash")
@@ -1143,44 +1168,36 @@ static func _test_management_panel(tree: SceneTree) -> bool:
 	panel.refresh(w, screen.sector_id)
 	t.check(panel._feedback_label.text.find("Исследовательский центр") >= 0, "панель сообщает о закладке центра")
 
-	# --- Вкладка «Наука»: заблокированные, доступные и активные технологии ---
+	# --- Вкладка «Наука» старой скрытой панели: кнопки-совместимость ---
 	panel._on_tab_pressed(ColonyManagementPanel.TAB_RESEARCH)
 	t.check(panel._research_box.visible and not panel._production_box.visible, "вкладка «Наука» показывает технологии")
 	t.equal(panel._tech_buttons.size(), data.tech_ids().size(), "на вкладке все технологии дерева")
 	var met: Button = panel._tech_buttons["metallurgy"] as Button
 	var forest: Button = panel._tech_buttons["forestry"] as Button
 	var smith: Button = panel._tech_buttons["blacksmithing"] as Button
-	t.check(not met.disabled and met.text.find("Исследовать: Металлургия") >= 0, "металлургия доступна для исследования")
-	t.check(met.text.find("40") >= 0 and met.text.find("20") >= 0, "кнопка показывает стоимость металлургии")
+	t.check(not met.disabled and met.text.find("Металлургия") >= 0, "металлургия доступна для исследования")
 	t.check(smith.disabled and smith.text.find("Нужна технология: Металлургия") >= 0, "кузнечное дело заблокировано до металлургии")
-	t.check(panel._research_stock_label.text.find("60.0") >= 0, "панель показывает стартовые 60 очков исследований")
-	# Для проверки отказа временно обнуляем стартовые очки (новая партия даёт 60).
-	home.stock["research"] = 0.0
-	panel.refresh(w, screen.sector_id)
-
-	# Отказ: очков нет.
-	panel._on_research_pressed("metallurgy")
-	session.step_ticks(data.input_delay())
-	t.equal(String(session.commands.last_result.get("reason", "")), "not enough research", "без 40 очков старт металлургии отклонён")
-	t.equal(w.active_research(1), "", "отклонённая команда не запускает исследование")
-	panel.refresh(w, screen.sector_id)
-	t.check(panel._feedback_label.text.find("Не выполнено") >= 0 and panel._feedback_label.text.find("очков исследований") >= 0, "панель объясняет нехватку очков исследований")
-	t.check(not met.disabled, "после отказа кнопка снова доступна")
-
-	# Успех: очки появились на складе — START_RESEARCH списывает стоимость и запускает прогресс.
-	home.add_stock("research", 40.0)
-	var research_before: float = home.stock_of("research")
+	t.check(not panel.is_visible_in_tree(), "старая правая панель «Колония: производство и наука» скрыта из HUD (v13)")
+	# --- Очередь исследований: START_RESEARCH из панели, стоимость — только материалы ---
+	var wood_before: float = home.stock_of("wood")
+	var met_cost: Dictionary = data.tech_entry("metallurgy").get("cost", {}) as Dictionary
 	panel._on_research_pressed("metallurgy")
 	t.equal(w.active_research(1), "", "до input_delay исследование ещё не начато")
 	session.step_ticks(data.input_delay())
 	t.check(bool(session.commands.last_result.get("ok", false)), "START_RESEARCH металлургии принят из панели")
-	t.equal(w.active_research(1), "metallurgy", "металлургия стала активной")
-	t.near(home.stock_of("research"), research_before - 40.0, 1e-3, "очки исследований списаны")
-	panel.refresh(w, screen.sector_id)
-	t.check(panel._feedback_label.text.find("Исследование начато") >= 0 and panel._feedback_label.text.find("Металлургия") >= 0, "панель подтверждает старт исследования")
-	t.check(met.disabled and met.text.find("изучается") >= 0, "активная технология показывает ход исследования")
-	t.check(smith.disabled and smith.text.find("Сначала завершите") >= 0, "вторая технология ждёт окончания активной")
-	t.check(forest.disabled and forest.text.find("Сначала завершите") >= 0, "другая доступная технология тоже заблокирована на время активной")
+	t.equal(w.active_research(1), "metallurgy", "металлургия стала активной (первая в очереди)")
+	t.check(w.get_research_queue(1).has("metallurgy"), "металлургия в очереди исследований")
+	t.check(home.stock_of("wood") <= wood_before - float(met_cost.get("wood", 0.0)) + 1e-6, "материалы стоимости (дерево) списаны при постановке")
+	t.check(float(met_cost.get("research", 0.0)) == 0.0 and w.player_stock_of(1, "research") <= 1e-6, "очков исследований нет: стоимость только в материалах")
+	# Вторая технология встаёт в очередь (прежнего запрета «Сначала завершите» больше нет).
+	home.add_stock("wood", 60.0)
+	home.add_stock("iron", 40.0)
+	home.add_stock("planks", 20.0)
+	panel._on_research_pressed("forestry")
+	session.step_ticks(data.input_delay())
+	t.check(bool(session.commands.last_result.get("ok", false)) and w.get_research_queue(1).size() == 2 and String(w.get_research_queue(1)[1]) == "forestry", "вторая технология встаёт в очередь (START_RESEARCH добавляет в конец)")
+	t.check(w.active_research(1) == "metallurgy", "активной остаётся первая технология очереди")
+
 
 	# Повторное чтение панели не пишет мир.
 	var h_read: int = session.state_hash()

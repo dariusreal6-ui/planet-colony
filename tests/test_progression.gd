@@ -33,8 +33,8 @@ static func _test_data_and_ui() -> bool:
 	var t: MiniTest = MiniTest.new("Поздняя экономика: данные предметов, рецептов, таверны, feasts и UI")
 	var data: GameData = GameData.get_instance()
 	t.equal(data.item_ids().size(), 9, "9 предметов в items.json (6 прежних + 3 новых)")
-	t.equal(data.recipe_ids().size(), 22, "22 рецепта в recipes.json")
-	t.equal(data.building_ids().size(), 11, "11 зданий в buildings.json")
+	t.equal(data.recipe_ids().size(), 32, "32 рецепта в recipes.json (22 прежних + 10 обменного пункта)")
+	t.equal(data.building_ids().size(), 14, "14 зданий в buildings.json (11 прежних + склад, ратуша, обменный пункт)")
 	t.equal(data.tech_ids().size(), 13, "13 технологий в tech_tree.json")
 
 	# --- Новые предметы
@@ -143,10 +143,9 @@ static func _test_data_and_ui() -> bool:
 	t.check((fea.get("requires", []) as Array).has("cuisine"), "feasts требует cuisine")
 	t.check((fea.get("requires", []) as Array).has("scholarship"), "feasts требует scholarship")
 	var fc: Dictionary = fea.get("cost", {}) as Dictionary
-	t.near(float(fc.get("research", 0.0)), 70.0, 1e-9, "feasts: 70 research")
-	t.near(float(fc.get("food", 0.0)), 6.0, 1e-9, "feasts: 6 еды")
-	t.near(float(fc.get("meat", 0.0)), 2.0, 1e-9, "feasts: 2 мяса")
-	t.near(float(fc.get("berries", 0.0)), 4.0, 1e-9, "feasts: 4 ягоды")
+	t.check(not fc.has("research"), "feasts: research-очков в стоимости нет (только материалы)")
+	t.near(float(fc.get("food", 0.0)), 8.0, 1e-9, "feasts: 8 еды")
+	t.near(float(fc.get("berries", 0.0)), 8.0, 1e-9, "feasts: 8 ягод")
 	t.near(float(fea.get("time", 0.0)), 80.0, 1e-9, "feasts: 80 с")
 	t.near(float((fea.get("effects", {}) as Dictionary).get("tavern_joy_bonus", 0.0)), 1.5, 1e-9, "feasts: tavern_joy_bonus = 1.5")
 	for u: String in ["building:tavern", "recipe:tavern_feast", "recipe:brew_mead", "effect:tavern_joy_bonus"]:
@@ -171,13 +170,16 @@ static func _test_data_and_ui() -> bool:
 	t.check(order.find("berry_mead") < order.find("food"), "berry_mead потребляется раньше обычной еды")
 
 	# --- UI: окно строительства, панель колонии, глифы
-	t.equal((BuildMenuScript.ORDER as Array).size(), 11, "build_menu.ORDER: 11 карточек")
+	t.equal((BuildMenuScript.ORDER as Array).size(), 13, "build_menu.ORDER: 13 карточек (11 прежних + склад и обменный пункт; ратуша — только апгрейд)")
 	t.check((BuildMenuScript.ORDER as Array).has("tavern"), "tavern есть в build_menu.ORDER")
 	t.check((BuildMenuScript.TIPS as Dictionary).has("tavern"), "tavern есть в build_menu.TIPS")
 	t.check((BuildMenuScript.ICONS as Dictionary).has("tavern"), "tavern есть в build_menu.ICONS")
 	t.check((ManagementPanelScript.BUILDABLE as Array).has("tavern"), "tavern есть в ColonyManagementPanel.BUILDABLE")
 	t.check((ManagementPanelScript.SHORT_BUILDINGS as Dictionary).has("tavern"), "tavern есть в SHORT_BUILDINGS")
 	for all_b: String in data.building_ids():
+		# town_hall не строится напрямую — только улучшением склада.
+		if not bool(data.building_entry(all_b).get("buildable", true)):
+			continue
 		t.check((BuildMenuScript.ORDER as Array).has(all_b), "здание %s доступно в окне строительства" % all_b)
 	for k: Variant in BuildMenuScript.ORDER:
 		t.check((BuildMenuScript.TIPS as Dictionary).has(String(k)), "у карточки %s есть подсказка" % String(k))
@@ -197,8 +199,9 @@ static func _test_feasts_research_and_effects() -> bool:
 	var session: GameSession = TestStage5._flat_session()
 	var w: WorldState = session.world
 	var col: Colony = TestStage5._give_colony(w)
-	col.add_stock("research", 80.0)
-	col.add_stock("food", 3.0)
+	col.add_stock("research", 80.0)  # legacy-очки: не должны требоваться/списываться
+	col.add_stock("food", 5.0)
+	col.add_stock("berries", 4.0)
 	col.add_stock("meat", 2.0)
 	col.add_stock("berries", 4.0)
 	col.add_stock("wood", 20.0)
@@ -218,10 +221,10 @@ static func _test_feasts_research_and_effects() -> bool:
 	var start: Dictionary = session.commands.execute(Command.make_start_research(1, "feasts"))
 	t.check(bool(start.get("ok", false)), "feasts после cuisine+scholarship и с запасом принят в изучение")
 	t.equal(w.active_research(1), "feasts", "feasts — активное исследование")
-	t.near(col.stock_of("research"), 10.0, 1e-6, "feasts списал 70 research (80 -> 10)")
-	t.near(col.stock_of("food"), 0.0, 1e-6, "feasts списал 6 еды")
-	t.near(col.stock_of("meat"), 0.0, 1e-6, "feasts списал 2 мяса")
-	t.near(col.stock_of("berries"), 0.0, 1e-6, "feasts списал 4 ягоды")
+	t.near(col.stock_of("research"), 80.0, 1e-6, "feasts не списал research-очки (80 -> 80)")
+	t.near(col.stock_of("food"), 0.0, 1e-6, "feasts списал 8 еды")
+	t.near(col.stock_of("berries"), 0.0, 1e-6, "feasts списал 8 ягод")
+	t.near(col.stock_of("meat"), 2.0, 1e-6, "feasts не списал мясо")
 	t.near(col.stock_of("wood"), 20.0, 1e-6, "feasts не списал дерево")
 	t.check(not w.has_tech("feasts", 1), "до завершения исследования feasts ещё не изучена")
 

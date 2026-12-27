@@ -27,6 +27,9 @@ const ORDER_TRAVEL: String = "travel"
 const ORDER_MINE: String = "mine"
 ## Этап R: шахтёр несёт полный груз руды на склад колонии.
 const ORDER_HAUL: String = "haul"
+## Носильщик склада: order_cell = клетка здания-получателя, order_job = id ресурса;
+## пока carry_amount == 0 — идёт на склад за грузом, иначе несёт его в storage здания.
+const ORDER_CARRY: String = "carry"
 ## Наполнение мира: сбор ягод с переноской в руках, охота на зайца и переноска добычи.
 const ORDER_FORAGE_HAUL: String = "forage_haul"
 const ORDER_HUNT: String = "hunt"

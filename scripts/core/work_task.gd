@@ -6,6 +6,8 @@ extends RefCounted
 const CONSTRUCT: String = "construct"
 const UPGRADE: String = "upgrade"
 const FOUND: String = "found"
+## Улучшение готового здания (warehouse -> town_hall): после работы b.type_id = upgrade_to.
+const UPGRADE_BUILDING: String = "upgrade_building"
 
 var id: int = 0
 var kind: String = CONSTRUCT
@@ -20,6 +22,8 @@ var building: Building = null
 var cell: Vector2i = Vector2i.ZERO
 var work_required: float = 0.0
 var work_done: float = 0.0
+## Целевой type_id для kind == UPGRADE_BUILDING ("" — не используется).
+var upgrade_to: String = ""
 
 
 func is_complete() -> bool:

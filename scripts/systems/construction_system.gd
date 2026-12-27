@@ -89,6 +89,22 @@ func _finish_task(world: WorldState, task: WorkTask) -> void:
 			colony.stage += 1
 	elif task.kind == WorkTask.FOUND:
 		_found_colony(world, task)
+	elif task.kind == WorkTask.UPGRADE_BUILDING:
+		# Склад -> Ратуша: тип меняется на месте, id/клетка/владелец сохраняются.
+		var ub: Building = task.building
+		if ub != null and task.upgrade_to != "":
+			var be: Dictionary = _data.building_entry(task.upgrade_to)
+			ub.type_id = task.upgrade_to
+			ub.worker_slots = maxi(1, int(be.get("worker_slots", 1)))
+			ub.storage_slots = maxi(0, int(be.get("storage_slots", 1)))
+			ub.recipe_id = String(be.get("default_recipe", ""))
+			ub.recipe_progress = 0.0
+			ub.exhausted = false
+			ub.work_required = task.work_required
+		var b2: Building = task.building
+		if b2 != null:
+			b2.complete = true
+			b2.work_done = b2.work_required
 	else:
 		var b: Building = task.building
 		if b != null:

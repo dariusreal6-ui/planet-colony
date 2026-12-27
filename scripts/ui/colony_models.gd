@@ -388,6 +388,12 @@ static func _add_window(parent: Node3D, center: Vector3, size: Vector2, face: St
 
 ## Высота, на которой ставится Label3D прогресса: над самой высокой частью модели + запас.
 static func label_lift(type_id: String) -> float:
+	if type_id.find("town_hall") >= 0:
+		return 2.18
+	if type_id.find("warehouse") >= 0:
+		return 1.40
+	if type_id.find("exchange") >= 0:
+		return 1.46
 	if type_id.find("mine") >= 0:
 		return 1.88
 	if type_id.find("workshop") >= 0:
@@ -427,7 +433,16 @@ static func build_building(type_id: String, complete: bool) -> Node3D:
 	var g := Node3D.new()
 	g.name = "Building"
 	var t: String = type_id
-	if t.find("mine") >= 0:
+	if t.find("town_hall") >= 0:
+		if not complete:
+			_build_site(g, Vector2(0.96, 0.90))
+			return g
+		return build_colony_hall()
+	elif t.find("warehouse") >= 0:
+		_build_warehouse(g, complete)
+	elif t.find("exchange") >= 0:
+		_build_exchange(g, complete)
+	elif t.find("mine") >= 0:
 		_build_mine(g, complete)
 	elif t.find("workshop") >= 0:
 		_build_workshop(g, complete)
@@ -451,6 +466,62 @@ static func build_building(type_id: String, complete: bool) -> Node3D:
 		# house и любой неизвестный тип — жилой дом (обратная совместимость).
 		_build_house(g, complete)
 	return g
+
+# ---------------------------------------------------------------- склад и обменный пункт
+
+## Склад: бревенчатый амбар с двускатной крышей, воротами и ящиками у входа.
+static func _build_warehouse(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.90, 0.82))
+		return
+	_box(g, Vector3(0.90, 0.06, 0.80), Vector3(0.0, 0.03, 0.0), "stone_dark")
+	_box(g, Vector3(0.82, 0.10, 0.72), Vector3(0.0, 0.085, 0.0), "stone")
+	_box(g, Vector3(0.72, 0.40, 0.62), Vector3(0.0, 0.33, 0.0), "wood_light")
+	for i: int in range(4):
+		_box(g, Vector3(0.76, 0.032, 0.65), Vector3(0.0, 0.18 + 0.09 * float(i), 0.0), "wood_dark")
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_box(g, Vector3(0.065, 0.46, 0.065), Vector3(0.35 * sx, 0.36, 0.30 * sz), "wood_dark")
+	_prism(g, Vector3(0.96, 0.30, 0.88), Vector3(0.0, 0.70, 0.0), Vector3(0.0, 90.0, 0.0), "roof_red_dark")
+	_box(g, Vector3(0.98, 0.04, 0.07), Vector3(0.0, 0.86, 0.0), "roof_red")
+	_box(g, Vector3(0.34, 0.30, 0.045), Vector3(0.0, 0.30, 0.325), "wood_dark")
+	_box(g, Vector3(0.27, 0.24, 0.05), Vector3(0.0, 0.29, 0.335), "wood")
+	_box(g, Vector3(0.30, 0.04, 0.06), Vector3(0.0, 0.36, 0.345), "metal_dark")
+	_box(g, Vector3(0.30, 0.04, 0.06), Vector3(0.0, 0.24, 0.345), "metal_dark")
+	_box(g, Vector3(0.05, 0.10, 0.05), Vector3(0.0, 0.50, 0.34), "lamp")
+	_box(g, Vector3(0.17, 0.15, 0.16), Vector3(0.42, 0.15, 0.30), "wood_light")
+	_box(g, Vector3(0.14, 0.12, 0.13), Vector3(0.43, 0.29, 0.29), "wood")
+	_box(g, Vector3(0.16, 0.13, 0.15), Vector3(-0.43, 0.14, 0.29), "wood_light")
+	_sphere(g, 0.075, 0.15, Vector3(-0.28, 0.15, 0.34), "cream_cloth", 8, 5)
+	_sphere(g, 0.06, 0.12, Vector3(-0.16, 0.13, 0.36), "cream_cloth", 8, 5)
+
+
+## Обменный пункт: открытый прилавок с навесом, весами и золотыми монетами.
+static func _build_exchange(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.86, 0.78))
+		return
+	_box(g, Vector3(0.90, 0.05, 0.78), Vector3(0.0, 0.025, 0.0), "stone_dark")
+	_box(g, Vector3(0.82, 0.09, 0.70), Vector3(0.0, 0.08, 0.0), "stone")
+	_box(g, Vector3(0.76, 0.26, 0.34), Vector3(0.0, 0.24, 0.13), "wood_light")
+	_box(g, Vector3(0.82, 0.055, 0.40), Vector3(0.0, 0.395, 0.13), "wood_dark")
+	for sx: float in [-1.0, 1.0]:
+		_box(g, Vector3(0.055, 0.62, 0.055), Vector3(0.38 * sx, 0.52, -0.22), "wood_dark")
+		_box(g, Vector3(0.055, 0.34, 0.055), Vector3(0.38 * sx, 0.38, 0.32), "wood_dark")
+	_prism(g, Vector3(0.98, 0.24, 0.86), Vector3(0.0, 0.90, 0.02), Vector3(0.0, 90.0, 0.0), "cloth_red")
+	_box(g, Vector3(0.98, 0.05, 0.11), Vector3(0.0, 0.82, 0.02), "cream_cloth")
+	_box(g, Vector3(0.98, 0.05, 0.11), Vector3(0.0, 0.82, -0.25), "cream_cloth")
+	_box(g, Vector3(0.17, 0.11, 0.15), Vector3(-0.27, 0.48, 0.15), "wood")
+	_sphere(g, 0.045, 0.075, Vector3(0.02, 0.47, 0.15), "gold", 8, 5)
+	_sphere(g, 0.038, 0.065, Vector3(0.11, 0.46, 0.10), "gold", 8, 5)
+	_sphere(g, 0.035, 0.06, Vector3(0.13, 0.46, 0.21), "gold", 8, 5)
+	_cyl(g, 0.018, 0.018, 0.22, Vector3(0.27, 0.53, 0.14), "metal_dark", 6)
+	_box(g, Vector3(0.24, 0.025, 0.035), Vector3(0.27, 0.63, 0.14), "metal")
+	_sphere(g, 0.035, 0.05, Vector3(0.16, 0.67, 0.14), "brass", 8, 5)
+	_sphere(g, 0.035, 0.05, Vector3(0.38, 0.67, 0.14), "brass", 8, 5)
+	_box(g, Vector3(0.34, 0.15, 0.045), Vector3(0.0, 0.67, 0.40), "wood_dark")
+	_sphere(g, 0.05, 0.08, Vector3(0.0, 0.67, 0.43), "gold", 8, 5)
+
 
 # ---------------------------------------------------------------- ратуша колонии
 

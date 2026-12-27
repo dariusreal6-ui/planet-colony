@@ -93,6 +93,10 @@ static func _test_query_actions() -> bool:
 	var s: GameSession = _planet_session()
 	var w: WorldState = s.world
 	var cmds: CommandProcessor = s.commands
+	# Новый старт пустой: для проверки доступности «Основать» явно выдаём ресурсы.
+	for cq: Colony in w.colonies_of(1):
+		cq.add_stock("wood", 50.0)
+		cq.add_stock("iron", 20.0)
 
 	# Пустой сектор без владельца: «Основать поселение» и «Разведать».
 	var far: int = _free_sector(w, 2)
@@ -172,6 +176,9 @@ static func _test_found_settlement() -> bool:
 	var far: int = _free_sector(w, 2)
 	t.check(far >= 0, "есть свободный сектор для основания")
 	var sp: Stockpile = w.stockpiles_of(1)[0]
+	# Новый старт: 0 ресурсов; явно выдаём запас, чтобы проверить отказ/успех основания.
+	sp.stock["wood"] = 100.0
+	sp.stock["iron"] = 50.0
 	var saved_wood: float = sp.stock_of("wood")
 	var saved_iron: float = sp.stock_of("iron")
 	sp.stock["wood"] = 0.0
@@ -423,6 +430,9 @@ static func _test_determinism() -> bool:
 	var far_a: int = _free_sector(a.world, 2)
 	var col_a: Colony = a.world.colonies_of(1)[0]
 	var col_b: Colony = b.world.colonies_of(1)[0]
+	for cg: Colony in [col_a, col_b]:
+		cg.add_stock("wood", 100.0)
+		cg.add_stock("iron", 50.0)
 	a.commands.enqueue(Command.make_explore(1, far_a))
 	b.commands.enqueue(Command.make_explore(1, far_a))
 	a.commands.enqueue(Command.make_rename_settlement(1, col_a.id, "Одинаково"))

@@ -10,7 +10,7 @@ signal closed
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
-const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "hunter_hut", "smelter", "tailor", "cookhouse", "tavern", "research_center", "mine"]
+const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "hunter_hut", "smelter", "tailor", "cookhouse", "tavern", "research_center", "mine", "warehouse", "exchange"]
 const ICONS: Dictionary = {
 	"house": "icon_skill_construction",
 	"farm": "icon_skill_farming",
@@ -23,23 +23,28 @@ const ICONS: Dictionary = {
 	"tailor": "icon_skill_crafting",
 	"cookhouse": "icon_skill_cooking",
 	"tavern": "icon_skill_cooking",
+	"warehouse": "icon_skill_construction",
+	"exchange": "icon_skill_crafting",
 }
 const TIPS: Dictionary = {
 	"house": "Жильё для колонистов: +4 места. Доступно с самого начала.",
 	"farm": "Растит еду на складе. Работники с приоритетом «Растения» подключатся сами.",
 	"workshop": "Доски, железные слитки, а после «Кузнечного дела» — меч и броня.",
 	"sawmill": "Пилорама: 2 дерева -> 2 доски. Нужна технология «Лесоводство». Лесорубы несут дерево сюда.",
-	"research_center": "Учёные производят очки исследований для древа технологий.",
-	"mine": "Добывает железо, металлы или уголь на гексе с рудой. Ставится только на рудный гекс.",
+	"research_center": "Учёные ведут исследования из очереди (древо технологий). Клик по шкале вверху открывает древо.",
+	"mine": "Добывает железо, металлы, уголь или золото на гексе с рудой. Ставится только на рудный гекс.",
 	"hunter_hut": "Сюда охотники несут мясо и шкуры. 2 мяса -> 3 еды; 2 шкуры -> 1 кожа. Нужна технология «Охота».",
 	"smelter": "Плавильня: 2 железа + 1 уголь -> 2 железных слитка за 4.5 с. Вдвое выгоднее мастерской; уголь — топливо. Нужна «Металлургия».",
 	"tailor": "Кожевенная мастерская: 3 кожи + 1 доска -> одежда (+2 брони, +5% работы); 1 кожа -> перчатки (+10% работы). Нужно «Кожевенное дело».",
 	"cookhouse": "Поварня: 2 ягоды + 2 мяса -> 5 еды; 1 мясо -> 2 еды; 3 ягоды -> 2 еды. Нужна «Кулинария».",
 	"tavern": "Таверна: 3 еды + 2 мяса + 2 ягоды -> 2 сытных жарких; 3 ягоды + 1 еда -> медовуха. Блюда сытнее и дают радость. Нужно «Пиршество».",
+	"warehouse": "Склад колонии — бесплатно на старте. 3 слота носильщиков; его можно улучшить до Ратуши. Склад теперь отдельным окном внизу.",
+	"exchange": "Обменный пункт: продаёт излишки и покупает нужное за золото. Рецепты — в карточке здания.",
+	"town_hall": "Ратуша — улучшение склада; отдельно не строится.",
 }
 const TIME_SUFFIX: String = " с"
 ## Короткие заголовки для узких карточек сетки 5×2 (полное название не влезает в две строки).
-const SHORT_TITLES: Dictionary = {"research_center": "Исслед. центр"}
+const SHORT_TITLES: Dictionary = {"research_center": "Исслед. центр", "warehouse": "Склад", "exchange": "Обменный пункт"}
 
 var screen = null
 var session: GameSession = null
@@ -117,7 +122,8 @@ func _build() -> void:
 	stock_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0d1e28"), HudFx.C_BORDER, 9, 12, 7, 0))
 	head.add_child(stock_chip)
-	_stock_label = UiTheme.label("Склад: —", 13, HudFx.C_MINT)
+	# Склад-здание теперь бесплатно на старте; список ресурсов — в отдельном окне «Склад».
+	_stock_label = UiTheme.label("Склад — бесплатно", 13, HudFx.C_MINT)
 	stock_chip.add_child(_stock_label)
 
 	_close_btn = Button.new()
@@ -150,7 +156,7 @@ func _build() -> void:
 	_grid.add_theme_constant_override("v_separation", 12)
 	grid_scroll.add_child(_grid)
 
-	for type_id: String in ORDER:
+	for type_id: String in _build_order():
 		_make_card(type_id)
 
 	# ---------------- Нижняя строка
@@ -159,6 +165,37 @@ func _build() -> void:
 	_notice_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_notice_label.custom_minimum_size = Vector2(600, 18)
 	col.add_child(_notice_label)
+
+
+## Список для стройки: базовый порядок + все новые data-driven здания, кроме
+## недоступных к постройке (town_hall строится только улучшением склада).
+func _build_order() -> Array[String]:
+	var out: Array[String] = []
+	# Новый старт (v13): «Склад» — бесплатно и первым в списке; «Обменный пункт» — рядом.
+	for first: String in ["warehouse", "exchange"]:
+		if _is_buildable(first) and not out.has(first):
+			out.append(first)
+	for t: String in ORDER:
+		if _is_buildable(t) and not out.has(t):
+			out.append(t)
+	if data != null:
+		for t2: String in data.building_ids():
+			if out.has(t2) or t2 == "town_hall":
+				continue
+			if _is_buildable(t2):
+				out.append(t2)
+	return out
+
+
+func _is_buildable(type_id: String) -> bool:
+	if data == null:
+		return false
+	var e: Dictionary = data.building_entry(type_id)
+	if e.is_empty():
+		return false
+	if e.has("buildable") and not bool(e.get("buildable", true)):
+		return false
+	return true
 
 
 func _make_card(type_id: String) -> void:
@@ -403,14 +440,11 @@ func refresh(world: WorldState, sector_id: int, player_id: int = 1) -> void:
 		return
 	var colony: Colony = _colony_in_sector(world)
 	if colony == null:
-		_stock_label.text = "Склад: колония не найдена"
+		_stock_label.text = "Склад — бесплатно"
 	else:
-		var stock_parts: PackedStringArray = PackedStringArray()
-		for rid: String in ["wood", "iron", "planks"]:
-			stock_parts.append("%s %.0f" % [String(data.resource_entry(rid).get("title", rid)).to_lower(), colony.stock_of(rid)])
-		_stock_label.text = "Склад: " + " · ".join(stock_parts)
+		_stock_label.text = "Склад — бесплатно"
 
-	for type_id: String in ORDER:
+	for type_id: String in _build_order():
 		if not _cards.has(type_id):
 			continue
 		var entry: Dictionary = data.building_entry(type_id)

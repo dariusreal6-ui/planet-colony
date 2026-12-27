@@ -800,6 +800,11 @@ static func _test_occupancy() -> bool:
 	# 3. FOUND_SETTLEMENT переносит основателя: старая клетка свободна, новая занята им.
 	var session: GameSession = GameSession.new(SEED_A, data, [])
 	var w3: WorldState = session.world
+	# Новый старт: склад пуст, поэтому для проверки механики FOUND_SETTLEMENT
+	# явно выдаём ресурсы (сама механика не менялась).
+	for c_start: Colony in w3.colonies_of(1):
+		c_start.add_stock("wood", 100.0)
+		c_start.add_stock("iron", 50.0)
 	var far: int = -1
 	for sec: Sector in w3.planet.sectors:
 		if w3.colony_in_sector(sec.id) != null or sec.owner != 0:

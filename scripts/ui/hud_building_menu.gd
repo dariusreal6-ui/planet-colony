@@ -11,6 +11,9 @@ signal demolish_requested(building_id: int)
 signal stop_requested(building_id: int)
 signal colonist_selected(unit_id: int)
 signal eject_requested(unit_id: int)
+signal recipe_requested(building_id: int, recipe_id: String)
+signal research_action_requested(action: String, tech_id: String)
+signal tech_tree_requested
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
@@ -27,6 +30,14 @@ const CYAN_STOPS: Array = [Color("#2f9fe6"), Color("#93e7ff")]
 const GREEN_STOPS: Array = [Color("#2c9a59"), Color("#8ff0a8")]
 const BLUE_STOPS: Array = [Color("#4f7fd8"), Color("#9fd0ff")]
 const MINT_STOPS: Array = [Color("#2f8f5c"), Color("#a4efb5")]
+const SHORT_RES: Dictionary = {
+	"wood": "дерево", "planks": "доски", "iron": "железо", "iron_ingot": "слитки", "metal": "металлы",
+	"coal": "уголь", "gold": "золото", "food": "еда", "berries": "ягоды", "meat": "мясо", "hides": "шкуры",
+	"leather": "кожа", "leather_clothes": "одежда", "leather_gloves": "перчатки", "work_boots": "ботинки",
+	"iron_sword": "меч", "iron_armor": "броня", "pickaxe": "кирка", "wood_axe": "топор",
+	"mining_helmet": "шахт. шлем", "iron_helmet": "жел. шлем", "hearty_meal": "жаркое", "berry_mead": "медовуха",
+}
+const SHORT_TITLE_PREFIXES: Array[String] = ["Выковать ", "Сшить ", "Сварить ", "Приготовить ", "Запечь ", "Вырастить ", "Изготовить ", "Создать ", "Продать ", "Купить ", "Обменять "]
 
 var session: GameSession = null
 var data: GameData = null
@@ -45,6 +56,19 @@ var _slots_row: HBoxContainer = null
 var _slot_widgets: Array[Dictionary] = []
 var _slot_units: Array[int] = []
 var _slots_sig: String = ""
+var _recipe_box: VBoxContainer = null
+var _recipe_caption: Label = null
+var _recipes_scroll: ScrollContainer = null
+var _recipes_list: VBoxContainer = null
+var _recipe_details: Label = null
+var _recipe_buttons: Dictionary = {}
+var _recipes_sig: String = ""
+var _research_box: VBoxContainer = null
+var _research_scroll: ScrollContainer = null
+var _research_list: VBoxContainer = null
+var _research_empty: Label = null
+var _research_rows: Dictionary = {}
+var _research_sig: String = ""
 var _bar_box: VBoxContainer = null
 var _bar_caption: Label = null
 var _bar: Control = null
@@ -145,6 +169,57 @@ func _build() -> void:
 	_slots_row.add_theme_constant_override("separation", 8)
 	col.add_child(_slots_row)
 
+	# --- Рецепты (только в окне выбранного здания; для мастерской/фермы/лесопилки/...).
+	_recipe_box = VBoxContainer.new()
+	_recipe_box.add_theme_constant_override("separation", 2)
+	col.add_child(_recipe_box)
+	_recipe_caption = UiTheme.label("РЕЦЕПТ", 11, HudFx.C_MINT_DIM)
+	_recipe_box.add_child(_recipe_caption)
+	_recipes_scroll = ScrollContainer.new()
+	_recipes_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_recipes_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_recipes_scroll.custom_minimum_size = Vector2(0, 0)
+	_recipes_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_recipe_box.add_child(_recipes_scroll)
+	_recipes_list = VBoxContainer.new()
+	_recipes_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_recipes_list.add_theme_constant_override("separation", 2)
+	_recipes_scroll.add_child(_recipes_list)
+	_recipe_details = UiTheme.label("", 11, HudFx.C_DIM)
+	_recipe_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_recipe_details.custom_minimum_size = Vector2(0, 0)
+	_recipe_details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_recipe_box.add_child(_recipe_details)
+
+	# --- Очередь исследований (только для исследовательского центра).
+	_research_box = VBoxContainer.new()
+	_research_box.add_theme_constant_override("separation", 3)
+	col.add_child(_research_box)
+	var rhead: Label = UiTheme.label("ОЧЕРЕДЬ ИССЛЕДОВАНИЙ", 11, HudFx.C_MINT_DIM)
+	_research_box.add_child(rhead)
+	_research_empty = UiTheme.label("Очередь пуста — выберите технологию в древе.", 11, HudFx.C_DIM)
+	_research_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_research_box.add_child(_research_empty)
+	_research_scroll = ScrollContainer.new()
+	_research_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_research_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_research_scroll.custom_minimum_size = Vector2(0, 0)
+	_research_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_research_box.add_child(_research_scroll)
+	_research_list = VBoxContainer.new()
+	_research_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_research_list.add_theme_constant_override("separation", 3)
+	_research_scroll.add_child(_research_list)
+	var rbtns: HBoxContainer = HBoxContainer.new()
+	rbtns.add_theme_constant_override("separation", 6)
+	_research_box.add_child(rbtns)
+	var add_btn: Button = _action_button("Добавить технологию…", "Открыть древо технологий и добавить технологию в очередь")
+	add_btn.pressed.connect(func() -> void: tech_tree_requested.emit())
+	rbtns.add_child(add_btn)
+	var tree_open_btn: Button = _action_button("Открыть древо", "Открыть древо технологий (очередь, зависимости, стоимость в материалах)")
+	tree_open_btn.pressed.connect(func() -> void: tech_tree_requested.emit())
+	rbtns.add_child(tree_open_btn)
+
 	# --- Широкая шкала прогресса/заполненности.
 	_bar_box = VBoxContainer.new()
 	_bar_box.add_theme_constant_override("separation", 2)
@@ -157,12 +232,7 @@ func _build() -> void:
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar_box.add_child(_bar)
 
-	# --- Склад колонии (перенесён из верхнего HUD сюда).
-	_stock_label = UiTheme.label("", 11, HudFx.C_DIM)
-	_stock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_stock_label.custom_minimum_size = Vector2(0, 0)
-	_stock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(_stock_label)
+	# Склад в карточке здания не показываем (v13): он в отдельном окне «Склад».
 
 	# --- Кнопки действий.
 	var btns: HBoxContainer = HBoxContainer.new()
@@ -300,6 +370,10 @@ func _assigned_units(b: Building) -> Array[Unit]:
 		var u: Unit = session.world.units[key] as Unit
 		if u == null or u.owner != player_id or not u.is_colonist() or u.is_dead():
 			continue
+		if b.type_id == "warehouse" or b.type_id == "town_hall":
+			if String(u.order_kind) == "carry" and u.colony_id == b.colony_id:
+				out.append(u)
+			continue
 		var involves: bool = inside.has(u.id) or u.order_task_id == b.id
 		if not involves and u.order_cell == b.cell:
 			involves = [Unit.ORDER_BUILD, Unit.ORDER_MINE, Unit.ORDER_PRODUCE, Unit.ORDER_HAUL, Unit.ORDER_SLEEP, Unit.ORDER_GATHER, Unit.ORDER_REST].has(u.order_kind)
@@ -342,6 +416,11 @@ func _bar_info(b: Building, workers: Array[Unit]) -> Dictionary:
 		return {"frac": fc, "caption": "Стройка · %d%%" % clampi(roundi(fc * 100.0), 0, 100), "stops": CYAN_STOPS}
 	if b.exhausted:
 		return {}
+	if b.type_id == "warehouse" or b.type_id == "town_hall":
+		var cap_w: int = maxi(1, b.worker_slots)
+		if session.world.get_colony(b.colony_id) != null and session.world.get_colony(b.colony_id).has_method("carrier_slots_total"):
+			cap_w = maxi(1, int(session.world.get_colony(b.colony_id).call("carrier_slots_total")))
+		return {"frac": clampf(float(workers.size()) / float(cap_w), 0.0, 1.0), "caption": "Носильщики · %d / %d" % [workers.size(), cap_w], "stops": MINT_STOPS}
 	if b.type_id == "mine":
 		var fm: float = clampf(b.recipe_progress, 0.0, 1.0)
 		return {"frac": fm, "caption": "Добыча · %d%%" % clampi(roundi(fm * 100.0), 0, 100), "stops": GREEN_STOPS}
@@ -393,6 +472,15 @@ func _stat_lines(b: Building, workers: Array[Unit]) -> Array[String]:
 			lines.append("Цикл добычи: %d%%" % clampi(roundi(clampf(b.recipe_progress, 0.0, 0.999) * 100.0), 0, 100))
 		lines.append("Работники: %d / %d" % [workers.size(), maxi(1, b.worker_slots)])
 		return lines
+	if b.type_id == "warehouse" or b.type_id == "town_hall":
+		var cap_w: int = maxi(1, b.worker_slots)
+		var col_w: Colony = session.world.get_colony(b.colony_id)
+		if col_w != null and col_w.has_method("carrier_slots_total"):
+			cap_w = maxi(1, int(col_w.call("carrier_slots_total")))
+		lines.append("Носильщики: %d / %d" % [workers.size(), cap_w])
+		lines.append("Слотов переноса: %d" % cap_w)
+		lines.append("Назначение: приоритет «Перенос» (haul = 4) в окне «Склад»")
+		return lines
 	if b.type_id == "house":
 		var cap: int = int((entry.get("provides", {}) as Dictionary).get("housing", 0))
 		lines.append("Жильцы: %d / %d" % [_residents_count(b), cap])
@@ -411,7 +499,7 @@ func _stat_lines(b: Building, workers: Array[Unit]) -> Array[String]:
 			lines.append("Исследование не выбрано")
 		lines.append("Работники: %d / %d" % [workers.size(), maxi(1, b.worker_slots)])
 		return lines
-	# farm / workshop: рецепт, прогресс, склад.
+	# farm / workshop / прочие производства: рецепт и прогресс (склад — в отдельном окне).
 	var recipe: Dictionary = data.recipe_entry(b.recipe_id) if b.recipe_id != "" else {}
 	if recipe.is_empty():
 		lines.append("Рецепт не выбран")
@@ -419,13 +507,6 @@ func _stat_lines(b: Building, workers: Array[Unit]) -> Array[String]:
 		var need: float = maxf(float(recipe.get("time", 1.0)), 0.001)
 		lines.append("Рецепт: «%s»" % String(recipe.get("title", b.recipe_id)))
 		lines.append("Прогресс: %d%%" % clampi(roundi(b.recipe_progress / need * 100.0), 0, 100))
-	if b.storage.is_empty():
-		lines.append("Склад: пусто")
-	else:
-		var parts: PackedStringArray = PackedStringArray()
-		for rid: Variant in b.storage.keys():
-			parts.append("%s %.0f" % [String(data.resource_entry(String(rid)).get("title", rid)), float(b.storage[rid])])
-		lines.append("Склад: " + ", ".join(parts))
 	lines.append("Работники: %d / %d" % [workers.size(), maxi(1, b.worker_slots)])
 	return lines
 
@@ -453,7 +534,9 @@ func refresh(building: Building) -> void:
 			# устаревший idle_reason «no recipe/no worker» — статус считаем по работникам.
 			st = "работает" if not workers.is_empty() else "простаивает"
 		elif b.type_id == "research_center":
-			st = "работает" if session.world.active_research(player_id) != "" else "простаивает"
+			st = "работает" if (session.world.active_research(player_id) != "" and not workers.is_empty()) else "простаивает"
+		elif b.type_id == "warehouse" or b.type_id == "town_hall":
+			st = "работает" if not workers.is_empty() else "простаивает"
 		elif b.idle_reason == "no worker" and not workers.is_empty():
 			st = "работает"
 	var st_text: String = st.capitalize()
@@ -490,21 +573,269 @@ func refresh(building: Building) -> void:
 		var fv: float = float(info.get("frac", 0.0))
 		if absf(float(_bar.get("value")) - fv) > 0.0005:
 			_bar.set("value", fv)
-	# Склад колонии.
-	var colony: Colony = session.world.get_colony(b.colony_id)
-	var stock_text: String = "Склад колонии: "
-	if colony != null:
-		stock_text += "дерево %.0f · железо %.0f · металлы %.0f · доски %.0f" % [colony.stock_of("wood"), colony.stock_of("iron"), colony.stock_of("metal"), colony.stock_of("planks")]
-	else:
-		stock_text += "—"
-	if _stock_label.text != stock_text:
-		_stock_label.text = stock_text
+	# Рецепты (выбор в окне выбранного здания) / очередь исследований.
+	_update_recipe_section(b)
+	_update_research_section(b)
 	# Кнопки/подтверждение сноса.
 	_update_buttons(b, workers)
 	# Авторазмер по содержимому (позицию не сбрасываем).
 	var min_sz: Vector2 = get_combined_minimum_size()
 	if absf(size.x - min_sz.x) > 0.5 or absf(size.y - min_sz.y) > 0.5:
 		size = Vector2(maxf(CARD_W, min_sz.x), min_sz.y)
+
+
+func _fmt_num(v: float) -> String:
+	if absf(v - roundf(v)) < 0.001:
+		return str(roundi(v))
+	return "%.1f" % v
+
+
+func _amounts_text(d: Dictionary) -> String:
+	if d.is_empty():
+		return "—"
+	var parts: PackedStringArray = PackedStringArray()
+	var keys: Array = d.keys()
+	keys.sort()
+	for key: Variant in keys:
+		var rid: String = String(key)
+		parts.append("%s %s" % [_fmt_num(float(d[key])), String(data.resource_entry(rid).get("title", rid)).to_lower()])
+	return ", ".join(parts)
+
+
+func _req_text(recipe: Dictionary) -> String:
+	var bits: PackedStringArray = PackedStringArray()
+	var tech: String = String(recipe.get("requires_tech", ""))
+	if tech != "":
+		var known: bool = session.world.has_tech(tech, player_id)
+		bits.append(("технология «%s»" % String(data.tech_entry(tech).get("title", tech))) if known else ("нужна технология «%s»" % String(data.tech_entry(tech).get("title", tech))))
+	var skill: String = String(data.requires_skill(recipe))
+	if skill != "":
+		bits.append("навык «%s»" % String(data.skill_entry(skill).get("title", skill)))
+	if bits.is_empty():
+		return "без требований"
+	return "; ".join(bits)
+
+
+func _recipe_available(recipe: Dictionary) -> bool:
+	var tech: String = String(recipe.get("requires_tech", ""))
+	if tech == "":
+		return true
+	return session.world.has_tech(tech, player_id)
+
+
+func _recipe_row_text(recipe: Dictionary, rid: String, unlocked: bool) -> String:
+	var title: String = _short_title(String(recipe.get("title", rid)))
+	if not unlocked:
+		# Закрытый рецепт: без времени (оно есть в подробностях/тултипе) — помещается «закрыто».
+		return "%s · %s → %s · закрыто" % [title, _amounts_short(recipe.get("input", {}) as Dictionary), _amounts_short(recipe.get("output", {}) as Dictionary)]
+	return "%s · %s → %s · %.0f с" % [title, _amounts_short(recipe.get("input", {}) as Dictionary), _amounts_short(recipe.get("output", {}) as Dictionary), float(recipe.get("time", 0.0))]
+
+
+func _short_title(title: String) -> String:
+	for pref: String in SHORT_TITLE_PREFIXES:
+		if title.begins_with(pref):
+			return title.trim_prefix(pref)
+	return title
+
+
+func _amounts_short(d: Dictionary) -> String:
+	if d.is_empty():
+		return "—"
+	var parts: PackedStringArray = PackedStringArray()
+	var keys: Array = d.keys()
+	keys.sort()
+	for key: Variant in keys:
+		var rid: String = String(key)
+		parts.append("%s %s" % [_fmt_num(float(d[key])), String(SHORT_RES.get(rid, String(data.resource_entry(rid).get("title", rid)).to_lower()))])
+	return ", ".join(parts)
+
+
+func _recipe_detail_text(recipe: Dictionary, unlocked: bool) -> String:
+	if recipe.is_empty():
+		return ""
+	var head: String = "%s: %s → %s · %.0f с" % [String(recipe.get("title", "")), _amounts_text(recipe.get("input", {}) as Dictionary), _amounts_text(recipe.get("output", {}) as Dictionary), float(recipe.get("time", 0.0))]
+	var tail: String = "Требования: %s · %s" % [_req_text(recipe), ("доступно" if unlocked else "закрыто")]
+	return head + "\n" + tail
+
+
+func _update_recipe_section(b: Building) -> void:
+	var rids: Array = []
+	if b.complete and b.type_id != "research_center" and b.type_id != "mine":
+		rids = data.recipes_for_building(b.type_id)
+	_recipe_box.visible = not rids.is_empty()
+	if rids.is_empty():
+		_recipes_sig = ""
+		return
+	var current: String = b.recipe_id
+	if current == "":
+		current = String(data.building_entry(b.type_id).get("default_recipe", ""))
+	var unlocked_flags: Array = []
+	for rid0: Variant in rids:
+		unlocked_flags.append(_recipe_available(data.recipe_entry(String(rid0))))
+	var sig: String = "%d|%s|%s" % [b.id, current, str(unlocked_flags)]
+	if sig != _recipes_sig:
+		_recipes_sig = sig
+		# Порядок: текущий рецепт → остальные доступные → закрытые (алфавит внутри групп).
+		var ordered: Array = []
+		if rids.has(current):
+			ordered.append(current)
+		for rid1: Variant in rids:
+			if String(rid1) != current and _recipe_available(data.recipe_entry(String(rid1))):
+				ordered.append(rid1)
+		for rid2: Variant in rids:
+			if String(rid2) != current and not _recipe_available(data.recipe_entry(String(rid2))):
+				ordered.append(rid2)
+		_rebuild_recipes(ordered, current)
+		_recipes_scroll.custom_minimum_size = Vector2(0, minf(float(rids.size()) * 25.0 + float(maxi(0, rids.size() - 1)) * 2.0, 146.0))
+		_recipes_scroll.scroll_vertical = 0
+		_recipes_scroll.call_deferred("set", "scroll_vertical", 0)
+	var shown: String = current
+	if not rids.has(shown):
+		shown = String(rids[0])
+	var rec: Dictionary = data.recipe_entry(shown)
+	var unlocked: bool = _recipe_available(rec)
+	var detail: String = _recipe_detail_text(rec, unlocked) if rec != null and not rec.is_empty() else ""
+	if _recipe_details.text != detail:
+		_recipe_details.text = detail
+		_recipe_details.add_theme_color_override("font_color", HudFx.C_DIM if unlocked else UiTheme.WARN)
+
+
+func _rebuild_recipes(rids: Array, current: String) -> void:
+	for ch: Node in _recipes_list.get_children():
+		_recipes_list.remove_child(ch)
+		ch.queue_free()
+	_recipe_buttons.clear()
+	for rid0: Variant in rids:
+		var rid: String = String(rid0)
+		var rec: Dictionary = data.recipe_entry(rid)
+		var unlocked: bool = _recipe_available(rec)
+		var btn: Button = Button.new()
+		btn.toggle_mode = true
+		btn.button_pressed = rid == current
+		btn.disabled = not unlocked
+		btn.text = _recipe_row_text(rec, rid, unlocked)
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(0, 25)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.tooltip_text = _recipe_detail_text(rec, unlocked)
+		HudFx.outline_button(btn, 11)
+		HudFx.wire_button(btn)
+		btn.pressed.connect(_on_recipe_button.bind(rid))
+		_recipes_list.add_child(btn)
+		_recipe_buttons[rid] = btn
+
+
+func _on_recipe_button(rid: String) -> void:
+	recipe_requested.emit(_building_id, rid)
+
+
+func _update_research_section(b: Building) -> void:
+	var is_research: bool = b.complete and b.type_id == "research_center"
+	_research_box.visible = is_research
+	if not is_research:
+		_research_sig = ""
+		return
+	var q: Array = []
+	if session.world.has_method("get_research_queue"):
+		q = session.world.call("get_research_queue", player_id) as Array
+	elif session.world.active_research(player_id) != "":
+		q = [session.world.active_research(player_id)]
+	var sig: String = "%d|%s" % [b.id, str(q)]
+	if sig != _research_sig:
+		_research_sig = sig
+		_rebuild_research_rows(q)
+		_research_scroll.custom_minimum_size = Vector2(0, minf(float(q.size()) * 40.0, 140.0)) if not q.is_empty() else Vector2(0, 0)
+	_research_empty.visible = q.is_empty()
+	_research_scroll.visible = not q.is_empty()
+	# Обновить прогресс активной технологии в уже построенных строках.
+	for tid0: Variant in _research_rows.keys():
+		var tid: String = String(tid0)
+		var row: Dictionary = _research_rows[tid] as Dictionary
+		var status: Label = row.get("status") as Label
+		if status == null:
+			continue
+		var idx: int = int(row.get("index", 0))
+		if idx == 0:
+			var need: float = maxf(float(data.tech_entry(tid).get("time", 60.0)), 0.001)
+			var frac: float = 0.0
+			if session.world.has_method("research_progress_frac"):
+				frac = float(session.world.call("research_progress_frac", player_id, tid))
+			else:
+				frac = clampf(session.world.research_progress(player_id, tid) / need, 0.0, 1.0)
+			var st_text: String = "Активно · %d%%" % clampi(roundi(frac * 100.0), 1, 100)
+			if status.text != st_text:
+				status.text = st_text
+			status.add_theme_color_override("font_color", HudFx.C_MINT)
+		else:
+			var q_text: String = "В очереди · следующая" if idx == 1 else ("В очереди · %d-я" % (idx + 1))
+			if status.text != q_text:
+				status.text = q_text
+			status.add_theme_color_override("font_color", HudFx.C_DIM)
+
+
+func _rebuild_research_rows(q: Array) -> void:
+	for ch: Node in _research_list.get_children():
+		_research_list.remove_child(ch)
+		ch.queue_free()
+	_research_rows.clear()
+	for i: int in range(q.size()):
+		var tid: String = String(q[i])
+		var entry: Dictionary = data.tech_entry(tid)
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		_research_list.add_child(row)
+		var info: VBoxContainer = VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 0)
+		row.add_child(info)
+		var title: Label = UiTheme.label(String(entry.get("title", tid)), 12, HudFx.C_TEXT)
+		title.clip_text = true
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info.add_child(title)
+		var status: Label = UiTheme.label("", 11, HudFx.C_DIM)
+		status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info.add_child(status)
+		var btns: HBoxContainer = HBoxContainer.new()
+		btns.add_theme_constant_override("separation", 3)
+		btns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(btns)
+		if i == 0:
+			var cancel_btn: Button = _mini_button("Отменить", 62.0, "Отменить исследование и убрать из очереди (материалы вернутся на склад)")
+			cancel_btn.pressed.connect(_on_research_action.bind("cancel", tid))
+			btns.add_child(cancel_btn)
+		else:
+			var up_btn: Button = _mini_button("↑", 24.0, "Выше в очереди")
+			up_btn.pressed.connect(_on_research_action.bind("up", tid))
+			btns.add_child(up_btn)
+			var down_btn: Button = _mini_button("↓", 24.0, "Ниже в очереди")
+			down_btn.disabled = i >= q.size() - 1
+			down_btn.pressed.connect(_on_research_action.bind("down", tid))
+			btns.add_child(down_btn)
+			var remove_btn: Button = _mini_button("Убрать", 54.0, "Убрать из очереди (материалы вернутся на склад)")
+			remove_btn.pressed.connect(_on_research_action.bind("cancel", tid))
+			btns.add_child(remove_btn)
+		_research_rows[tid] = {"status": status, "index": i, "title": title}
+
+
+func _mini_button(text_value: String, width: float, tip: String) -> Button:
+	var b: Button = Button.new()
+	b.text = text_value
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(width, 24)
+	b.add_theme_font_size_override("font_size", 11)
+	HudFx.outline_button(b, 11)
+	HudFx.wire_button(b)
+	return b
+
+
+func _on_research_action(action: String, tid: String) -> void:
+	research_action_requested.emit(action, tid)
 
 
 func _update_buttons(b: Building, workers: Array[Unit]) -> void:

@@ -16,6 +16,7 @@ const HudResearchBar = preload("res://scripts/ui/hud_research_bar.gd")
 const HudTimeSquares = preload("res://scripts/ui/hud_time_squares.gd")
 const HudGearButton = preload("res://scripts/ui/hud_gear_button.gd")
 const HudMapButton = preload("res://scripts/ui/hud_map_button.gd")
+const HudResourceStrip = preload("res://scripts/ui/hud_resource_strip.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var session: GameSession = null
@@ -31,6 +32,8 @@ var tree_btn: Button = null
 var time_panel: Control = null
 var left_card: PanelContainer = null
 var settings_btn: Button = null
+## Панель ресурсов HUD: еда / золото / колонисты (иконки кодом, тултип запас+прирост).
+var resource_strip: Control = null
 ## Скрытая совместимая кнопка с текстом «Карта» (старый test_ui собирает тексты кнопок).
 var map_compat_btn: Button = null
 
@@ -126,6 +129,20 @@ func _build() -> void:
 	stock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	date_col.add_child(stock_label)
 
+	# ---------------- Панель ресурсов HUD (v13): еда, золото, колонисты.
+	# Компактно, сразу справа от даты; шкала исследования — по центру (x≈494..786).
+	resource_strip = HudResourceStrip.new()
+	resource_strip.anchor_left = 0.0
+	resource_strip.anchor_right = 0.0
+	resource_strip.anchor_top = 0.0
+	resource_strip.anchor_bottom = 0.0
+	resource_strip.offset_left = 308.0
+	resource_strip.offset_right = 480.0
+	resource_strip.offset_top = 13.0
+	resource_strip.offset_bottom = 43.0
+	resource_strip.setup(session, data)
+	host.add_child(resource_strip)
+
 	# ---------------- Центр: шкала исследования + «Древо» (≈x453..827), без общей рамки
 	var center: HBoxContainer = HBoxContainer.new()
 	center.anchor_left = 0.5
@@ -148,15 +165,15 @@ func _build() -> void:
 	research_bar.open_requested.connect(func() -> void: tech_tree_requested.emit())
 	center.add_child(research_bar)
 
+	# «Древо» как отдельная кнопка убрано из HUD (v13): шкала исследования сама
+	# кликабельна и открывает древо, кнопка «Технологии» внизу — тоже. Скрытая
+	# совместимая кнопка остаётся только для старых тестов/поиска текста.
 	tree_btn = Button.new()
 	tree_btn.text = "Древо"
-	tree_btn.custom_minimum_size = Vector2(76, 36)
-	tree_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tree_btn.tooltip_text = "Открыть древо технологий (узлы, зависимости, прогресс)"
-	HudFx.outline_button(tree_btn, 13)
-	HudFx.wire_button(tree_btn)
-	tree_btn.pressed.connect(func() -> void: tech_tree_requested.emit())
-	center.add_child(tree_btn)
+	tree_btn.visible = false
+	tree_btn.focus_mode = Control.FOCUS_NONE
+	tree_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	host.add_child(tree_btn)
 
 	# ---------------- Справа: квадраты времени/дат ровно в зоне x1050..1260, y25..61
 	time_panel = HudTimeSquares.new()

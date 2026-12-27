@@ -84,6 +84,9 @@ static func generate(p_seed: int, data: GameData, settings: WorldGenSettings = n
 		_generate_berries(s, DetRng.new(WorldState.fnv1a_32("%d|berries|%d" % [p_seed, s.id])), data, cap_cell)
 	for s: Sector in planet.sectors:
 		_generate_dens(planet, s, data)
+	# 4c) Золотые жилы — отдельный слой (не меняет потоки остальных ресурсов/нор).
+	for s: Sector in planet.sectors:
+		_generate_gold_veins(s, DetRng.new(WorldState.fnv1a_32("%d|gold|%d" % [p_seed, s.id])), data, planet.capital_cell, settings)
 
 	# 5) base_resources должны отражать фактическое содержимое клеток
 	#    (столица могла очистить клетку с ресурсом), поэтому пересчитываем после шага 4.
@@ -208,9 +211,9 @@ static func _fill_sector(sector: Sector, rng: DetRng, data: GameData, settings: 
 		if not c.passable:
 			continue
 		for res_id: String in res_ids:
-			# Ягоды — отдельный слой WildlifeSystem/PlanetGenerator._generate_berries:
-			# их плотность и лимит задаёт wildlife.json, а не настройки рудных ресурсов.
-			if res_id == "berries":
+			# Ягоды — отдельный слой WildlifeSystem/_generate_berries, золото — _generate_gold_veins:
+			# их плотность/лимит задаёт wildlife.json и config.generation, а не общий цикл.
+			if res_id == "berries" or res_id == "gold":
 				continue
 			var entry: Dictionary = data.resource_entry(res_id)
 			var allowed: Array = entry.get("terrain", []) as Array
@@ -286,6 +289,74 @@ static func _generate_berries(sector: Sector, rng: DetRng, data: GameData, cap_c
 		pick.amount = cell_max * lerpf(lo_frac, hi_frac, rng.randf())
 		pick.weight = 1.0
 		placed += 1
+
+
+## Золотые жилы: отдельный слой (свой DetRng), только на hills/mountain, конечный запас.
+## В столице — ближайшие к центру подходящие клетки (не ближе 3 к столичной клетке,
+## чтобы не менять выбор стартовой клетки колонии); в остальных секторах — до N случайных.
+static func _generate_gold_veins(sector: Sector, rng: DetRng, data: GameData, cap_cell: Vector2i = Vector2i(-1, -1), settings: WorldGenSettings = null) -> void:
+	var entry: Dictionary = data.resource_entry("gold")
+	if entry.is_empty():
+		return
+	var gen: Dictionary = data.config.get("generation", {}) as Dictionary
+	var want: int = maxi(0, int(gen.get("gold_veins_per_sector", 3)))
+	if sector.is_capital:
+		want = maxi(want, int(gen.get("gold_capital_veins", 2)))
+	var cell_max: float = float(entry.get("cell_max", 28.0))
+	var allowed: Array = entry.get("terrain", []) as Array
+	var den_cells: Dictionary = {}
+	for d: Dictionary in sector.dens:
+		den_cells[d.get("cell", Vector2i(-1, -1))] = true
+	var pool: Array[Vector2i] = []
+	for c: SectorCell in sector.cells:
+		if c == null or not c.passable or c.resource != "" or c.terrain == "water":
+			continue
+		if not allowed.has(c.terrain):
+			continue
+		var pos: Vector2i = Vector2i(c.x, c.y)
+		if den_cells.has(pos) or pos == cap_cell:
+			continue
+		if sector.is_capital and maxi(absi(pos.x - cap_cell.x), absi(pos.y - cap_cell.y)) < 3:
+			continue
+		pool.append(pos)
+	if pool.is_empty():
+		return
+	var picked: Array[Vector2i] = []
+	if sector.is_capital:
+		var remaining: Array[Vector2i] = pool.duplicate()
+		for k: int in range(want):
+			var best_i: int = -1
+			var best_d: int = 999999
+			for i: int in range(remaining.size()):
+				var p: Vector2i = remaining[i]
+				var d: int = maxi(absi(p.x - cap_cell.x), absi(p.y - cap_cell.y))
+				if d < best_d:
+					best_d = d
+					best_i = i
+			if best_i < 0:
+				break
+			picked.append(remaining[best_i])
+			remaining.remove_at(best_i)
+	else:
+		for i: int in range(pool.size() - 1, 0, -1):
+			var j: int = rng.randi_range(0, i)
+			var tmp: Vector2i = pool[i]
+			pool[i] = pool[j]
+			pool[j] = tmp
+		for i: int in range(mini(want, pool.size())):
+			picked.append(pool[i])
+	for pos2: Vector2i in picked:
+		var c2: SectorCell = sector.cell_at_vec(pos2)
+		if c2 == null:
+			continue
+		c2.resource = "gold"
+		c2.max_amount = cell_max
+		if settings != null:
+			# Запас жилы — в пределах настроек генерации (как у остальных конечных ресурсов).
+			c2.amount = cell_max * lerpf(settings.resource_amount_min, settings.resource_amount_max, rng.randf())
+		else:
+			c2.amount = cell_max * (0.7 + 0.3 * rng.randf())
+		c2.weight = 1.0
 
 
 ## Норы зайцев: 2–4 на сектор (wildlife.json), на свободных проходимых клетках

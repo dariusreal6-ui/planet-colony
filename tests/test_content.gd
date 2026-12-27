@@ -123,7 +123,9 @@ static func _test_data_and_ui() -> bool:
 	t.equal(String(t_tail.get("title", "")), "Кожевенное дело", "tailoring: «Кожевенное дело»")
 	t.equal(int(t_tail.get("level", 0)), 2, "tailoring: уровень 2")
 	t.check((t_tail.get("requires", []) as Array).has("hunting"), "tailoring требует hunting")
-	t.near(float((t_tail.get("cost", {}) as Dictionary).get("leather", 0.0)), 2.0, 1e-9, "tailoring: 2 кожи в стоимости")
+	t.near(float((t_tail.get("cost", {}) as Dictionary).get("leather", 0.0)), 4.0, 1e-9, "tailoring: 4 кожи в стоимости (материалы, без research)")
+	t.near(float((t_tail.get("cost", {}) as Dictionary).get("planks", 0.0)), 4.0, 1e-9, "tailoring: 4 доски в стоимости")
+	t.check(not (t_tail.get("cost", {}) as Dictionary).has("research"), "tailoring: research в стоимости нет")
 	t.check((t_tail.get("unlocks", []) as Array).has("building:tailor"), "tailoring открывает tailor")
 	t.check((t_tail.get("unlocks", []) as Array).has("recipe:sew_leather_clothes"), "tailoring открывает одежду")
 	t.check((t_tail.get("unlocks", []) as Array).has("recipe:sew_leather_gloves"), "tailoring открывает перчатки")
@@ -134,7 +136,9 @@ static func _test_data_and_ui() -> bool:
 	t.equal(String(t_cui.get("title", "")), "Кулинария", "cuisine: «Кулинария»")
 	t.equal(int(t_cui.get("level", 0)), 2, "cuisine: уровень 2")
 	t.check((t_cui.get("requires", []) as Array).has("foraging"), "cuisine требует foraging")
-	t.near(float((t_cui.get("cost", {}) as Dictionary).get("berries", 0.0)), 6.0, 1e-9, "cuisine: 6 ягод в стоимости")
+	t.near(float((t_cui.get("cost", {}) as Dictionary).get("berries", 0.0)), 8.0, 1e-9, "cuisine: 8 ягод в стоимости (материалы, без research)")
+	t.near(float((t_cui.get("cost", {}) as Dictionary).get("wood", 0.0)), 8.0, 1e-9, "cuisine: 8 дерева в стоимости")
+	t.check(not (t_cui.get("cost", {}) as Dictionary).has("research"), "cuisine: research в стоимости нет")
 	t.check((t_cui.get("unlocks", []) as Array).has("building:cookhouse"), "cuisine открывает cookhouse")
 	for rid2: String in ["berry_stew", "roast_meat", "berry_jam"]:
 		t.check((t_cui.get("unlocks", []) as Array).has("recipe:" + rid2), "cuisine открывает рецепт %s" % rid2)
@@ -147,7 +151,7 @@ static func _test_data_and_ui() -> bool:
 	t.check((t_met.get("unlocks", []) as Array).has("resource:metal"), "metallurgy по-прежнему открывает resource:metal")
 
 	# --- UI: окно строительства, панель колонии, глифы
-	t.equal((BuildMenuScript.ORDER as Array).size(), 11, "build_menu.ORDER: 11 карточек")
+	t.equal((BuildMenuScript.ORDER as Array).size(), 13, "build_menu.ORDER: 13 карточек (11 прежних + склад и обменный пункт; ратуша — только апгрейд)")
 	for type_id: String in NEW_BUILDINGS:
 		t.check((BuildMenuScript.ORDER as Array).has(type_id), "%s есть в build_menu.ORDER" % type_id)
 		t.check((BuildMenuScript.TIPS as Dictionary).has(type_id), "%s есть в build_menu.TIPS" % type_id)
@@ -159,7 +163,10 @@ static func _test_data_and_ui() -> bool:
 		t.check(glyph.kind == type_id, "глиф здания %s создаётся" % type_id)
 		glyph.free()
 	for all_b: String in data.building_ids():
-		t.check((BuildMenuScript.ORDER as Array).has(all_b), "все здания из buildings.json доступны в окне строительства (%s)" % all_b)
+		# town_hall не строится напрямую — только улучшением склада (buildable: false).
+		if not bool(data.building_entry(all_b).get("buildable", true)):
+			continue
+		t.check((BuildMenuScript.ORDER as Array).has(all_b), "все buildable-здания из buildings.json доступны в окне строительства (%s)" % all_b)
 	for k: Variant in BuildMenuScript.ORDER:
 		var kid: String = String(k)
 		t.check((BuildMenuScript.TIPS as Dictionary).has(kid), "у карточки %s есть подсказка" % kid)
@@ -172,22 +179,23 @@ static func _test_technologies_and_effects() -> bool:
 	var t: MiniTest = MiniTest.new("Контент: изучение tailoring/cuisine, гейты и эффекты TechnologyEffects")
 	var data: GameData = GameData.get_instance()
 
-	# Кожевенное дело: без hunting изучение отклоняется; с hunting + кожей + деревом и research — принимается.
+	# Кожевенное дело: без hunting изучение отклоняется; с hunting + кожей + досками — принимается.
 	var s1: GameSession = TestStage5._flat_session()
 	var w1: WorldState = s1.world
 	var c1: Colony = TestStage5._give_colony(w1)
 	c1.add_stock("research", 60.0)
 	c1.add_stock("wood", 20.0)
-	c1.add_stock("leather", 2.0)
+	c1.add_stock("leather", 10.0)
+	c1.add_stock("planks", 10.0)
 	var gate_tail: Dictionary = s1.commands.execute(Command.make_start_research(1, "tailoring"))
 	t.equal(String(gate_tail.get("reason", "")), "tech_required: hunting", "tailoring без hunting отклонён (tech_required: hunting)")
 	w1.unlock_tech("hunting", 1)
 	var start_tail: Dictionary = s1.commands.execute(Command.make_start_research(1, "tailoring"))
 	t.check(bool(start_tail.get("ok", false)), "tailoring после hunting принят в изучение")
 	t.equal(w1.active_research(1), "tailoring", "tailoring — активное исследование")
-	t.near(c1.stock_of("research"), 15.0, 1e-6, "tailoring списал 45 research (60 -> 15)")
-	t.near(c1.stock_of("leather"), 0.0, 1e-6, "tailoring списал 2 кожи")
-	t.near(c1.stock_of("wood"), 10.0, 1e-6, "tailoring списал 10 дерева")
+	t.near(c1.stock_of("research"), 60.0, 1e-6, "tailoring не списал research-очки")
+	t.near(c1.stock_of("leather"), 6.0, 1e-6, "tailoring списал 4 кожи (10 -> 6)")
+	t.near(c1.stock_of("planks"), 6.0, 1e-6, "tailoring списал 4 доски (10 -> 6)")
 	t.check(not w1.has_tech("tailoring", 1), "до завершения исследования технология ещё не изучена")
 
 	# Кулинария: без foraging отклоняется; с foraging, ягодами и деревом — принимается.
@@ -196,16 +204,16 @@ static func _test_technologies_and_effects() -> bool:
 	var c2: Colony = TestStage5._give_colony(w2)
 	c2.add_stock("research", 60.0)
 	c2.add_stock("wood", 20.0)
-	c2.add_stock("berries", 6.0)
+	c2.add_stock("berries", 10.0)
 	var gate_cui: Dictionary = s2.commands.execute(Command.make_start_research(1, "cuisine"))
 	t.equal(String(gate_cui.get("reason", "")), "tech_required: foraging", "cuisine без foraging отклонён (tech_required: foraging)")
 	w2.unlock_tech("foraging", 1)
 	var start_cui: Dictionary = s2.commands.execute(Command.make_start_research(1, "cuisine"))
 	t.check(bool(start_cui.get("ok", false)), "cuisine после foraging принят в изучение")
 	t.equal(w2.active_research(1), "cuisine", "cuisine — активное исследование")
-	t.near(c2.stock_of("research"), 20.0, 1e-6, "cuisine списал 40 research (60 -> 20)")
-	t.near(c2.stock_of("berries"), 0.0, 1e-6, "cuisine списал 6 ягод")
-	t.near(c2.stock_of("wood"), 10.0, 1e-6, "cuisine списал 10 дерева")
+	t.near(c2.stock_of("research"), 60.0, 1e-6, "cuisine не списал research-очки")
+	t.near(c2.stock_of("berries"), 2.0, 1e-6, "cuisine списал 8 ягод (10 -> 2)")
+	t.near(c2.stock_of("wood"), 12.0, 1e-6, "cuisine списал 8 дерева (20 -> 12)")
 
 	# Нехватка ресурсов: с hunting, но без кожи — отказ без списания research.
 	var s3: GameSession = TestStage5._flat_session()

@@ -39,15 +39,12 @@
     "noise_scale": 0.16,
     "forest_noise_threshold": 0.58,
     "start_stock_min": 0.5,
-    "start_stock_max": 1.0
+    "start_stock_max": 1.0,
+    "gold_veins_per_sector": 3,
+    "gold_capital_veins": 2
   },
   "start": {
     "colonists": 3,
-      "stock": {
-        "wood": 60.0,
-        "iron": 20.0,
-        "food": 30.0,
-        "research": 60.0
-      }
+    "stock": {}
   }
 }

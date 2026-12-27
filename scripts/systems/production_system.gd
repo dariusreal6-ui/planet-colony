@@ -80,10 +80,7 @@ func _tick_building(world: WorldState, b: Building, dt: float) -> void:
 				b.idle_reason = "stock full"
 				return
 		var input: Dictionary = recipe.get("input", {}) as Dictionary
-		if not world.player_can_pay(owner_id, input):
-			b.idle_reason = "no input"
-			return
-		if not world.player_pay(owner_id, input):
+		if not _pay_input(world, owner_id, b, input):
 			b.idle_reason = "no input"
 			return
 		b.idle_reason = ""
@@ -122,6 +119,40 @@ func _workers_of(world: WorldState, b: Building) -> Array[Unit]:
 	return out
 
 
+## Вход рецепта: сначала из Building.storage (груз, принесённый носильщиками), остаток —
+## со склада колонии (fallback: старые партии и здания без носильщиков работают как раньше).
+## Если на складе не хватает остатка — ничего не списывается (атомарно).
+func _pay_input(world: WorldState, owner_id: int, b: Building, input: Dictionary) -> bool:
+	if input.is_empty():
+		return true
+	var from_stock: Dictionary = {}
+	var keys: Array = input.keys()
+	keys.sort()
+	for key: Variant in keys:
+		var rid: String = String(key)
+		var need: float = float(input[key])
+		var in_b: float = minf(float(b.storage.get(rid, 0.0)), need)
+		var rest: float = need - in_b
+		if rest > 1e-6:
+			from_stock[rid] = rest
+	if not from_stock.is_empty():
+		if not world.player_can_pay(owner_id, from_stock):
+			return false
+		if not world.player_pay(owner_id, from_stock):
+			return false
+	for key2: Variant in keys:
+		var rid2: String = String(key2)
+		var need2: float = float(input[key2])
+		var in_b2: float = minf(float(b.storage.get(rid2, 0.0)), need2)
+		if in_b2 > 0.0:
+			var left: float = float(b.storage.get(rid2, 0.0)) - in_b2
+			if left <= 1e-6:
+				b.storage.erase(rid2)
+			else:
+				b.storage[rid2] = left
+	return true
+
+
 ## Нужен ли уровень выше (обёртка: правило уровня 0 в данных рецепта).
 func data_requires_fail(entry: Dictionary, level: int) -> bool:
 	return _data.requires_failure(entry, level) != ""
@@ -148,7 +179,10 @@ func _add_to_store(world: WorldState, player_id: int, colony: Colony, output: Di
 		else:
 			colony.add_stock(String(res_id), amount)
 		# Этап R: учёт выработанной продукции в складских ячейках самого здания.
-		if building != null:
+		if building != null and building.type_id != "exchange":
+			# У обменного пункта storage — входной буфер (носильщики приносят wood и т.п.);
+			# золото/товары, полученные обменом, в storage не дублируем, иначе они были бы
+			# повторно доступны как вход следующего рецепта (двойной учёт).
 			var rid: String = String(res_id)
 			if building.storage.has(rid) or building.storage.size() < building.storage_slots:
 				building.storage[rid] = float(building.storage.get(rid, 0.0)) + amount

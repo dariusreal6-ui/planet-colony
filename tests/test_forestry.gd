@@ -52,12 +52,12 @@ static func _test_forestry_data_and_gate() -> bool:
 	var wrec: Dictionary = data.recipe_entry("planks")
 	t.check(float((rec.get("output", {}) as Dictionary).get("planks", 0.0)) > float((wrec.get("output", {}) as Dictionary).get("planks", 0.0)), "лесопилка эффективнее мастерской: 2 доски против 1 за те же 2 дерева")
 
-	# Технология существует и стартовых 60 research (и стартового дерева) на неё хватает.
+	# Технология существует и стоит только материалы (research-очки убраны).
 	var tech: Dictionary = data.tech_entry("forestry")
 	t.check(not tech.is_empty(), "технология forestry есть в tech_tree.json")
 	var tcost: Dictionary = tech.get("cost", {}) as Dictionary
-	t.check(float(tcost.get("research", 0.0)) <= 60.0 + 1e-6, "стартовых 60 research хватает на forestry (нужно %.0f)" % float(tcost.get("research", 0.0)))
-	t.check(float(tcost.get("wood", 0.0)) <= 60.0 + 1e-6, "стартового дерева (60) хватает на оплату forestry (нужно %.0f)" % float(tcost.get("wood", 0.0)))
+	t.check(not tcost.has("research"), "forestry не требует research-очков")
+	t.near(float(tcost.get("wood", 0.0)), 10.0, 1e-9, "forestry стоит 10 дерева")
 
 	# UI-доступ: панель колонии и окно строительства знают лесопилку.
 	var panel_script: Script = load("res://scripts/ui/colony_management_panel.gd") as Script
@@ -308,6 +308,11 @@ static func _test_real_new_game_forestry() -> bool:
 	var home: Colony = w.colonies_of(1)[0]
 	var units: Array[Unit] = w.units_of(1)
 	t.equal(units.size(), 3, "в новой партии трое колонистов")
+	# Стартовый склад теперь пуст (очки/ресурсы убраны); сценарный тест выдаёт запас,
+	# как если бы колонисты уже нарубили дерева и намыли железа.
+	home.add_stock("wood", 60.0)
+	home.add_stock("iron", 20.0)
+	home.add_stock("food", 30.0)
 	var sector: Sector = w.get_sector(home.sector_id)
 	var wood_cells: int = 0
 	for c: SectorCell in sector.cells:
@@ -316,8 +321,8 @@ static func _test_real_new_game_forestry() -> bool:
 	t.check(wood_cells >= 6, "столица гарантирует минимум 6 лесных гексов (%d)" % wood_cells)
 	var tech: Dictionary = data.tech_entry("forestry")
 	var tcost: Dictionary = tech.get("cost", {}) as Dictionary
-	t.check(float(tcost.get("research", 0.0)) <= home.stock_of("research") + 1e-6, "стартовых очков исследований хватает на forestry")
-	t.check(float(tcost.get("wood", 0.0)) <= home.stock_of("wood") + 1e-6, "стартового дерева хватает на оплату forestry")
+	t.check(not tcost.has("research"), "forestry не требует research-очков (только материалы)")
+	t.check(float(tcost.get("wood", 0.0)) <= home.stock_of("wood") + 1e-6, "запаса дерева хватает на оплату forestry")
 	t.check(home.stock_of("wood") >= 25.0 + float(tcost.get("wood", 0.0)) - 1e-6, "стартового дерева хватает и на forestry, и на лесопилку")
 
 	var applied: int = TestEconomy._apply_quick_start_roles(session)

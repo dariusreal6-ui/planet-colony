@@ -7,9 +7,12 @@ extends PanelContainer
 signal command_requested(cmd_id: String)
 signal build_requested
 signal tech_requested
+signal colony_requested
+signal storage_requested
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const ActionButton = preload("res://scripts/ui/hud_action_button.gd")
+const UtilButton = preload("res://scripts/ui/hud_util_button.gd")
 
 const ACTIONS: Array[Dictionary] = [
 	{"id": "move", "title": "Идти", "hotkey": "M", "glyph": "move"},
@@ -37,6 +40,8 @@ var _build_btn: Button = null
 var _tech_btn: Button = null
 var _more_btn: Button = null
 var _more_menu: PopupMenu = null
+var _colony_btn: Button = null
+var _storage_btn: Button = null
 
 
 func setup(p_session: GameSession, p_data: GameData, p_faction: String = "human") -> void:
@@ -63,6 +68,16 @@ func _build() -> void:
 	row.add_theme_constant_override("separation", 3)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(row)
+
+	# v13: кнопка «Колония» (модальное окно управления) и «Склад» (отдельное окно).
+	_colony_btn = UtilButton.new()
+	_colony_btn.setup("colony", "Колония — управление зданиями и колонистами")
+	_colony_btn.pressed.connect(func() -> void: colony_requested.emit())
+	row.add_child(_colony_btn)
+	_storage_btn = UtilButton.new()
+	_storage_btn.setup("storage", "Склад — ресурсы колонии и носильщики")
+	_storage_btn.pressed.connect(func() -> void: storage_requested.emit())
+	row.add_child(_storage_btn)
 
 	for entry: Dictionary in ACTIONS:
 		var cmd_id: String = String(entry.get("id", ""))

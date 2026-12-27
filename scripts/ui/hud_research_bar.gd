@@ -59,8 +59,13 @@ func refresh() -> void:
 		_done = world.research_progress(1, active)
 		_frac = clampf(_done / _need, 0.0, 1.0)
 		_pct = clampi(roundi(_frac * 100.0), 1, 100)
-		tip = "%s — %d%%\nПрогресс %.1f / %.1f с работы исследователей.\nНажмите, чтобы открыть древо технологий." % [
+		tip = "%s — %d%%\nПрогресс %.1f / %.1f с работы исследователей." % [
 			String(entry.get("title", active)), _pct, _done, _need]
+		if world.has_method("get_research_queue"):
+			var q: Array = world.call("get_research_queue", 1) as Array
+			if q.size() > 1:
+				tip += "\nВ очереди ещё: %d" % (q.size() - 1)
+		tip += "\nНажмите, чтобы открыть древо технологий."
 	# Перерисовываем только когда изменилось целое число процентов/название:
 	# шкала не мигает каждый кадр, а тултип не пересобирается впустую.
 	var sig: String = "%s|%d|%d|%d" % [active, _pct, roundi(_done * 10.0), roundi(_need)]
@@ -124,17 +129,15 @@ func _draw() -> void:
 	var font: Font = _body_font()
 	var x0: float = 12.0
 	if _active == "":
-		draw_string(font, Vector2(x0, 21.0), "Исследование не выбрано", HORIZONTAL_ALIGNMENT_LEFT, w - 150.0, 14, Color(HudFx.C_TEXT, 0.92))
+		draw_string(font, Vector2(x0, 21.0), "Исследование не выбрано", HORIZONTAL_ALIGNMENT_LEFT, w - 12.0, 14, Color(HudFx.C_TEXT, 0.92))
 		draw_string(font, Vector2(x0, 21.0), "выбрать в древе ›", HORIZONTAL_ALIGNMENT_RIGHT, w - 24.0, 12, HudFx.C_DIM.lerp(HudFx.C_MINT, t))
 		_draw_track(Rect2(x0, 28.0, w - 24.0, 10.0), 0.0, false)
 		return
 
 	var entry: Dictionary = data.tech_entry(_active) if data != null else {}
 	var title: String = String(entry.get("title", _active))
-	var tiny: String = "ИССЛЕДОВАНИЕ"
-	var tiny_w: float = font.get_string_size(tiny, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	draw_string(font, Vector2(x0, 21.0), tiny, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HudFx.C_MINT_DIM)
-	draw_string(font, Vector2(x0 + tiny_w + 8.0, 21.0), title, HORIZONTAL_ALIGNMENT_LEFT, w - 158.0, 14, HudFx.C_TEXT)
+	# Только название текущей технологии + заполняющаяся шкала (1–100%). Без очков и кнопки «Древо».
+	draw_string(font, Vector2(x0, 21.0), title, HORIZONTAL_ALIGNMENT_LEFT, w - 92.0, 14, HudFx.C_TEXT)
 	draw_string(font, Vector2(x0, 21.0), "%d%%" % _pct, HORIZONTAL_ALIGNMENT_RIGHT, w - 24.0, 15, HudFx.C_MINT)
 	_draw_track(Rect2(x0, 28.0, w - 24.0, 10.0), _frac, true)
 

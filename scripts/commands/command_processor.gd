@@ -132,12 +132,15 @@ func _execute_internal(command: Command) -> Dictionary:
 	# колонии, темп игры, исследование и рецепт могут прийти без юнитов.
 	var needs_units: bool = t != Command.BUILD and t != Command.UPGRADE_COLONY \
 		and t != Command.FOUND_COLONY and t != Command.TIME_CONTROL \
-		and t != Command.START_RESEARCH and t != Command.SET_RECIPE \
+		and t != Command.START_RESEARCH and t != Command.CANCEL_RESEARCH \
+		and t != Command.REMOVE_RESEARCH and t != Command.MOVE_RESEARCH \
+		and t != Command.SET_RECIPE \
 		and t != Command.FOUND_SETTLEMENT and t != Command.DESTROY_SETTLEMENT \
 		and t != Command.RENAME_SETTLEMENT and t != Command.LOOT_SETTLEMENT \
 		and t != Command.SEND_RESOURCES and t != Command.SET_ALLIANCE \
 		and t != Command.EXPLORE and t != Command.INVADE_SETTLEMENT \
-		and t != Command.DISMANTLE_BUILDING and t != Command.MOVE_BUILDING
+		and t != Command.DISMANTLE_BUILDING and t != Command.MOVE_BUILDING \
+		and t != Command.UPGRADE_BUILDING
 	if needs_units:
 		if not _owns_units(command.player, command.unit_ids):
 			return {"ok": false, "reason": "not_owner"}
@@ -167,6 +170,10 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_start_research(command)
 	if t == Command.START_RESEARCH:
 		return _do_start_research(command)
+	if t == Command.CANCEL_RESEARCH or t == Command.REMOVE_RESEARCH:
+		return _do_cancel_research(command)
+	if t == Command.MOVE_RESEARCH:
+		return _do_move_research(command)
 	if t == Command.TEACH:
 		return _do_teach(command)
 	if t == Command.EQUIP_ITEM:
@@ -213,6 +220,8 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_dismantle_building(command)
 	if t == Command.MOVE_BUILDING:
 		return _do_move_building(command)
+	if t == Command.UPGRADE_BUILDING:
+		return _do_upgrade_building(command)
 	return {"ok": false, "reason": "unknown command: " + t}
 
 
@@ -494,6 +503,9 @@ func _do_build(command: Command) -> Dictionary:
 	var entry: Dictionary = data.building_entry(type_id)
 	if entry.is_empty():
 		return {"ok": false, "reason": "unknown building"}
+	# town_hall (и прочие не-buildable) строится только улучшением, не напрямую.
+	if entry.has("buildable") and not bool(entry.get("buildable", true)):
+		return {"ok": false, "reason": "not buildable"}
 	var tech: String = String(entry.get("requires_tech", ""))
 	if tech != "" and not world.has_tech(tech, command.player):
 		return {"ok": false, "reason": "tech required"}
@@ -509,7 +521,7 @@ func _do_build(command: Command) -> Dictionary:
 	if c == null or not c.passable:
 		return {"ok": false, "reason": "bad cell"}
 	if type_id == "mine":
-		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal":
+		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal" and c.resource != "gold":
 			return {"ok": false, "reason": "mine requires ore hex"}
 		if c.amount <= 0.0:
 			return {"ok": false, "reason": "ore depleted"}
@@ -533,6 +545,53 @@ func _do_build(command: Command) -> Dictionary:
 	var roles_booted: bool = _enable_starting_roles_if_idle(colony.owner)
 	var assigned: int = _assign_workers(command.unit_ids, task, cell, entry)
 	return {"ok": true, "reason": "", "building_id": building.id, "task_id": task.id, "workers": assigned, "roles_booted": roles_booted}
+
+
+## Улучшение готового здания (warehouse -> town_hall) на той же клетке без смены id.
+## Стоимость, работа и целевой тип — из buildings.json: entry["upgrade_to"] -> entry цели.
+## Отказы: не свой/не найден, не готов, нет upgrade_to, ратуша уже есть, апгрейд уже идёт,
+## не хватает ресурсов. При отказе мир не меняется.
+func _do_upgrade_building(command: Command) -> Dictionary:
+	var b: Building = world.get_building(int(command.params.get("building_id", command.target_id)))
+	if b == null:
+		return {"ok": false, "reason": "no building"}
+	var colony: Colony = world.get_colony(b.colony_id)
+	if colony == null or colony.owner != command.player:
+		return {"ok": false, "reason": "not_owner"}
+	if not b.complete:
+		return {"ok": false, "reason": "not built"}
+	var entry: Dictionary = data.building_entry(b.type_id)
+	var target_type: String = String(entry.get("upgrade_to", ""))
+	if target_type == "":
+		return {"ok": false, "reason": "no upgrade"}
+	var target_entry: Dictionary = data.building_entry(target_type)
+	if target_entry.is_empty():
+		return {"ok": false, "reason": "unknown upgrade target"}
+	if target_type == "town_hall":
+		for other: Building in colony.buildings:
+			if other != null and other != b and other.type_id == "town_hall":
+				return {"ok": false, "reason": "town_hall exists"}
+	for key: Variant in world.work_tasks.keys():
+		var tw: WorkTask = world.work_tasks[key] as WorkTask
+		if tw != null and tw.kind == WorkTask.UPGRADE_BUILDING and tw.building != null \
+				and tw.building.colony_id == colony.id and tw.building.type_id == "warehouse":
+			return {"ok": false, "reason": "upgrade in progress"}
+	var tech: String = String(target_entry.get("requires_tech", ""))
+	if tech != "" and not world.has_tech(tech, command.player):
+		return {"ok": false, "reason": "tech required"}
+	# Строители: те же требования, что у будущей ратуши (construction >= 1).
+	var fail: String = _workers_failure(command.unit_ids, target_entry)
+	if fail != "":
+		return {"ok": false, "reason": fail}
+	var cost: Dictionary = target_entry.get("cost", {}) as Dictionary
+	if not colony.pay(cost):
+		return {"ok": false, "reason": "not enough resources"}
+	var work_need: float = float(target_entry.get("work", 0.0))
+	var task: WorkTask = world.add_work_task(WorkTask.CONSTRUCT, colony.id, b.cell, work_need, b, colony.sector_id, command.player)
+	task.kind = WorkTask.UPGRADE_BUILDING
+	task.upgrade_to = target_type
+	var assigned: int = _assign_workers(command.unit_ids, task, b.cell, target_entry)
+	return {"ok": true, "reason": "", "building_id": b.id, "task_id": task.id, "to": target_type, "workers": assigned}
 
 
 ## Если у всех колонистов игрока ещё все приоритеты равны нулю (новая партия), первый заказ
@@ -914,8 +973,44 @@ func _do_odd_job(command: Command) -> Dictionary:
 
 # ---------------------------------------------------------------- Этап 5: исследования
 
-## START_RESEARCH: начать изучение технологии (дерево своё у каждого игрока).
-## Проверки: технология есть, требования выполнены, research на складе, нет другой активной.
+## Материальная стоимость технологии: cost из tech_tree.json БЕЗ legacy-ключа "research".
+## (Очки исследований больше не требуются; если в старых данных остался "research" — игнорируем.)
+func _research_material_cost(entry: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var raw: Dictionary = entry.get("cost", {}) as Dictionary
+	for key: Variant in raw.keys():
+		var rid: String = String(key)
+		if rid == "research":
+			continue
+		var amount: float = float(raw[key])
+		if amount > 0.0:
+			out[rid] = amount
+	return out
+
+
+## Вернуть материалы на склад игрока (первый склад по id — как player_pay, только обратно).
+func _refund_research_cost(player_id: int, cost: Dictionary) -> Dictionary:
+	var refunded: Dictionary = {}
+	if cost.is_empty():
+		return refunded
+	var piles: Array[Stockpile] = world.stockpiles_of(player_id)
+	if piles.is_empty():
+		return refunded
+	for key: Variant in cost.keys():
+		var rid: String = String(key)
+		var back: float = float(cost[key])
+		if back <= 0.0:
+			continue
+		piles[0].add_stock(rid, back)
+		refunded[rid] = back
+	return refunded
+
+
+## START_RESEARCH: добавить технологию в конец очереди исследований (WC3-style).
+## Проверки: технология есть, не изучена, не в очереди, requires изучены, хватает материалов.
+## Стоимость (материалы, БЕЗ research) списывается сразу при постановке в очередь.
+## Первая в очереди становится активной; вторая и далее ждут. START_RESEARCH больше НЕ
+## отклоняется из-за уже идущего исследования.
 func _do_start_research(command: Command) -> Dictionary:
 	var tech_id: String = String(command.params.get("tech_id", ""))
 	var entry: Dictionary = data.tech_entry(tech_id)
@@ -923,21 +1018,63 @@ func _do_start_research(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "unknown tech: " + tech_id}
 	if world.has_tech(tech_id, command.player):
 		return {"ok": false, "reason": "already researched"}
+	if world.is_research_queued(command.player, tech_id):
+		return {"ok": false, "reason": "already in queue"}
 	var requires: Array = entry.get("requires", []) as Array
 	for req: Variant in requires:
 		if not world.has_tech(String(req), command.player):
 			return {"ok": false, "reason": "tech_required: " + String(req)}
-	var active: String = world.active_research(command.player)
-	if active != "":
-		return {"ok": false, "reason": "research_in_progress: " + active}
-	var cost: Dictionary = entry.get("cost", {}) as Dictionary
-	var need_research: float = float(cost.get("research", 0.0))
-	if world.player_stock_of(command.player, "research") + 1e-6 < need_research:
-		return {"ok": false, "reason": "not enough research"}
+	var cost: Dictionary = _research_material_cost(entry)
+	if not world.player_can_pay(command.player, cost):
+		return {"ok": false, "reason": "not enough resources", "cost": cost.duplicate(true)}
 	if not world.player_pay(command.player, cost):
-		return {"ok": false, "reason": "not enough resources"}
-	world.start_research(command.player, tech_id)
-	return {"ok": true, "reason": "", "tech_id": tech_id, "cost": cost.duplicate(true)}
+		return {"ok": false, "reason": "not enough resources", "cost": cost.duplicate(true)}
+	world.enqueue_research(command.player, tech_id)
+	var queue: Array[String] = world.get_research_queue(command.player)
+	return {"ok": true, "reason": "", "tech_id": tech_id, "cost": cost.duplicate(true),
+		"queue": queue, "active": world.active_research(command.player), "position": queue.size() - 1}
+
+
+## CANCEL_RESEARCH / REMOVE_RESEARCH: убрать технологию из очереди (активную тоже).
+## Материалы стоимости возвращаются полностью (прогресс активной при этом теряется).
+## Если убрана активная — следующая в очереди становится активной с прогрессом 0.
+func _do_cancel_research(command: Command) -> Dictionary:
+	var tech_id: String = String(command.params.get("tech_id", ""))
+	var entry: Dictionary = data.tech_entry(tech_id)
+	if tech_id == "" or entry.is_empty():
+		return {"ok": false, "reason": "unknown tech: " + tech_id}
+	if not world.is_research_queued(command.player, tech_id):
+		return {"ok": false, "reason": "not in queue", "tech_id": tech_id}
+	var was_active: bool = world.active_research(command.player) == tech_id
+	var cost: Dictionary = _research_material_cost(entry)
+	var refunded: Dictionary = _refund_research_cost(command.player, cost)
+	world.remove_research(command.player, tech_id)
+	var queue: Array[String] = world.get_research_queue(command.player)
+	return {"ok": true, "reason": "", "tech_id": tech_id, "refunded": refunded,
+		"was_active": was_active, "queue": queue, "active": world.active_research(command.player)}
+
+
+## MOVE_RESEARCH: сдвинуть технологию в очереди на delta (-1 выше / +1 ниже).
+## Меняет порядок; если активная сменилась — новая активная стартует с прогрессом 0.
+func _do_move_research(command: Command) -> Dictionary:
+	var tech_id: String = String(command.params.get("tech_id", ""))
+	var delta: int = int(command.params.get("delta", 0))
+	if command.params.has("direction"):
+		var dir: String = String(command.params.get("direction", ""))
+		if dir == "up":
+			delta = -1
+		elif dir == "down":
+			delta = 1
+	if tech_id == "":
+		return {"ok": false, "reason": "unknown tech: " + tech_id}
+	var before: Array[String] = world.get_research_queue(command.player)
+	if not before.has(tech_id):
+		return {"ok": false, "reason": "not in queue", "tech_id": tech_id}
+	if not world.move_research(command.player, tech_id, delta):
+		return {"ok": false, "reason": "cannot move", "tech_id": tech_id, "queue": before}
+	var queue: Array[String] = world.get_research_queue(command.player)
+	return {"ok": true, "reason": "", "tech_id": tech_id, "queue": queue,
+		"active": world.active_research(command.player), "position": queue.find(tech_id)}
 
 
 # ---------------------------------------------------------------- Этап 6: глобальная карта

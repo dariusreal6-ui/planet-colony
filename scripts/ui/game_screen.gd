@@ -87,6 +87,8 @@ const HudWorldOverlay = preload("res://scripts/ui/hud_world_overlay.gd")
 const HudDisplaySettings = preload("res://scripts/ui/hud_display_settings.gd")
 const HudJournalPanel = preload("res://scripts/ui/hud_journal_panel.gd")
 const HudBuildingMenu = preload("res://scripts/ui/hud_building_menu.gd")
+const HudColonyWindow = preload("res://scripts/ui/hud_colony_window.gd")
+const HudStorageWindow = preload("res://scripts/ui/hud_storage_window.gd")
 const HudScheduleStrip = preload("res://scripts/ui/hud_schedule_strip.gd")
 const HudCalendarPopup = preload("res://scripts/ui/hud_calendar_popup.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
@@ -160,6 +162,9 @@ var _display_popup: PanelContainer = null
 var _journal: PanelContainer = null
 var _card_fade_tween: Tween = null
 var _building_menu: PanelContainer = null
+var _colony_window: Control = null
+var _storage_window: Control = null
+var _legacy_panel_holder: Control = null
 var _tile_tip: PanelContainer = null
 var _tile_tip_head: Label = null
 var _tile_tip_body: Label = null
@@ -311,13 +316,19 @@ func _ready() -> void:
 	if settings != null:
 		_show_health_bars = settings.hud_health_bars
 
-	# --- Правая панель «Колония: производство и наука» (прокрутка + футер) ---
+	# --- Старая правая панель «Колония: производство и наука»: полностью убрана из HUD (v13).
+	# Объект и его API остаются для старых тестов/совместимости, но лежит в СКРЫТОМ
+	# контейнере: set_open(true) в тестах не показывает его на экране.
 	_colony_panel = ColonyManagementPanel.new()
 	_colony_panel.setup(session, data, LOCAL_PLAYER)
 	_colony_panel.build_requested.connect(_on_colony_panel_build_requested)
 	_colony_panel.tech_tree_requested.connect(_open_tech_tree)
 	_colony_panel.move_requested.connect(_on_colony_panel_move_requested)
-	add_child(_colony_panel)
+	_legacy_panel_holder = Control.new()
+	_legacy_panel_holder.visible = false
+	_legacy_panel_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_legacy_panel_holder)
+	_legacy_panel_holder.add_child(_colony_panel)
 
 	# --- Левый нижний чип: контекст выделения и подсказка режима цели ---
 	var sel_chip: PanelContainer = PanelContainer.new()
@@ -441,7 +452,23 @@ func _ready() -> void:
 	_building_menu.stop_requested.connect(_on_building_menu_stop)
 	_building_menu.colonist_selected.connect(_on_building_menu_colonist)
 	_building_menu.eject_requested.connect(_on_building_menu_eject)
+	_building_menu.recipe_requested.connect(_on_building_menu_recipe)
+	_building_menu.research_action_requested.connect(_on_building_menu_research_action)
+	_building_menu.tech_tree_requested.connect(_open_tech_tree)
 	add_child(_building_menu)
+
+	# --- Новые модальные окна v13: «Колония» и «Склад».
+	_colony_window = HudColonyWindow.new()
+	_colony_window.setup(self, session, data, LOCAL_PLAYER)
+	_colony_window.close_requested.connect(_close_colony_windows)
+	_colony_window.building_action_requested.connect(_on_colony_building_action)
+	_colony_window.colonist_action_requested.connect(_on_colony_colonist_action)
+	add_child(_colony_window)
+	_storage_window = HudStorageWindow.new()
+	_storage_window.setup(self, session, data, LOCAL_PLAYER)
+	_storage_window.close_requested.connect(_close_colony_windows)
+	_storage_window.assign_haul_requested.connect(_assign_selected_haul)
+	add_child(_storage_window)
 
 	# --- Календарь, окно строительства и древо технологий (модальные оверлеи сверху) ---
 	_calendar_popup = HudCalendarPopup.new()
@@ -511,6 +538,8 @@ func _build_command_card() -> Control:
 	_command_bar.command_requested.connect(_on_command_bar_requested)
 	_command_bar.build_requested.connect(_open_build_menu)
 	_command_bar.tech_requested.connect(_open_tech_tree)
+	_command_bar.colony_requested.connect(func() -> void: _open_colony_window("buildings"))
+	_command_bar.storage_requested.connect(_open_storage_window)
 	return _command_bar
 
 
@@ -1560,7 +1589,7 @@ func _set_target_mode(mode: String) -> void:
 		"build_farm": "Ферма: укажите клетку стройки (ЛКМ)",
 		"build_workshop": "Мастерская: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"build_research_center": "Исследовательский центр: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
-		"build_mine": "Рудник: укажите гекс с рудой (железо, металлы или уголь), [Esc] — отмена",
+	"build_mine": "Рудник: укажите гекс с рудой (железо, металлы, уголь или золото), [Esc] — отмена",
 		"build_sawmill": "Лесопилка: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"found_colony": "Колония: укажите клетку (ЛКМ)",
 		"move_building": "Перенос: укажите клетку (ЛКМ), [Esc] — отмена",
@@ -1740,9 +1769,14 @@ func _update_hud() -> void:
 			_hint.visible = hint_vis
 	if _top_bar != null and _top_bar.research_bar != null:
 		_top_bar.research_bar.refresh()
+	if _top_bar != null and _top_bar.resource_strip != null:
+		_top_bar.resource_strip.refresh()
 	_refresh_time_panel()
 	_refresh_card_info()
 	_refresh_colonist_panel()
+	# При открытых модальных окнах v13 карточка колониста скрывается (не мешает окну).
+	if _colonist_panel != null and (_colony_window != null and _colony_window.is_open() or _storage_window != null and _storage_window.is_open()):
+		_colonist_panel.visible = false
 	_refresh_building_actions()
 	_sync_building_menu()
 	if _journal != null:
@@ -1754,7 +1788,9 @@ func _update_hud() -> void:
 	if _display_popup != null and _display_popup.visible:
 		_display_popup.refresh_from_settings()
 	_refresh_debug_log()
-	if _colony_panel != null:
+	# Скрытая старая панель-совместимость не пересобирается в реальном HUD (только тесты
+	# вызывают её refresh вручную) — экономия FPS после удаления правой панели.
+	if _colony_panel != null and _legacy_panel_holder != null and _legacy_panel_holder.visible:
 		_colony_panel.refresh(w, sector_id)
 	if _schedule_strip != null:
 		_schedule_strip.refresh()
@@ -1763,6 +1799,10 @@ func _update_hud() -> void:
 		_tech_overlay.refresh(w)
 	if _build_menu != null and _build_menu.visible:
 		_build_menu.refresh(w, sector_id, LOCAL_PLAYER)
+	if _colony_window != null and _colony_window.is_open():
+		_colony_window.refresh()
+	if _storage_window != null and _storage_window.is_open():
+		_storage_window.refresh()
 	if _calendar_popup != null and _calendar_popup.visible:
 		_calendar_popup.refresh()
 	if _health_overlay != null and _health_overlay.visible:
@@ -1774,6 +1814,10 @@ func _is_modal_open() -> bool:
 	if _tech_overlay != null and _tech_overlay.visible:
 		return true
 	if _build_menu != null and _build_menu.visible:
+		return true
+	if _colony_window != null and _colony_window.is_open():
+		return true
+	if _storage_window != null and _storage_window.is_open():
 		return true
 	return false
 
@@ -2169,7 +2213,15 @@ func action_text(u: Unit) -> String:
 		Unit.ORDER_HUNT_HAUL:
 			return "Несёт мясо и шкуры" if (u.carry_amount > 0 or u.hunt_hides_pending > 0) else "Идёт разгружать добычу"
 		Unit.ORDER_MINE:
+			var ms: Sector = session.world.get_sector(u.sector_id) if session != null else null
+			var mc: SectorCell = ms.cell_at_vec(u.order_cell) if ms != null else null
+			if mc != null and mc.resource == "gold":
+				return "Добывает золото"
 			return "Добывает руду"
+		"carry":
+			if u.carry_amount > 0 and u.carry_type != "":
+				return "Несёт на склад: %s ×%d" % [String(data.resource_entry(u.carry_type).get("title", u.carry_type)), u.carry_amount]
+			return "Идёт за грузом (носильщик)"
 		Unit.ORDER_HAUL:
 			return "Несёт груз" if u.carry_amount > 0 else "Идёт разгружаться"
 		Unit.ORDER_BUILD:
@@ -2889,6 +2941,10 @@ func _menu_assigned_units(b: Building) -> Array[Unit]:
 		var u: Unit = session.world.units[key] as Unit
 		if u == null or u.owner != LOCAL_PLAYER or not u.is_colonist() or u.is_dead():
 			continue
+		if b.type_id == "warehouse" or b.type_id == "town_hall":
+			if String(u.order_kind) == "carry" and u.colony_id == b.colony_id:
+				out.append(u)
+			continue
 		var involves: bool = inside.has(u.id) or u.order_task_id == b.id
 		if not involves and u.order_cell == b.cell:
 			involves = [Unit.ORDER_BUILD, Unit.ORDER_MINE, Unit.ORDER_PRODUCE, Unit.ORDER_HAUL, Unit.ORDER_SLEEP, Unit.ORDER_GATHER, Unit.ORDER_REST, Unit.ORDER_FORAGE_HAUL, Unit.ORDER_HUNT_HAUL].has(u.order_kind)
@@ -2986,6 +3042,30 @@ func _on_building_menu_eject(unit_id: int) -> void:
 	if b == null:
 		return
 	_stop_workers_at(b, [unit_id])
+
+
+## Выбор рецепта в карточке здания: существующая команда SET_RECIPE (без назначения
+## работников — они уже в слотах; при необходимости назначаются из окна «Колония»).
+func _on_building_menu_recipe(building_id: int, recipe_id: String) -> void:
+	if session == null:
+		return
+	var b: Building = session.world.get_building(building_id)
+	if b == null or not b.complete or recipe_id == "":
+		return
+	session.commands.enqueue(Command.make_set_recipe(LOCAL_PLAYER, building_id, recipe_id))
+
+
+## Очередь исследований в карточке research_center: CANCEL_RESEARCH / MOVE_RESEARCH.
+func _on_building_menu_research_action(action: String, tech_id: String) -> void:
+	if session == null or tech_id == "":
+		return
+	match action:
+		"cancel":
+			session.commands.enqueue(Command.make_cancel_research(LOCAL_PLAYER, tech_id))
+		"up":
+			session.commands.enqueue(Command.make_move_research(LOCAL_PLAYER, tech_id, -1))
+		"down":
+			session.commands.enqueue(Command.make_move_research(LOCAL_PLAYER, tech_id, 1))
 
 
 func _on_building_menu_colonist(unit_id: int) -> void:
@@ -3494,7 +3574,7 @@ func _build_preview_valid(type_id: String, cell: Vector2i) -> bool:
 	if not colony.can_afford(entry.get("cost", {}) as Dictionary):
 		return false
 	if type_id == "mine":
-		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal":
+		if c.resource != "iron" and c.resource != "metal" and c.resource != "coal" and c.resource != "gold":
 			return false
 		if c.amount <= 0.0:
 			return false
@@ -3655,6 +3735,277 @@ func _on_map_button_pressed() -> void:
 		view_host.toggle_view()
 	else:
 		menu_requested.emit()
+
+
+# ---------------------------------------------------------------- v13: окна «Колония» и «Склад»
+
+func _open_colony_window(tab: String = "buildings") -> void:
+	if session == null or _colony_window == null:
+		return
+	_close_display_settings()
+	if _tech_overlay != null and _tech_overlay.visible:
+		_tech_overlay.close()
+	if _build_menu != null and _build_menu.is_open():
+		_build_menu.close()
+	if _calendar_popup != null and _calendar_popup.visible:
+		_calendar_popup.close()
+	if _storage_window != null and _storage_window.is_open():
+		_storage_window.close()
+	_colony_window.open(tab)
+	_sync_building_menu()
+	_update_hud()
+
+
+func _open_storage_window() -> void:
+	if session == null or _storage_window == null:
+		return
+	_close_display_settings()
+	if _tech_overlay != null and _tech_overlay.visible:
+		_tech_overlay.close()
+	if _build_menu != null and _build_menu.is_open():
+		_build_menu.close()
+	if _calendar_popup != null and _calendar_popup.visible:
+		_calendar_popup.close()
+	if _colony_window != null and _colony_window.is_open():
+		_colony_window.close()
+	_storage_window.open()
+	_sync_building_menu()
+	_update_hud()
+
+
+## Закрыть оба модальных окна v13 (×, Esc, клик мимо). Возвращает карточку колониста,
+## если кто-то выбран; журнал/подсказки снова видны.
+func _close_colony_windows() -> void:
+	if _colony_window != null and _colony_window.is_open():
+		_colony_window.close()
+	if _storage_window != null and _storage_window.is_open():
+		_storage_window.close()
+	if session == null:
+		return
+	_refresh_colonist_panel()
+	_refresh_card_info()
+	_refresh_building_actions()
+	_sync_building_menu()
+	if _tile_tip != null and _tile_tip.visible:
+		_hide_tile_tooltip()
+
+
+func _selected_own_units() -> Array[int]:
+	var out: Array[int] = []
+	if session == null:
+		return out
+	for uid: int in selection.selected:
+		var u: Unit = session.world.units.get(uid, null) as Unit
+		if u != null and u.owner == LOCAL_PLAYER and u.is_colonist() and not u.is_dead() and u.sector_id == sector_id:
+			out.append(uid)
+	return out
+
+
+func _work_type_for_building(b: Building) -> String:
+	match b.type_id:
+		"mine":
+			return "mining"
+		"research_center":
+			return "research"
+		"warehouse", "town_hall":
+			return "haul"
+		"farm":
+			return "plants"
+		"cookhouse", "tavern":
+			return "cooking"
+		"hunter_hut":
+			return "hunting"
+	return "crafting"
+
+
+## Доступен ли колонисту приоритет работы по требованиям навыка (data/work_priorities).
+func _can_do_work(u: Unit, wt: String) -> bool:
+	if u == null or data == null:
+		return false
+	var we: Dictionary = data.work_type_entry(wt)
+	if we.is_empty():
+		return true
+	var sk: String = data.requires_skill(we)
+	return data.requires_failure(we, u.skill_level(sk)) == ""
+
+
+## «Назначить выбранных» из окна «Колония»:
+##  - стройка → ASSIGN_BUILD (строители сразу идут на объект);
+##  - производство/обмен с рецептом → SET_RECIPE (текущий/дефолтный рецепт, выбранные
+##    становятся ORDER_PRODUCE у здания);
+##  - рудник → SET_PRIORITY("mining", 4); исследования → SET_PRIORITY("research", 4);
+##    склад/ратуша → SET_PRIORITY("haul", 4) (носильщики);
+##  - жилой дом — назначение жильцов сном по расписанию (кнопка disabled).
+func _assign_selected_to_building(b: Building) -> void:
+	if session == null or b == null:
+		return
+	var ids: Array[int] = _selected_own_units()
+	if ids.is_empty():
+		if _colony_window != null:
+			_colony_window.set_notice("Сначала выделите колонистов: вкладка «Колонисты» → «Выделить» (или ЛКМ/рамкой в мире).", true)
+		return
+	var title: String = String(data.building_entry(b.type_id).get("title", b.type_id))
+	var msg: String = ""
+	if not b.complete:
+		session.commands.enqueue(Command.make_assign_build(LOCAL_PLAYER, ids, b.id))
+		msg = "Отправлено: назначить %d колон.%s на стройку «%s №%d» (ASSIGN_BUILD)." % [ids.size(), _colonist_word(ids.size()), title, b.id]
+	elif b.type_id == "house":
+		_colony_window.set_notice("Жилой дом: жильцы назначаются сном по расписанию; выберите колониста и откройте вкладку «График».", true)
+		return
+	elif b.type_id == "mine" or b.type_id == "research_center" or b.type_id == "warehouse" or b.type_id == "town_hall":
+		var wt: String = _work_type_for_building(b)
+		var elig: Array[int] = []
+		for uid: int in ids:
+			var uu: Unit = session.world.units.get(uid, null) as Unit
+			if _can_do_work(uu, wt):
+				elig.append(uid)
+		if elig.is_empty():
+			_colony_window.set_notice("Не назначено: у выбранных не хватает навыка для работы «%s»." % (data.work_type_title(wt) if data.has_method("work_type_title") else wt), true)
+			return
+		for uid_e: int in elig:
+			session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, uid_e, wt, 4))
+		var wt_title: String = data.work_type_title(wt) if data.has_method("work_type_title") else wt
+		var note: String = ""
+		if wt == "haul":
+			note = " При наличии свободного слота склада/ратуши они станут носильщиками."
+		msg = "Отправлено: приоритет «%s» = 4 для %d колон.%s%s" % [wt_title, elig.size(), _colonist_word(elig.size()), note]
+		if elig.size() < ids.size():
+			msg += " Пропущено без навыка: %d." % (ids.size() - elig.size())
+	else:
+		var rid: String = b.recipe_id if b.recipe_id != "" else String(data.building_entry(b.type_id).get("default_recipe", ""))
+		var rec: Dictionary = data.recipe_entry(rid) if rid != "" else {}
+		if rec.is_empty():
+			var wt2: String = _work_type_for_building(b)
+			for uid2: int in ids:
+				session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, uid2, wt2, 4))
+			msg = "Отправлено: приоритет «%s» = 4 для %d колон.%s" % [data.work_type_title(wt2) if data.has_method("work_type_title") else wt2, ids.size(), _colonist_word(ids.size())]
+		else:
+			session.commands.enqueue(Command.make_set_recipe(LOCAL_PLAYER, b.id, rid, ids))
+			msg = "Отправлено: «%s» — рецепт «%s», %d работн.%s (SET_RECIPE)." % [title, String(rec.get("title", rid)), ids.size(), "а" if ids.size() == 1 else "иков"]
+	if _colony_window != null:
+		_colony_window.set_notice(msg)
+	_update_hud()
+
+
+func _colonist_word(n: int) -> String:
+	return "иста" if n == 1 else "истов"
+
+
+## «Назначить выбранных на перенос» из окна «Склад»: приоритет haul=4 (SET_PRIORITY).
+func _assign_selected_haul() -> void:
+	if session == null:
+		return
+	var ids: Array[int] = _selected_own_units()
+	if ids.is_empty():
+		if _storage_window != null:
+			_storage_window.set_notice("Сначала выделите колонистов: окно «Колония» → вкладка «Колонисты» → «Выделить».", true)
+		return
+	var elig: Array[int] = []
+	var skipped: int = 0
+	for uid: int in ids:
+		var uu: Unit = session.world.units.get(uid, null) as Unit
+		if _can_do_work(uu, "haul"):
+			elig.append(uid)
+		else:
+			skipped += 1
+	if elig.is_empty():
+		if _storage_window != null:
+			_storage_window.set_notice("Не назначено: у выбранных нет навыка «Общение» (social 1), нужного для приоритета «Перенос» (haul).", true)
+		return
+	for uid2: int in elig:
+		session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, uid2, "haul", 4))
+	if _storage_window != null:
+		var msg_h: String = "Отправлено: приоритет «Перенос» (haul = 4) для %d колон.%s. Носильщики появятся при наличии свободного слота склада/ратуши." % [elig.size(), _colonist_word(elig.size())]
+		if skipped > 0:
+			msg_h += " Пропущено без навыка «Общение»: %d." % skipped
+		_storage_window.set_notice(msg_h)
+		_storage_window.refresh()
+	_update_hud()
+
+
+## Улучшение склада до ратуши: команда UPGRADE_BUILDING (экономика). Собираем Command
+## напрямую, чтобы UI не падал, если команда ещё не зарегистрирована в ядре.
+func _upgrade_building(b: Building) -> void:
+	if session == null or b == null or b.type_id != "warehouse":
+		return
+	var c: Command = Command.new()
+	c.type = "upgrade_building"
+	c.player = LOCAL_PLAYER
+	c.target_type = Command.TARGET_BUILDING
+	c.target_id = b.id
+	c.params["building_id"] = b.id
+	session.commands.enqueue(c)
+	if _colony_window != null:
+		_colony_window.set_notice("Отправлено: улучшение склада «%s №%d» до ратуши (UPGRADE_BUILDING)." % [String(data.building_entry(b.type_id).get("title", b.type_id)), b.id])
+	_update_hud()
+
+
+func _on_colony_building_action(building_id: int, action: String) -> void:
+	if session == null:
+		return
+	var b: Building = session.world.get_building(building_id)
+	if b == null:
+		return
+	match action:
+		"open":
+			_close_colony_windows()
+			_select_building_for_actions(building_id)
+			_sync_building_menu()
+		"assign":
+			_assign_selected_to_building(b)
+		"stop":
+			var ids: Array[int] = []
+			for u: Unit in _menu_assigned_units(b):
+				ids.append(u.id)
+			if not ids.is_empty():
+				_stop_workers_at(b, ids)
+			if _colony_window != null:
+				_colony_window.set_notice("Отправлено: остановить работников «%s №%d» (%d колон.) — STOP и вывод из здания." % [String(data.building_entry(b.type_id).get("title", b.type_id)), b.id, ids.size()])
+			_update_hud()
+		"upgrade":
+			_upgrade_building(b)
+
+
+func _on_colony_colonist_action(unit_id: int, action: String) -> void:
+	if session == null or not session.world.units.has(unit_id):
+		return
+	var u: Unit = session.world.units[unit_id] as Unit
+	if u == null:
+		return
+	match action:
+		"open":
+			_close_colony_windows()
+			selection.select_units([unit_id])
+			_on_colonist_tab_pressed(COLONIST_MODE_OVERVIEW)
+			_refresh_card_info()
+			_refresh_colonist_panel()
+			_update_hud()
+		"select":
+			if not selection.has_unit(unit_id):
+				selection.add_units([unit_id])
+			_refresh_card_info()
+			_refresh_colonist_panel()
+			if _colony_window != null:
+				_colony_window.set_notice("Выделен: %s. Теперь «Здания» → «Назначить выбранных»." % (u.name if u.name != "" else "колонист"))
+				_colony_window.refresh()
+			if _storage_window != null and _storage_window.is_open():
+				_storage_window.refresh()
+		"unselect":
+			if selection.has_unit(unit_id):
+				selection.toggle_unit(unit_id)
+			_refresh_card_info()
+			_refresh_colonist_panel()
+			if _colony_window != null:
+				_colony_window.refresh()
+			if _storage_window != null and _storage_window.is_open():
+				_storage_window.refresh()
+		"schedule":
+			_close_colony_windows()
+			selection.select_units([unit_id])
+			_on_colonist_tab_pressed(COLONIST_MODE_SCHEDULE)
+			_refresh_card_info()
+			_refresh_colonist_panel()
+			_update_hud()
 
 
 func _open_build_menu() -> void:
@@ -3915,6 +4266,12 @@ func _handle_escape() -> bool:
 		return true
 	if _calendar_popup != null and _calendar_popup.visible:
 		_calendar_popup.close()
+		return true
+	if _colony_window != null and _colony_window.is_open():
+		_close_colony_windows()
+		return true
+	if _storage_window != null and _storage_window.is_open():
+		_close_colony_windows()
 		return true
 	if _building_menu != null and _building_menu.visible:
 		_close_building_menu()

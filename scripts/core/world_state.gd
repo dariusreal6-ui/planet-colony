@@ -40,6 +40,10 @@ var next_stockpile_id: int = 1
 var techs: Dictionary = {}
 ## Активные исследования: player_id -> {tech_id: progress_seconds} (очереди нет — допущение).
 var research: Dictionary = {}
+## Очередь исследований (WC3-style): player_id -> Array[String]; [0] — активная технология.
+## Прогресс хранится в research[player_id][tech_id] только у активной; остальные ждут с 0.
+## Очередь входит в player_state_hash/state_hash.
+var research_queue: Dictionary = {}
 ## Очередь производства: player_id -> {building_id: {"recipe": recipe_id, "progress": float}}.
 var production: Dictionary = {}
 
@@ -327,16 +331,45 @@ func has_tech(tech_id: String, player_id: int = 1) -> bool:
 func unlock_tech(tech_id: String, player_id: int = 1) -> void:
 	_player_techs(player_id)[tech_id] = true
 	(research.get(player_id, {}) as Dictionary).erase(tech_id)
+	var q: Array = research_queue.get(player_id, []) as Array
+	var idx: int = q.find(tech_id)
+	if idx >= 0:
+		var was_active: bool = idx == 0
+		q.remove_at(idx)
+		if was_active and not q.is_empty():
+			if not research.has(player_id):
+				research[player_id] = {}
+			(research[player_id] as Dictionary)[String(q[0])] = 0.0
 
 
-## Активная (изучаемая сейчас) технология игрока ("" — нет). Очереди нет.
+## Очередь исследований игрока (копия): [0] — активная, далее — ожидающие.
+## ВАЖНО: поле-словарь называется research_queue, поэтому метод — get_research_queue().
+func get_research_queue(player_id: int) -> Array[String]:
+	var out: Array[String] = []
+	var raw: Variant = research_queue.get(player_id, [])
+	if raw is Array:
+		for t: Variant in (raw as Array):
+			out.append(String(t))
+	return out
+
+
+## Внутренняя ссылка на очередь игрока (создаёт пустой массив при отсутствии).
+func _queue_ref(player_id: int) -> Array:
+	if not research_queue.has(player_id) or not (research_queue[player_id] is Array):
+		research_queue[player_id] = []
+	return research_queue[player_id] as Array
+
+
+func is_research_queued(player_id: int, tech_id: String) -> bool:
+	return _queue_ref(player_id).has(tech_id)
+
+
+## Активная (изучаемая сейчас) технология игрока — первая в очереди ("" — очередь пуста).
 func active_research(player_id: int) -> String:
-	var r: Dictionary = research.get(player_id, {}) as Dictionary
-	var keys: Array = r.keys()
-	keys.sort()
-	if keys.is_empty():
+	var q: Array = research_queue.get(player_id, []) as Array
+	if q.is_empty():
 		return ""
-	return String(keys[0])
+	return String(q[0])
 
 
 func research_progress(player_id: int, tech_id: String) -> float:
@@ -344,10 +377,123 @@ func research_progress(player_id: int, tech_id: String) -> float:
 	return float(r.get(tech_id, 0.0))
 
 
+## Доля прогресса технологии 0..1 (для UI; 1.0 — уже изучена).
+func research_progress_frac(player_id: int, tech_id: String) -> float:
+	if has_tech(tech_id, player_id):
+		return 1.0
+	var entry: Dictionary = GameData.get_instance().tech_entry(tech_id)
+	var need: float = maxf(float(entry.get("time", 1.0)), 0.001)
+	return clampf(research_progress(player_id, tech_id) / need, 0.0, 1.0)
+
+
 func start_research(player_id: int, tech_id: String) -> void:
+	# Совместимость со старым API: постановка в очередь (если ещё не изучена/не в очереди).
+	enqueue_research(player_id, tech_id)
+
+
+## Добавить технологию в конец очереди. Первая в очереди становится активной.
+## Стоимость списывает команда START_RESEARCH ДО вызова; здесь только состояние.
+## false — уже изучена или уже в очереди.
+func enqueue_research(player_id: int, tech_id: String) -> bool:
+	if tech_id == "" or has_tech(tech_id, player_id):
+		return false
+	var q: Array = _queue_ref(player_id)
+	if q.has(tech_id):
+		return false
+	q.append(tech_id)
 	if not research.has(player_id):
 		research[player_id] = {}
 	(research[player_id] as Dictionary)[tech_id] = 0.0
+	return true
+
+
+## Убрать технологию из очереди (активную тоже). Прогресс удаляется.
+## Если убрана активная — следующая становится активной с прогрессом 0.
+## true — технология была в очереди. Возврат материалов — в CommandProcessor.
+func remove_research(player_id: int, tech_id: String) -> bool:
+	var q: Array = research_queue.get(player_id, []) as Array
+	var idx: int = q.find(tech_id)
+	if idx < 0:
+		return false
+	var old_active: String = String(q[0])
+	q.remove_at(idx)
+	(research.get(player_id, {}) as Dictionary).erase(tech_id)
+	if not q.is_empty() and String(q[0]) != old_active:
+		if not research.has(player_id):
+			research[player_id] = {}
+		(research[player_id] as Dictionary)[String(q[0])] = 0.0
+	return true
+
+
+## Синонимы для UI/тестов: отмена/удаление из очереди.
+func remove_from_queue(player_id: int, tech_id: String) -> bool:
+	return remove_research(player_id, tech_id)
+
+
+func cancel_research(player_id: int, tech_id: String) -> bool:
+	return remove_research(player_id, tech_id)
+
+
+## Сдвинуть технологию в очереди на delta позиций (-1 — выше, +1 — ниже).
+## Если меняется активная (голова очереди), прогресс прежней активной сбрасывается,
+## новая активная стартует с 0. Перестановка внутри хвоста прогресс не трогает.
+func move_research(player_id: int, tech_id: String, delta: int) -> bool:
+	var q: Array = research_queue.get(player_id, []) as Array
+	var idx: int = q.find(tech_id)
+	if idx < 0 or delta == 0:
+		return false
+	var target: int = clampi(idx + delta, 0, q.size() - 1)
+	if target == idx:
+		return false
+	var old_active: String = String(q[0])
+	q.remove_at(idx)
+	q.insert(target, tech_id)
+	var new_active: String = String(q[0])
+	if new_active != old_active:
+		if not research.has(player_id):
+			research[player_id] = {}
+		(research[player_id] as Dictionary).erase(old_active)
+		(research[player_id] as Dictionary)[new_active] = 0.0
+	return true
+
+
+func move_research_up(player_id: int, tech_id: String) -> bool:
+	return move_research(player_id, tech_id, -1)
+
+
+func move_research_down(player_id: int, tech_id: String) -> bool:
+	return move_research(player_id, tech_id, 1)
+
+
+## Доступна ли технология для постановки в очередь: существует, не изучена, не в очереди,
+## все requires изучены. Наличие материалов проверяет команда/UI отдельно.
+func tech_available(player_id: int, tech_id: String) -> bool:
+	if tech_id == "" or has_tech(tech_id, player_id) or is_research_queued(player_id, tech_id):
+		return false
+	var entry: Dictionary = GameData.get_instance().tech_entry(tech_id)
+	if entry.is_empty():
+		return false
+	for req: Variant in (entry.get("requires", []) as Array):
+		if not has_tech(String(req), player_id):
+			return false
+	return true
+
+
+## Сохранение/восстановление research-состояния игрока (round-trip для сейва/сети).
+## Формат: {"queue": Array[String], "progress": {tech_id: seconds}}.
+func research_to_dict(player_id: int) -> Dictionary:
+	return {
+		"queue": get_research_queue(player_id),
+		"progress": (research.get(player_id, {}) as Dictionary).duplicate(true),
+	}
+
+
+func research_from_dict(player_id: int, state: Dictionary) -> void:
+	var q: Array = []
+	for t: Variant in (state.get("queue", []) as Array):
+		q.append(String(t))
+	research_queue[player_id] = q
+	research[player_id] = (state.get("progress", {}) as Dictionary).duplicate(true)
 
 
 func set_research_progress(player_id: int, tech_id: String, value: float) -> void:
@@ -688,6 +834,7 @@ func player_state_hash(player_id: int) -> int:
 				b.work_done, b.work_required, b.recipe_id, b.idle_reason])
 	lines.append("techs " + canonical(_player_techs(player_id)))
 	lines.append("research " + canonical(research.get(player_id, {}) as Dictionary))
+	lines.append("research_queue " + canonical(research_queue.get(player_id, []) as Array))
 	lines.append("production " + canonical(_player_production(player_id)))
 	return fnv1a_32("\n".join(lines))
 
@@ -762,6 +909,9 @@ func state_hash() -> int:
 	for key: Variant in techs.keys():
 		if not pids.has(int(key)):
 			lines.append("extra player %d part=%d" % [int(key), player_state_hash(int(key))])
+	for key: Variant in research_queue.keys():
+		if not pids.has(int(key)) and not (research_queue[key] as Array).is_empty():
+			lines.append("extra queue player %d part=%d" % [int(key), player_state_hash(int(key))])
 	for c: Command in command_queue.all_sorted():
 		lines.append("cmd " + canonical(c.to_dict()) + " issued=%d exec=%d seq=%d" % [c.issued_tick, c.execute_tick, c.seq])
 	return fnv1a_32("\n".join(lines))

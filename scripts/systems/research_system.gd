@@ -2,15 +2,18 @@ class_name ResearchSystem
 extends SimSystem
 ## Исследования (этап 5, раздел 3 шаг 9 и раздел 4.6).
 ##  - дерево технологий у каждого игрока своё (tech_tree.json -> shared: false);
-##  - прогресс активной технологии: player_id -> {tech_id: progress_seconds};
+##  - ОЧЕРЕДЬ исследований (WC3-style): world.research_queue[player] = [tech_id, ...];
+##    [0] — активная технология, остальные ждут; прогресс активной хранится в
+##    world.research[player][tech_id] (секунды);
 ##  - работает, если у игрока есть готовый research_center с работником (ORDER_PRODUCE рядом,
-##    навык intellectual достаточен), и на складе есть research;
+##    навык intellectual достаточен). Очки research больше НЕ нужны: стоимость технологии —
+##    материалы из tech_tree.json, они списываются командой START_RESEARCH при постановке
+##    в очередь; отмена возвращает материалы (CommandProcessor.CANCEL_RESEARCH);
 ##  - скорость прогресса = research_rate здания (сек/сек) * число работников;
 ##  - итоговая скорость умножается на TechnologyEffects.research_speed_mult
 ##    (технологии «Письменность» ×1.25 и «Инженерия» ×1.15);
-##  - research тратится на старте (START_RESEARCH) — стоимость в tech_tree.json;
-##  - когда прогресс >= time: технология открыта (unlock_tech), research очищается.
-## Очереди исследований нет (допущение, раздел 4.6): одна активная технология на игрока.
+##  - когда прогресс >= time: технология открыта (unlock_tech), удаляется из очереди,
+##    следующая становится активной и стартует с прогресса 0 автоматически.
 
 var _data: GameData = null
 
@@ -25,6 +28,9 @@ func system_name() -> String:
 
 func tick(world: WorldState, dt: float) -> void:
 	var players: Array = world.research.keys()
+	for qkey: Variant in world.research_queue.keys():
+		if not players.has(qkey):
+			players.append(qkey)
 	players.sort()
 	for key: Variant in players:
 		var pid: int = int(key)
@@ -44,6 +50,8 @@ func _tick_player(world: WorldState, player_id: int, dt: float) -> void:
 	var progress: float = world.research_progress(player_id, tech_id) + rate
 	var need: float = maxf(float(entry.get("time", 1.0)), 0.001)
 	if progress >= need:
+		# unlock_tech сам убирает технологию из очереди и обнуляет прогресс следующей:
+		# на следующем тике _tick_player возьмёт новую active_research.
 		world.unlock_tech(tech_id, player_id)
 	else:
 		world.set_research_progress(player_id, tech_id, progress)

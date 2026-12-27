@@ -101,3 +101,44 @@ func next_stage_entry(data: GameData) -> Dictionary:
 	if stage + 1 >= stages.size():
 		return {}
 	return stages[stage + 1] as Dictionary
+
+
+# ---------------------------------------------------------------- Склад / ратуша / носильщики
+
+## Первое готовое здание указанного типа в колонии (по порядку постройки) или null.
+func building_of_type(type_id: String) -> Building:
+	for b: Building in buildings:
+		if b != null and b.complete and b.type_id == type_id:
+			return b
+	return null
+
+
+## Готовый Склад колонии ("" — если ещё не построен). Стартовой ратуши больше нет.
+func warehouse() -> Building:
+	return building_of_type("warehouse")
+
+
+## Готовая Ратуша колонии (появляется только после UPGRADE_BUILDING склада).
+func town_hall() -> Building:
+	return building_of_type("town_hall")
+
+
+## Центр колонии для визуала/логистики: Ратуша, иначе Склад, иначе null.
+func city_center() -> Building:
+	var th: Building = town_hall()
+	if th != null:
+		return th
+	return warehouse()
+
+
+func has_town_hall() -> bool:
+	return town_hall() != null
+
+
+## Суммарное число слотов носильщиков: worker_slots готовых складов и ратуш.
+func carrier_slots_total() -> int:
+	var total: int = 0
+	for b: Building in buildings:
+		if b != null and b.complete and (b.type_id == "warehouse" or b.type_id == "town_hall"):
+			total += maxi(0, b.worker_slots)
+	return total

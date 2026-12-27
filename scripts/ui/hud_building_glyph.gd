@@ -110,6 +110,30 @@ func _paint() -> void:
 			draw_circle(o + Vector2(32, 15) * k, 3.0 * k, Color("#f7e7c0"))
 			draw_circle(o + Vector2(26, 31) * k, 1.6 * k, Color(col, 0.6))
 			draw_circle(o + Vector2(33, 35) * k, 1.3 * k, Color(col, 0.5))
+		"warehouse":
+			col = Color("#d9b98b")
+			# Склад: амбар с двускатной крышей, воротами и ящиком.
+			_lines(o, k, col, [[Vector2(6, 23), Vector2(27, 9), Vector2(48, 23)], [Vector2(10, 23), Vector2(10, 45), Vector2(44, 45), Vector2(44, 23)]], 2.4)
+			draw_rect(Rect2(o + Vector2(22, 29) * k, Vector2(10, 16) * k), col)
+			draw_line(o + Vector2(15, 32) * k, o + Vector2(39, 32) * k, Color(col, 0.55), 1.8, true)
+			draw_line(o + Vector2(15, 39) * k, o + Vector2(39, 39) * k, Color(col, 0.55), 1.8, true)
+			draw_rect(Rect2(o + Vector2(34, 37) * k, Vector2(9, 8) * k), Color("#f0d5a8"))
+		"town_hall":
+			col = Color("#f0d5a8")
+			# Ратуша: фронтон, колонны, ступени; золотая точка-шпиль.
+			_lines(o, k, col, [[Vector2(8, 22), Vector2(27, 8), Vector2(46, 22)], [Vector2(11, 45), Vector2(11, 24), Vector2(43, 24), Vector2(43, 45)]], 2.4)
+			for cx: float in [17.0, 27.0, 37.0]:
+				draw_line(o + Vector2(cx, 27) * k, o + Vector2(cx, 43) * k, col, 2.6, true)
+			draw_line(o + Vector2(7, 45) * k, o + Vector2(47, 45) * k, col, 2.6, true)
+			draw_circle(o + Vector2(27, 17) * k, 2.2 * k, Color("#ffe9b0"))
+		"exchange":
+			col = Color("#f2c14e")
+			# Обменный пункт: монета и две встречные стрелки.
+			draw_circle(o + Vector2(17, 27) * k, 9.0 * k, col)
+			draw_circle(o + Vector2(17, 27) * k, 6.0 * k, Color(col, 0.35))
+			draw_arc(o + Vector2(17, 27) * k, 9.0 * k, 0, TAU, 20, col, 2.0 * k, true)
+			_lines(o, k, col, [[Vector2(20, 32), Vector2(39, 32)], [Vector2(34, 26), Vector2(40, 32), Vector2(34, 38)]], 2.4)
+			_lines(o, k, Color("#bfe4dd"), [[Vector2(38, 17), Vector2(20, 17)], [Vector2(25, 11), Vector2(19, 17), Vector2(25, 23)]], 2.4)
 		_:
 			draw_circle(o + Vector2(27, 27) * k, 12.0 * k, col)
 
