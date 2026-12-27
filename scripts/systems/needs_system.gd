@@ -109,9 +109,27 @@ func _tick_eat(world: WorldState, u: Unit) -> void:
 	var eat: Dictionary = _data.needs_cfg("eat")
 	var gain: float = float(eat.get("satiety_gain", 0.25))
 	var cost: float = gain * float(eat.get("food_per_satiety", 2.0))
-	if colony.stock_of("food") + 1e-6 < cost:
+	# Бережное потребление: сначала ягоды/мясо (food_value из resources.json), затем food.
+	# Одна порция = cost «еды-эквивалента»; например, ягод нужно cost / 0.7.
+	var order: Array = eat.get("source_order", ["food"]) as Array
+	var paid: bool = false
+	for raw: Variant in order:
+		var rid: String = String(raw)
+		var entry: Dictionary = _data.resource_entry(rid)
+		if entry.is_empty():
+			continue
+		var food_value: float = float(entry.get("food_value", 1.0))
+		if food_value <= 0.0:
+			continue
+		var need: float = cost / food_value
+		if colony.stock_of(rid) + 1e-6 < need:
+			continue
+		if colony.pay({rid: need}):
+			paid = true
+			world.log_decision(u, "eat", "съел %.2f %s (сытость +%.2f)" % [need, String(entry.get("title", rid)), gain])
+			break
+	if not paid:
 		return  # еды нет — колонист ждёт у склада (при S = 0 теряет здоровье)
-	colony.pay({"food": cost})
 	u.satiety = clampf(u.satiety + gain, 0.0, 1.0)
 	_resume(world, u)
 
@@ -136,7 +154,8 @@ func _resume(world: WorldState, u: Unit) -> void:
 	u.order_job = String(resume.get("job", ""))
 	u.order_skill = String(resume.get("skill", ""))
 	u.auto_order = bool(resume.get("auto", false))
-	if (kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_HAUL or kind == Unit.ORDER_MINE) and _movement != null:
+	if (kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_HAUL \
+			or kind == Unit.ORDER_MINE or kind == Unit.ORDER_FORAGE_HAUL or kind == Unit.ORDER_HUNT or kind == Unit.ORDER_HUNT_HAUL) and _movement != null:
 		if maxi(absi(u.cell.x - u.order_cell.x), absi(u.cell.y - u.order_cell.y)) > 1:
 			_movement.issue_move(world, u, u.order_cell)
 

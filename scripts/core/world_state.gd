@@ -16,6 +16,12 @@ var tick: int = 0
 ## Юниты: id -> Unit.
 var units: Dictionary = {}
 var next_unit_id: int = 1
+## Дикая природа: животные id -> {id, species, sector_id, cell: Vector2i, den_id,
+## state, hp, max_hp, timer, hop_timer}. Норы живут в Sector.dens (генерируются с картой).
+var animals: Dictionary = {}
+var next_animal_id: int = 1
+## true — стартовые зайцы уже выпущены из нор (первый тик WildlifeSystem).
+var wildlife_initialized: bool = false
 
 ## Колонии: id -> Colony.
 var colonies: Dictionary = {}
@@ -93,6 +99,64 @@ func get_colony(colony_id: int) -> Colony:
 
 func get_building(building_id: int) -> Building:
 	return buildings.get(building_id, null) as Building
+
+
+func get_animal(animal_id: int) -> Dictionary:
+	return animals.get(animal_id, {}) as Dictionary
+
+
+func get_den(den_id: int) -> Dictionary:
+	if planet == null:
+		return {}
+	var sids: Array = []
+	for s: Sector in planet.sectors:
+		sids.append(s.id)
+	sids.sort()
+	for sid: Variant in sids:
+		var s: Sector = get_sector(int(sid))
+		if s == null:
+			continue
+		for den: Dictionary in s.dens:
+			if int(den.get("id", 0)) == den_id:
+				return den
+	return {}
+
+
+## Норы сектора (пустой массив, если сектора нет).
+func dens_in_sector(sector_id: int) -> Array[Dictionary]:
+	var s: Sector = get_sector(sector_id)
+	if s == null:
+		return []
+	return s.dens
+
+
+## Животные сектора в детерминированном порядке id.
+func animals_in_sector(sector_id: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var ids: Array = animals.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var a: Dictionary = animals[key] as Dictionary
+		if int(a.get("sector_id", -1)) == sector_id:
+			out.append(a)
+	return out
+
+
+## Животные в конкретной клетке сектора (по возрастанию id).
+func animals_at(sector_id: int, cell: Vector2i) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for a: Dictionary in animals_in_sector(sector_id):
+		if a.get("cell", Vector2i(-1, -1)) == cell:
+			out.append(a)
+	return out
+
+
+## Нора в клетке сектора ({} — нет).
+func den_at(sector_id: int, cell: Vector2i) -> Dictionary:
+	for den: Dictionary in dens_in_sector(sector_id):
+		if den.get("cell", Vector2i(-1, -1)) == cell:
+			return den
+	return {}
 
 
 func get_task(task_id: int) -> WorkTask:
@@ -602,13 +666,14 @@ func player_state_hash(player_id: int) -> int:
 		var xp: Dictionary = {}
 		for k: Variant in u.skill_xp.keys():
 			xp[String(k)] = float(u.skill_xp[k])
-		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d carry=%s:%d/%d travel=%d:%d" % [
+		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d carry=%s:%d/%d travel=%d:%d hides=%d cd=%.4f" % [
 			u.id, u.sector_id, u.cell.x, u.cell.y, u.owner, u.hp, u.satiety,
 			canonical(sk), canonical(xp), canonical(u.equipment), u.order_kind,
 			"%d:%d" % [u.order_cell.x, u.order_cell.y], 1 if u.in_combat else 0,
 			u.order_job, u.order_skill,
 			"%s|%s|%d" % [u.name, u.gender, u.age], canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities),
-			1 if u.auto_order else 0, u.carry_type, u.carry_amount, u.carry_capacity, u.travel_target_sector, u.travel_target_cell.x])
+			1 if u.auto_order else 0, u.carry_type, u.carry_amount, u.carry_capacity, u.travel_target_sector, u.travel_target_cell.x,
+			u.hunt_hides_pending, u.hunt_cooldown])
 	for sp: Stockpile in stockpiles_of(player_id):
 		lines.append("stockpile %d colony=%d %s" % [sp.id, sp.colony_id, canonical(sp.stock)])
 	for key: Variant in colonies.keys():
@@ -645,12 +710,27 @@ func state_hash() -> int:
 					continue
 				lines.append("cell %d:%d %s %.4f/%d %s" % [
 					c.x, c.y, c.resource, c.amount, c.height, ",".join(c.dropped_items)])
+			var dens: Array[Dictionary] = s.dens.duplicate()
+			dens.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("id", 0)) < int(b.get("id", 0)))
+			for den: Dictionary in dens:
+				var dc: Vector2i = den.get("cell", Vector2i(-1, -1)) as Vector2i
+				lines.append("den %d sector=%d cell=%d:%d timer=%.4f" % [
+					int(den.get("id", 0)), s.id, dc.x, dc.y, float(den.get("spawn_timer", 0.0))])
+			var sector_animals: Array[Dictionary] = animals_in_sector(s.id)
+			for animal: Dictionary in sector_animals:
+				var ac: Vector2i = animal.get("cell", Vector2i(-1, -1)) as Vector2i
+				lines.append("animal %d %s sector=%d cell=%d:%d den=%d state=%s hp=%.4f/%.4f timer=%.4f hop=%.4f" % [
+					int(animal.get("id", 0)), String(animal.get("species", "")), s.id, ac.x, ac.y,
+					int(animal.get("den_id", 0)), String(animal.get("state", "")),
+					float(animal.get("hp", 0.0)), float(animal.get("max_hp", 0.0)),
+					float(animal.get("timer", 0.0)), float(animal.get("hop_timer", 0.0))])
 	var uids: Array = units.keys()
 	uids.sort()
 	for key: Variant in uids:
 		var u: Unit = units[key]
-		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f joy=%.4f type=%s" % [
-			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.joy, u.type_id])
+		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f joy=%.4f type=%s carry=%s:%d hides=%d hunt_cd=%.4f" % [
+			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.joy, u.type_id,
+			u.carry_type, u.carry_amount, u.hunt_hides_pending, u.hunt_cooldown])
 		lines.append("unit_extra %d prof=%s|%s|%d sched=%s week=%s prio=%s" % [
 			u.id, u.name, u.gender, u.age, canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities)])
 	for key: Variant in work_tasks.keys():
@@ -672,7 +752,8 @@ func state_hash() -> int:
 	cd_ids.sort()
 	for key: Variant in cd_ids:
 		lines.append("loot_cd %d %d" % [int(key), int(loot_cooldowns[key])])
-	lines.append("next_ids=%d,%d,%d,%d,%d,%d,%d" % [next_unit_id, next_colony_id, next_task_id, next_building_id, next_stockpile_id, command_queue.count, next_command_seq])
+	lines.append("wildlife ready=%d next_animal_id=%d" % [1 if wildlife_initialized else 0, next_animal_id])
+	lines.append("next_ids=%d,%d,%d,%d,%d,%d,%d,%d" % [next_unit_id, next_colony_id, next_task_id, next_building_id, next_stockpile_id, command_queue.count, next_command_seq, next_animal_id])
 	var pids: Array[int] = player_ids.duplicate()
 	pids.sort()
 	for pid: int in pids:

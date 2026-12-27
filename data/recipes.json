@@ -96,5 +96,33 @@
     "quality_per_level": 0.05,
     "max_quality": 1.5,
     "description": "Лесопилка: 2 дерева -> 2 доски за 3.5 с (вдвое выгоднее мастерской). Нужна технология «Лесоводство»."
+  },
+  "smoke_meat": {
+    "title": "Коптить мясо",
+    "building": "hunter_hut",
+    "input": {"meat": 2.0},
+    "output": {"food": 3.0},
+    "time": 5.0,
+    "requires": {"skill": "cooking", "min_level": 1},
+    "requires_tech": "hunting",
+    "bill": {"max_stock": 60.0},
+    "scrap": {"base": 0.0, "per_level": 0.0, "min": 0.0},
+    "quality_per_level": 0.05,
+    "max_quality": 1.5,
+    "description": "Охотничья хижина: 2 мяса -> 3 еды. Нужна технология «Охота»."
+  },
+  "tan_hides": {
+    "title": "Выделывать шкуры",
+    "building": "hunter_hut",
+    "input": {"hides": 2.0},
+    "output": {"leather": 1.0},
+    "time": 5.0,
+    "requires": {"skill": "crafting", "min_level": 1},
+    "requires_tech": "hunting",
+    "bill": {"max_stock": 30.0},
+    "scrap": {"base": 0.0, "per_level": 0.0, "min": 0.0},
+    "quality_per_level": 0.05,
+    "max_quality": 1.5,
+    "description": "Охотничья хижина: 2 шкуры -> 1 кожа. Нужна технология «Охота»."
   }
 }

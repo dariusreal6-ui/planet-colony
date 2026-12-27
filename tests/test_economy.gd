@@ -844,7 +844,9 @@ static func _test_worldgen_integration() -> bool:
 		var cnt: int = 0
 		var types: Dictionary = {}
 		for c: SectorCell in sec.cells:
-			if c.resource != "":
+			# Ягоды — отдельный «дикий» слой (wildlife.json), он не входит в лимиты
+			# resource_hexes_per_sector / max_resource_types_per_sector из настроек.
+			if c.resource != "" and c.resource != "berries":
 				cnt += 1
 				types[c.resource] = true
 				if not sec.is_capital and (c.amount < c.max_amount * 0.3 - 1e-4 or c.amount > c.max_amount * 0.7 + 1e-4):
@@ -853,9 +855,9 @@ static func _test_worldgen_integration() -> bool:
 			types_ok = false
 		if not sec.is_capital and cnt > 2:
 			noncap_ok = false
-	t.check(noncap_ok, "нестоличные сектора: не более 2 ресурсных гексов согласно настройке")
-	t.check(types_ok, "в каждом секторе не более 2 разных типов ресурсов")
-	t.check(stock_ok, "запас случайных ресурсных гексов в диапазоне 30–70% от cell_max")
+	t.check(noncap_ok, "нестоличные сектора: не более 2 рудных/лесных гексов согласно настройке (ягоды — отдельный слой)")
+	t.check(types_ok, "в каждом секторе не более 2 разных типов рудных/лесных ресурсов")
+	t.check(stock_ok, "запас случайных рудных/лесных гексов в диапазоне 30–70% от cell_max")
 	t.check(p.capital_sector().total_resource("wood") > 0.0 and p.capital_sector().total_resource("iron") > 0.0, "столица по-прежнему гарантированно получает дерево и железо")
 	var hi: WorldGenSettings = WorldGenSettings.from_dict({"world_seed": 20261225, "forest_frequency": 2.0, "forest_cluster": 0.2})
 	var lo: WorldGenSettings = WorldGenSettings.from_dict({"world_seed": 20261225, "forest_frequency": 0.2, "forest_cluster": 0.9})

@@ -20,6 +20,9 @@ var base_resources: Dictionary = {}
 var is_capital: bool = false
 ## Владелец сектора: 0 — нейтральный, далее id фракции (этап 4).
 var owner: int = 0
+## Норы зайцев: [{id, sector_id, cell: Vector2i, spawn_timer: float}, ...].
+## Генерируются вместе с картой (PlanetGenerator) и живут в состоянии сектора.
+var dens: Array[Dictionary] = []
 
 
 func in_bounds(x: int, y: int) -> bool:

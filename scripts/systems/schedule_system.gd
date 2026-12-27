@@ -98,6 +98,14 @@ func _auto_order_valid(world: WorldState, u: Unit, block: String) -> bool:
 			base_ok = block == Unit.BLOCK_WORK and _mine_valid(world, u)
 		Unit.ORDER_HAUL:
 			base_ok = block == Unit.BLOCK_WORK and u.carry_amount > 0
+		Unit.ORDER_FORAGE_HAUL:
+			base_ok = block == Unit.BLOCK_WORK and (u.carry_amount > 0 or u.hunt_hides_pending > 0)
+		Unit.ORDER_HUNT:
+			# Если заяц только что убит, приказ ещё может быть ORDER_HUNT с грузом в руках:
+			# не снимаем его до того, как WildlifeSystem переведёт охотника в ORDER_HUNT_HAUL.
+			base_ok = block == Unit.BLOCK_WORK and (u.carry_amount > 0 or u.hunt_hides_pending > 0 or _hunt_valid(world, u))
+		Unit.ORDER_HUNT_HAUL:
+			base_ok = block == Unit.BLOCK_WORK and (u.carry_amount > 0 or u.hunt_hides_pending > 0)
 	if not base_ok:
 		return false
 	if _is_work_kind(u.order_kind):
@@ -131,6 +139,13 @@ func _gather_valid(world: WorldState, u: Unit) -> bool:
 		return false
 	if not _resource_skill_ok(u, cell.resource):
 		return false
+	# Ягоды — отдельная работа «Сбор ягод»: не участвуют в выборе рудных ресурсов.
+	# Авто-сбор останавливается на gather_target; уже набранный груз доносится.
+	if cell.resource == "berries":
+		var btarget: float = float(_data.resource_entry("berries").get("gather_target", 0.0))
+		if btarget > 0.0 and world.player_stock_of(u.owner, "berries") >= btarget - 1e-6 and u.carry_amount <= 0:
+			return false
+		return true
 	# Этап C: авто-добыча следует за потребностями склада. Если появился более дефицитный
 	# ресурс, работник освобождается и в этом же тике берётся за него. Ручная добыча
 	# (auto_order == false) сюда не попадает и идёт к указанной игроком точке.
@@ -201,6 +216,16 @@ func _mine_valid(world: WorldState, u: Unit) -> bool:
 		return false
 	var c: SectorCell = sector.cell_at_vec(b.cell)
 	return c != null and c.amount > 0.0 and (c.resource == "iron" or c.resource == "metal" or c.resource == "coal")
+
+
+## Авто-охота: технология «Охота», цель жива и в своём секторе.
+func _hunt_valid(world: WorldState, u: Unit) -> bool:
+	if not _has_hunt_tech(world, u):
+		return false
+	var animal: Dictionary = world.get_animal(u.order_task_id)
+	if animal.is_empty() or int(animal.get("sector_id", -1)) != u.sector_id:
+		return false
+	return float(animal.get("hp", 0.0)) > 0.0
 
 
 # ---------------------------------------------------------------- Сон и отдых
@@ -305,6 +330,10 @@ func _try_start(world: WorldState, u: Unit, work_type: String, entry: Dictionary
 			return _assign_mining(world, u)
 		"construction":
 			return _assign_construction(world, u)
+		"foraging":
+			return _assign_foraging(world, u)
+		"hunting":
+			return _assign_hunting(world, u)
 		"haul", "clean":
 			return _assign_odd(world, u, entry)
 		_:
@@ -382,6 +411,8 @@ func _mining_candidates(world: WorldState, u: Unit) -> Array[Dictionary]:
 	for c: SectorCell in sector.cells:
 		if c == null or c.resource == "" or c.amount <= 0.0:
 			continue
+		if c.resource == "berries":
+			continue  # ягоды — работа «Сбор ягод», а не добыча руды/дерева
 		if not world.is_resource_unlocked(c.resource, _data, u.owner):
 			continue
 		if not _resource_skill_ok(u, c.resource):
@@ -394,6 +425,131 @@ func _mining_candidates(world: WorldState, u: Unit) -> Array[Dictionary]:
 			"dist": _chebyshev(u.cell, cell_pos),
 		})
 	return candidates
+
+
+## Кандидаты на авто-сбор ягод (только чтение): кусты с запасом в своём секторе.
+func _foraging_candidates(world: WorldState, u: Unit) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var sector: Sector = world.get_sector(u.sector_id)
+	if sector == null or world.get_colony(u.colony_id) == null:
+		return out
+	var entry: Dictionary = _data.resource_entry("berries")
+	var target: float = float(entry.get("gather_target", 0.0))
+	if target > 0.0 and world.player_stock_of(u.owner, "berries") >= target - 1e-6:
+		return out
+	if not _resource_skill_ok(u, "berries") or not world.is_resource_unlocked("berries", _data, u.owner):
+		return out
+	for c: SectorCell in sector.cells:
+		if c == null or c.resource != "berries" or c.amount <= 0.0:
+			continue
+		var cell_pos: Vector2i = Vector2i(c.x, c.y)
+		out.append({
+			"cell": cell_pos, "resource": "berries",
+			"workers": _gatherers_at(world, u, cell_pos),
+			"dist": _chebyshev(u.cell, cell_pos),
+		})
+	return out
+
+
+func _assign_foraging(world: WorldState, u: Unit) -> bool:
+	# Сначала доносим уже набранные ягоды/добычу, потом берём новый куст.
+	if u.carry_amount > 0 or u.hunt_hides_pending > 0:
+		return false
+	var candidates: Array[Dictionary] = _foraging_candidates(world, u)
+	if candidates.is_empty():
+		return false
+	candidates.sort_custom(_mining_less)
+	for cand: Dictionary in candidates:
+		var target: Vector2i = cand["cell"] as Vector2i
+		u.clear_orders()
+		u.order_kind = Unit.ORDER_GATHER
+		u.order_cell = target
+		u.order_task_id = 0
+		if _send_near(world, u, target):
+			u.auto_order = true
+			return true
+		u.clear_orders()
+	return false
+
+
+## Кандидаты в цель охоты: живые зайцы своего сектора, ещё не занятые другим охотником.
+func _hunt_candidates(world: WorldState, u: Unit) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var sector: Sector = world.get_sector(u.sector_id)
+	if sector == null or world.get_colony(u.colony_id) == null:
+		return out
+	if not _has_hunt_tech(world, u) or not _hunting_needed(world, u):
+		return out
+	var work_entry: Dictionary = _data.work_type_entry("hunting")
+	var fail: String = _data.requires_failure(work_entry, u.skill_level(_data.requires_skill(work_entry)))
+	if fail != "":
+		return out
+	var claimed: Dictionary = {}
+	var uids: Array = world.units.keys()
+	uids.sort()
+	for key: Variant in uids:
+		var other: Unit = world.units[key] as Unit
+		if other == null or other.id == u.id or other.sector_id != u.sector_id:
+			continue
+		if other.order_kind == Unit.ORDER_HUNT:
+			claimed[other.order_task_id] = true
+	var aids: Array = world.animals.keys()
+	aids.sort()
+	for key2: Variant in aids:
+		var a: Dictionary = world.animals[key2] as Dictionary
+		if int(a.get("sector_id", -1)) != u.sector_id or float(a.get("hp", 0.0)) <= 0.0:
+			continue
+		if claimed.has(int(a.get("id", 0))):
+			continue
+		var ac: Vector2i = a.get("cell", Vector2i(-1, -1)) as Vector2i
+		out.append({
+			"id": int(a.get("id", 0)), "cell": ac,
+			"dist": _chebyshev(u.cell, ac),
+		})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var da: int = int(a.get("dist", 0))
+		var db: int = int(b.get("dist", 0))
+		if da != db:
+			return da < db
+		return int(a.get("id", 0)) < int(b.get("id", 0)))
+	return out
+
+
+func _assign_hunting(world: WorldState, u: Unit) -> bool:
+	if u.carry_amount > 0 or u.hunt_hides_pending > 0:
+		return false
+	var candidates: Array[Dictionary] = _hunt_candidates(world, u)
+	if candidates.is_empty():
+		return false
+	for cand: Dictionary in candidates:
+		var target: Vector2i = cand["cell"] as Vector2i
+		u.clear_orders()
+		u.order_kind = Unit.ORDER_HUNT
+		u.order_task_id = int(cand.get("id", 0))
+		u.order_cell = target
+		if _send_near(world, u, target):
+			u.auto_order = true
+			return true
+		u.clear_orders()
+	return false
+
+
+func _has_hunt_tech(world: WorldState, u: Unit) -> bool:
+	if _data.tech_entry("hunting").is_empty():
+		return true
+	return world.has_tech("hunting", u.owner)
+
+
+## Останавливаем авто-охоту, когда мяса и шкур на складе уже достаточно.
+func _hunting_needed(world: WorldState, u: Unit) -> bool:
+	var cfg: Dictionary = _data.wildlife.get("hunt", {}) as Dictionary
+	var meat_target: float = float(cfg.get("stock_target_meat", 0.0))
+	var hides_target: float = float(cfg.get("stock_target_hides", 0.0))
+	if meat_target > 0.0 and world.player_stock_of(u.owner, "meat") < meat_target - 1e-6:
+		return true
+	if hides_target > 0.0 and world.player_stock_of(u.owner, "hides") < hides_target - 1e-6:
+		return true
+	return meat_target <= 0.0 and hides_target <= 0.0
 
 
 ## Этап C: какой из доступных в секторе ресурсов выгоднее добывать автоматически.
@@ -652,7 +808,8 @@ func _odd_available(u: Unit, entry: Dictionary) -> bool:
 
 func _is_work_kind(kind: String) -> bool:
 	return kind == Unit.ORDER_GATHER or kind == Unit.ORDER_BUILD \
-		or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_MINE or kind == Unit.ORDER_HAUL
+		or kind == Unit.ORDER_PRODUCE or kind == Unit.ORDER_ODD_JOB or kind == Unit.ORDER_MINE or kind == Unit.ORDER_HAUL \
+		or kind == Unit.ORDER_FORAGE_HAUL or kind == Unit.ORDER_HUNT or kind == Unit.ORDER_HUNT_HAUL
 
 
 ## Вид работы, которой соответствует текущий автоматический приказ ("" — неизвестно).
@@ -660,7 +817,15 @@ func _current_work_type(world: WorldState, u: Unit) -> String:
 	var ids: Array[String] = _data.work_type_ids()
 	match u.order_kind:
 		Unit.ORDER_GATHER:
+			var sector0: Sector = world.get_sector(u.sector_id)
+			var c0: SectorCell = sector0.cell_at_vec(u.order_cell) if sector0 != null else null
+			if c0 != null and c0.resource == "berries":
+				return "foraging"
 			return "mining"
+		Unit.ORDER_FORAGE_HAUL:
+			return "foraging"
+		Unit.ORDER_HUNT, Unit.ORDER_HUNT_HAUL:
+			return "hunting"
 		Unit.ORDER_BUILD:
 			return "construction"
 		Unit.ORDER_MINE:
@@ -735,6 +900,10 @@ func _work_available(world: WorldState, u: Unit, work_type: String, entry: Dicti
 			return _operational_mine(world, u) != null or not _mining_candidates(world, u).is_empty()
 		"construction":
 			return _first_construction_candidate(world, u) != null
+		"foraging":
+			return not _foraging_candidates(world, u).is_empty()
+		"hunting":
+			return _has_hunt_tech(world, u) and _hunting_needed(world, u) and not _hunt_candidates(world, u).is_empty()
 		"haul", "clean":
 			return _odd_available(u, entry)
 		_:
@@ -749,6 +918,12 @@ func _maybe_upgrade_auto_work(world: WorldState, u: Unit) -> void:
 	# Лесной/рудный цикл: колонист с полными руками сначала доносит груз до склада/лесопилки,
 	# а уже потом переключается на более важную работу (иначе груз зависал бы в руках).
 	if u.order_kind == Unit.ORDER_HAUL and u.carry_amount > 0:
+		return
+	# Ягоды/охота: не бросаем набранный груз и шкуры при смене приоритета.
+	if u.order_kind == Unit.ORDER_FORAGE_HAUL or u.order_kind == Unit.ORDER_HUNT or u.order_kind == Unit.ORDER_HUNT_HAUL:
+		if u.carry_amount > 0 or u.hunt_hides_pending > 0:
+			return
+	if u.order_kind == Unit.ORDER_GATHER and u.carry_type == "berries" and u.carry_amount > 0:
 		return
 	var previous: String = _current_work_type(world, u)
 	var snapshot: Dictionary = _save_order(u)
@@ -769,6 +944,7 @@ func _save_order(u: Unit) -> Dictionary:
 		"path": u.path.duplicate(), "progress": u.move_progress,
 		"blocked": u.blocked_ticks, "render": u.render_pos,
 		"chop": u.chop_progress, "source": u.haul_source_cell,
+		"hunt_cd": u.hunt_cooldown, "hunt_hides": u.hunt_hides_pending,
 	}
 
 
@@ -785,6 +961,8 @@ func _restore_order(u: Unit, snap: Dictionary) -> void:
 	u.render_pos = snap.get("render", Vector2(u.cell.x, u.cell.y)) as Vector2
 	u.chop_progress = float(snap.get("chop", 0.0))
 	u.haul_source_cell = snap.get("source", Vector2i(-1, -1)) as Vector2i
+	u.hunt_cooldown = float(snap.get("hunt_cd", 0.0))
+	u.hunt_hides_pending = int(snap.get("hunt_hides", 0))
 
 
 # ---------------------------------------------------------------- Геометрия и принадлежность

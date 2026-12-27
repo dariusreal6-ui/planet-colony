@@ -3,6 +3,8 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/run_tests.gd
 ## Код возврата 0 — все тесты прошли, 1 — есть провалы (удобно для CI).
 
+const TestWildlifeScript = preload("res://tests/test_wildlife.gd")
+
 
 func _initialize() -> void:
 	print("=== Planet Colony: тесты ядра ===")
@@ -27,6 +29,8 @@ func _initialize() -> void:
 	ok = TestForestry.run_all() and ok
 	print("=== Planet Colony: тесты исследований (эффекты технологий, дерево, реальная интеграция) ===")
 	ok = TestResearchEffects.run_all() and ok
+	print("=== Planet Colony: тесты наполнения мира (ягоды, зайцы, норы, охота, еда, переработка) ===")
+	ok = TestWildlifeScript.run_all() and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
 	print("=== Итог: %s ===" % ("ВСЕ ТЕСТЫ ПРОЙДЕНЫ" if ok else "ЕСТЬ ПРОВАЛЫ"))

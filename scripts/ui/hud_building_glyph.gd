@@ -59,6 +59,13 @@ func _paint() -> void:
 			_lines(o, k, col, [[Vector2(9, 21), Vector2(17, 12), Vector2(28, 8), Vector2(39, 10), Vector2(46, 17)]], 5.0)
 			draw_line(o + Vector2(17, 44) * k, o + Vector2(37, 22) * k, col, 3.2, true)
 			draw_circle(o + Vector2(13, 41) * k, 3.0 * k, col)
+		"hunter_hut":
+			col = Color("#e7c28f")
+			# Охотничья хижина: двускатная крыша, сруб, дверь и рога над коньком.
+			_lines(o, k, col, [[Vector2(9, 26), Vector2(27, 10), Vector2(45, 26)], [Vector2(14, 25), Vector2(14, 44), Vector2(40, 44), Vector2(40, 25)]], 2.4)
+			draw_rect(Rect2(o + Vector2(24, 33) * k, Vector2(7, 11) * k), col)
+			_lines(o, k, Color("#f2deb5"), [[Vector2(19, 8), Vector2(25, 11), Vector2(27, 17), Vector2(29, 11), Vector2(35, 8)]], 1.9)
+			draw_circle(o + Vector2(27, 15) * k, 1.5 * k, Color("#f2deb5"))
 		_:
 			draw_circle(o + Vector2(27, 27) * k, 12.0 * k, col)
 

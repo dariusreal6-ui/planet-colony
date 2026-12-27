@@ -1,7 +1,7 @@
 class_name TestResearchEffects
 extends RefCounted
 ## Тесты этапа «исследования влияют на геймплей»:
-##  - data/tech_tree.json: 6–8 технологий, ветвление, полные поля, эффекты, unlocks;
+##  - data/tech_tree.json: 8 базовых + foraging/hunting (10), ветвление, поля, эффекты, unlocks;
 ##  - TechnologyEffects: чистые множители/бонусы, независимость игроков, отсутствие мутаций;
 ##  - реальная интеграция: скорость исследований, добыча дерева/руды, выход фермы,
 ##    выход/качество мастерской, скорость стройки, завершение исследования forestry
@@ -27,8 +27,8 @@ static func _test_tech_tree_data() -> bool:
 	var t: MiniTest = MiniTest.new("Исследования: дерево технологий, эффекты и unlocks")
 	var data: GameData = GameData.get_instance()
 	var ids: Array[String] = data.tech_ids()
-	t.check(ids.size() >= 6 and ids.size() <= 8, "в дереве 6–8 технологий (сейчас %d)" % ids.size())
-	for legacy: String in ["metallurgy", "forestry", "blacksmithing"]:
+	t.check(ids.size() >= 8 and ids.size() <= 10, "в дереве 8–10 технологий (сейчас %d)" % ids.size())
+	for legacy: String in ["forestry", "metallurgy", "agriculture", "scholarship", "irrigation", "blacksmithing", "tools", "engineering", "foraging", "hunting"]:
 		t.check(ids.has(legacy), "существующая технология «%s» сохранена" % legacy)
 
 	var seen_keys: Dictionary = {}

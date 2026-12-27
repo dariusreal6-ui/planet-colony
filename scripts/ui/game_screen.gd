@@ -2138,14 +2138,23 @@ func action_text(u: Unit) -> String:
 			return "Ест (идёт к складу)"
 		Unit.ORDER_GATHER:
 			var resource_title: String = ""
+			var gather_cell: SectorCell = null
 			var sector: Sector = session.world.get_sector(u.sector_id)
 			if sector != null:
-				var c: SectorCell = sector.cell_at_vec(u.order_cell)
-				if c != null and c.resource != "":
-					resource_title = String(data.resource_entry(c.resource).get("title", c.resource))
+				gather_cell = sector.cell_at_vec(u.order_cell)
+				if gather_cell != null and gather_cell.resource != "":
+					resource_title = String(data.resource_entry(gather_cell.resource).get("title", gather_cell.resource))
 			if resource_title != "":
+				if gather_cell != null and gather_cell.resource == "berries":
+					return "Собирает: %s" % resource_title
 				return "Добывает: %s" % resource_title
 			return "Добывает"
+		Unit.ORDER_FORAGE_HAUL:
+			return "Несёт ягоды" if u.carry_amount > 0 else "Идёт разгружать ягоды"
+		Unit.ORDER_HUNT:
+			return "Идёт на охоту" if u.is_moving() else "Охотится на зайца"
+		Unit.ORDER_HUNT_HAUL:
+			return "Несёт мясо и шкуры" if (u.carry_amount > 0 or u.hunt_hides_pending > 0) else "Идёт разгружать добычу"
 		Unit.ORDER_MINE:
 			return "Добывает руду"
 		Unit.ORDER_HAUL:
@@ -2738,6 +2747,17 @@ func _tooltip_text(sector: Sector, cell: Vector2i) -> String:
 	parts.append("%s (%d;%d)" % [String(data.terrain_entry(c.terrain).get("title", c.terrain)), cell.x, cell.y])
 	if c.resource != "":
 		parts.append("%s: %.1f / %.0f" % [String(data.resource_entry(c.resource).get("title", c.resource)), c.amount, c.max_amount])
+	# Дикая природа в клетке: зайцы и нора (только чтение).
+	for animal: Dictionary in w.animals_at(sector_id, cell):
+		parts.append("Заяц — HP %.0f/%.0f" % [float(animal.get("hp", 0.0)), float(animal.get("max_hp", 0.0))])
+	var den: Dictionary = w.den_at(sector_id, cell)
+	if not den.is_empty():
+		var den_line: String = "Нора зайцев"
+		if not w.has_tech("hunting", LOCAL_PLAYER):
+			den_line += " (охота — после технологии «Охота»)"
+		else:
+			den_line += " — следующий заяц через %.0f с" % maxf(float(den.get("spawn_timer", 0.0)), 0.0)
+		parts.append(den_line)
 	if c.occupant_kind == "building":
 		var b: Building = w.get_building(c.occupant_id)
 		if b != null:
@@ -2858,7 +2878,7 @@ func _menu_assigned_units(b: Building) -> Array[Unit]:
 			continue
 		var involves: bool = inside.has(u.id) or u.order_task_id == b.id
 		if not involves and u.order_cell == b.cell:
-			involves = [Unit.ORDER_BUILD, Unit.ORDER_MINE, Unit.ORDER_PRODUCE, Unit.ORDER_HAUL, Unit.ORDER_SLEEP, Unit.ORDER_GATHER, Unit.ORDER_REST].has(u.order_kind)
+			involves = [Unit.ORDER_BUILD, Unit.ORDER_MINE, Unit.ORDER_PRODUCE, Unit.ORDER_HAUL, Unit.ORDER_SLEEP, Unit.ORDER_GATHER, Unit.ORDER_REST, Unit.ORDER_FORAGE_HAUL, Unit.ORDER_HUNT_HAUL].has(u.order_kind)
 		if involves:
 			out.append(u)
 	return out
@@ -3009,9 +3029,11 @@ func _tile_lines_for(cell: Vector2i) -> Array[String]:
 	var b: Building = null
 	if c.occupant_kind == "building":
 		b = session.world.get_building(c.occupant_id)
-	var rid: String = c.resource if (c.resource != "" and c.amount > 0.0) else ""
+	var rid: String = c.resource if c.resource != "" else ""
+	var animals_here: Array[Dictionary] = session.world.animals_at(sector_id, cell)
+	var den_here: Dictionary = session.world.den_at(sector_id, cell)
 	var pass_txt: String = "проходима" if c.passable else "непроходима"
-	if b == null and rid == "":
+	if b == null and rid == "" and animals_here.is_empty() and den_here.is_empty():
 		# Пустая клетка: кратко «Равнина · проходима».
 		return [head + " · " + pass_txt]
 	lines.append(head)
@@ -3031,10 +3053,19 @@ func _tile_lines_for(cell: Vector2i) -> Array[String]:
 	if rid != "":
 		var rtitle: String = String(data.resource_entry(rid).get("title", rid))
 		var amt: String = "%.0f / %.0f" % [c.amount, maxf(c.max_amount, 0.0)] if c.max_amount > 0.0 else "%.0f" % c.amount
-		if b != null and b.type_id == "mine":
+		if c.amount <= 0.0 and rid == "berries":
+			lines.append("%s — %s (куст истощён, отрастает)" % [rtitle, amt])
+		elif b != null and b.type_id == "mine":
 			lines.append("%s — %s" % [rtitle, amt])
 		else:
 			lines.append("%s — %s" % [rtitle, amt])
+	for animal: Dictionary in animals_here:
+		lines.append("Заяц — HP %.0f/%.0f" % [float(animal.get("hp", 0.0)), float(animal.get("max_hp", 0.0))])
+	if not den_here.is_empty():
+		if not session.world.has_tech("hunting", LOCAL_PLAYER):
+			lines.append("Нора зайцев — охота после технологии «Охота»")
+		else:
+			lines.append("Нора зайцев — следующий заяц через %.0f с" % maxf(float(den_here.get("spawn_timer", 0.0)), 0.0))
 	lines.append(pass_txt)
 	return lines
 
@@ -3398,7 +3429,10 @@ func _smart_right_click(cell: Vector2i) -> void:
 				# Готовое производственное здание: выбранные работники начинают текущий рецепт.
 				session.commands.enqueue(Command.make_set_recipe(LOCAL_PLAYER, b.id, rid, selection.selected))
 				return
-	if c.resource != "":
+	# ПКМ по зайцу (после технологии «Охота») — ручная охота; иначе добыча/движение.
+	if not session.world.animals_at(sector_id, cell).is_empty() and session.world.has_tech("hunting", LOCAL_PLAYER):
+		_issue_hunt(cell, false)
+	elif c.resource != "":
 		_issue_gather(cell, false)
 	else:
 		_issue_move(selection.selected, cell, "move", false)
@@ -3559,6 +3593,12 @@ func _issue_gather(cell: Vector2i, shift: bool) -> void:
 	if selection.is_empty():
 		return
 	session.commands.enqueue(Command.make_gather(LOCAL_PLAYER, selection.selected, cell, shift))
+
+
+func _issue_hunt(cell: Vector2i, shift: bool) -> void:
+	if selection.is_empty():
+		return
+	session.commands.enqueue(Command.make_hunt(LOCAL_PLAYER, selection.selected, cell, shift))
 
 
 ## Дом/ферма по прежнему получают выбранных рабочих вручную (manual_units = true).

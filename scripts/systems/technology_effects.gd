@@ -32,6 +32,8 @@ const MULTIPLIER_KEYS: Array[String] = [
 	"craft_yield_mult",
 	"build_speed_mult",
 	"research_speed_mult",
+	"forage_yield_mult",
+	"hunt_yield_mult",
 ]
 const ADDITIVE_KEYS: Array[String] = ["craft_quality_bonus"]
 
@@ -131,6 +133,15 @@ static func research_output_mult(world: WorldState, player_id: int, data: GameDa
 	return multiplier(world, player_id, "research_output_mult", data)
 
 
+## Бонус сбора ягод (GatherSystem) и добычи с зайцев (WildlifeSystem).
+static func forage_yield_mult(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return multiplier(world, player_id, "forage_yield_mult", data)
+
+
+static func hunt_yield_mult(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return multiplier(world, player_id, "hunt_yield_mult", data)
+
+
 ## Множитель добычи конкретного ресурса на гексе/в руднике.
 ## wood -> wood_yield_mult; iron/metal/coal -> ore_mult; остальные — 1.0.
 static func gather_mult(world: WorldState, player_id: int, resource_id: String, data: GameData = null) -> float:
@@ -138,6 +149,8 @@ static func gather_mult(world: WorldState, player_id: int, resource_id: String, 
 		return wood_yield_mult(world, player_id, data)
 	if ORE_RESOURCES.has(resource_id):
 		return ore_mult(world, player_id, data)
+	if resource_id == "berries":
+		return forage_yield_mult(world, player_id, data)
 	return 1.0
 
 
@@ -199,6 +212,10 @@ static func effect_title(key: String) -> String:
 			return "скорость стройки"
 		"research_speed_mult":
 			return "скорость исследований"
+		"forage_yield_mult":
+			return "сбор ягод"
+		"hunt_yield_mult":
+			return "добыча с охоты"
 	return key
 
 

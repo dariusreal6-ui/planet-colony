@@ -161,6 +161,8 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_assign_build(command)
 	if t == Command.GATHER:
 		return _do_gather(command)
+	if t == Command.HUNT:
+		return _do_hunt(command)
 	if t == Command.RESEARCH:
 		return _do_start_research(command)
 	if t == Command.START_RESEARCH:
@@ -380,6 +382,58 @@ func _do_patrol(command: Command) -> Dictionary:
 
 
 # ---------------------------------------------------------------- Этап 2/5: добыча
+
+func _do_hunt(command: Command) -> Dictionary:
+	var assigned: int = 0
+	var failed: int = 0
+	var reason: String = ""
+	for uid: int in command.unit_ids:
+		var u: Unit = world.units[uid]
+		var err: String = _assign_hunt(u, command.target_cell)
+		if err == "":
+			assigned += 1
+		else:
+			failed += 1
+			if reason == "":
+				reason = err
+	if assigned == 0:
+		return {"ok": false, "reason": reason if reason != "" else "cannot hunt", "assigned": 0, "failed": failed}
+	return {"ok": true, "reason": "", "assigned": assigned, "failed": failed}
+
+
+## Назначить колонисту ручную охоту на зайца в клетке. "" — успех, иначе причина.
+func _assign_hunt(u: Unit, cell: Vector2i) -> String:
+	if u == null or not u.is_colonist():
+		return "not colonist"
+	if not world.has_tech("hunting", u.owner):
+		return "tech required"
+	var work_entry: Dictionary = data.work_type_entry("hunting")
+	var fail: String = data.requires_failure(work_entry, u.skill_level(data.requires_skill(work_entry)))
+	if fail != "":
+		return fail
+	if world.get_colony(u.colony_id) == null:
+		return "no colony"
+	if u.carry_amount > 0 or u.hunt_hides_pending > 0:
+		return "hands full"
+	var target_animal: Dictionary = {}
+	var animals_here: Array[Dictionary] = world.animals_at(u.sector_id, cell)
+	for a: Dictionary in animals_here:
+		if float(a.get("hp", 0.0)) > 0.0:
+			target_animal = a
+			break
+	if target_animal.is_empty():
+		return "no animal"
+	u.clear_orders()
+	u.order_kind = Unit.ORDER_HUNT
+	u.order_task_id = int(target_animal.get("id", 0))
+	u.order_cell = cell
+	u.auto_order = false
+	u.patrol_points.clear()
+	if maxi(absi(u.cell.x - cell.x), absi(u.cell.y - cell.y)) > 1 and not _send_near(u, cell):
+		u.clear_orders()
+		return "unreachable"
+	return ""
+
 
 func _do_gather(command: Command) -> Dictionary:
 	var sector_cell: Vector2i = command.target_cell

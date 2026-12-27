@@ -512,8 +512,10 @@ static func _test_tick_loop() -> bool:
 	var names: Array[String] = []
 	for sys: SimSystem in sim.systems:
 		names.append(sys.system_name())
-	var expected_names: Array[String] = ["resources", "movement", "needs", "schedule", "gather", "skills", "combat", "construction", "production", "research", "colonies"]
-	t.equal(names, expected_names, "порядок систем: ресурсы, движение, потребности, расписание, добыча, навыки, бой, стройка, производство, исследования, колонии")
+	# Наполнение мира: WildlifeSystem идёт после расписания (успевает обработать свежий
+	# приказ охоты) и до добычи (ягоды/переноска — в GatherSystem).
+	var expected_names: Array[String] = ["resources", "movement", "needs", "schedule", "wildlife", "gather", "skills", "combat", "construction", "production", "research", "colonies"]
+	t.equal(names, expected_names, "порядок систем: ресурсы, движение, потребности, расписание, дикая природа, добыча, навыки, бой, стройка, производство, исследования, колонии")
 
 	# Вызов систем в фиксированном порядке внутри одного тика.
 	var probe_world: WorldState = WorldState.new()

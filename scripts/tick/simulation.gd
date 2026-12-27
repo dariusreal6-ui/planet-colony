@@ -19,6 +19,8 @@ extends RefCounted
 ##
 ## Не зависит от кадров отрисовки, поэтому детерминирован при одинаковом входе.
 
+const WildlifeSystemScript = preload("res://scripts/systems/wildlife_system.gd")
+
 var world: WorldState = null
 var data: GameData = null
 var systems: Array[SimSystem] = []
@@ -29,6 +31,7 @@ var commands: CommandProcessor = null
 
 var movement: MovementSystem = null
 var gather: GatherSystem = null
+var wildlife = null
 var construction: ConstructionSystem = null
 var colonies: ColonySystem = null
 var needs: NeedsSystem = null
@@ -55,6 +58,7 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 	needs = NeedsSystem.new(p_data, movement)
 	schedule = ScheduleSystem.new(p_data, movement)
 	gather = GatherSystem.new(p_data, movement)
+	wildlife = WildlifeSystemScript.new(p_data, movement)
 	skills = SkillsSystem.new(p_data)
 	combat = CombatSystem.new(p_data)
 	construction = ConstructionSystem.new(p_data)
@@ -65,6 +69,7 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 	systems.append(movement)
 	systems.append(needs)
 	systems.append(schedule)
+	systems.append(wildlife)
 	systems.append(gather)
 	systems.append(skills)
 	systems.append(combat)

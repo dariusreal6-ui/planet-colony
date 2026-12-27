@@ -57,10 +57,10 @@ static func _test_data() -> bool:
 				sleep += 1
 		t.check(sleep >= data.min_sleep_hours_per_day(), "шаблон %s: часов сна %d >= минимума %d" % [kind, sleep, data.min_sleep_hours_per_day()])
 
-	# --- Виды работ: 10 штук, default 0 («выключено»), диапазон 1..4 ---
+	# --- Виды работ: 12 штук (10 базовых + сбор ягод и охота), default 0, диапазон 1..4 ---
 	var works: Array[String] = data.work_type_ids()
-	t.equal(works.size(), 10, "видов работ 10")
-	for w: String in ["mining", "construction", "cooking", "plants", "animals", "crafting", "research", "medicine", "haul", "clean"]:
+	t.equal(works.size(), 12, "видов работ 12")
+	for w: String in ["mining", "construction", "cooking", "plants", "animals", "crafting", "research", "medicine", "haul", "clean", "foraging", "hunting"]:
 		t.check(works.has(w), "вид работы есть: " + w)
 	t.equal(data.work_priority_default(), 0, "приоритет по умолчанию — 0 (выключено)")
 	t.equal(data.work_priority_min(), 1, "минимальный приоритет 1")

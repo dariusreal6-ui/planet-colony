@@ -20,10 +20,10 @@ const INNER_W: float = 330.0
 const TOP_OFFSET: float = 88.0
 ## Нижний отступ: оставляем место для нижней панели приказов (y≈662..712).
 const BOTTOM_GAP: float = 74.0
-const BUILDABLE: Array[String] = ["workshop", "research_center", "mine", "sawmill"]
+const BUILDABLE: Array[String] = ["workshop", "research_center", "mine", "sawmill", "hunter_hut"]
 const TAB_PRODUCTION: String = "production"
 const TAB_RESEARCH: String = "research"
-const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр", "mine": "Рудник", "sawmill": "Лесопилка"}
+const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр", "mine": "Рудник", "sawmill": "Лесопилка", "hunter_hut": "Охотн. хижина"}
 
 var session: GameSession = null
 var data: GameData = null

@@ -32,6 +32,8 @@ var schedule: Dictionary = {}
 var work_priorities: Dictionary = {}
 ## Этап A: пул имён колонистов по полу.
 var names: Dictionary = {}
+## Наполнение мира: ягодные кусты, норы зайцев, параметры охоты (data/wildlife.json).
+var wildlife: Dictionary = {}
 
 static var _instance: GameData = null
 
@@ -64,6 +66,14 @@ func load_all(dir: String = DATA_DIR) -> void:
 	schedule = _read_json(dir + "/schedule.json")
 	work_priorities = _read_json(dir + "/work_priorities.json")
 	names = _read_json(dir + "/names.json")
+	wildlife = _read_json(dir + "/wildlife.json")
+
+
+## Настройки дикой природы (wildlife.json). Пустой словарь, если файла нет.
+func wildlife_cfg(key: String, default_value: Variant = null) -> Variant:
+	if wildlife.has(key):
+		return wildlife[key]
+	return default_value
 
 
 func _read_json(path: String) -> Dictionary:

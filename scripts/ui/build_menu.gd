@@ -10,7 +10,7 @@ signal closed
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
-const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "research_center", "mine"]
+const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "hunter_hut", "research_center", "mine"]
 const ICONS: Dictionary = {
 	"house": "icon_skill_construction",
 	"farm": "icon_skill_farming",
@@ -18,6 +18,7 @@ const ICONS: Dictionary = {
 	"sawmill": "icon_skill_crafting",
 	"research_center": "icon_skill_intellect",
 	"mine": "icon_skill_mining",
+	"hunter_hut": "icon_skill_animal_husbandry",
 }
 const TIPS: Dictionary = {
 	"house": "Жильё для колонистов: +4 места. Доступно с самого начала.",
@@ -26,6 +27,7 @@ const TIPS: Dictionary = {
 	"sawmill": "Пилорама: 2 дерева -> 2 доски. Нужна технология «Лесоводство». Лесорубы несут дерево сюда.",
 	"research_center": "Учёные производят очки исследований для древа технологий.",
 	"mine": "Добывает железо, металлы или уголь на гексе с рудой. Ставится только на рудный гекс.",
+	"hunter_hut": "Сюда охотники несут мясо и шкуры. 2 мяса -> 3 еды; 2 шкуры -> 1 кожа. Нужна технология «Охота».",
 }
 const TIME_SUFFIX: String = " с"
 
@@ -73,7 +75,7 @@ func _build() -> void:
 	add_child(center)
 
 	_panel = PanelContainer.new()
-	_panel.custom_minimum_size = Vector2(1000, 0)
+	_panel.custom_minimum_size = Vector2(1236, 0)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.985), HudFx.C_BORDER, 18, 22, 16, 20))
 	center.add_child(_panel)
@@ -126,7 +128,7 @@ func _build() -> void:
 
 	# ---------------- Сетка карточек (6 зданий)
 	_grid = GridContainer.new()
-	_grid.columns = 2
+	_grid.columns = 3
 	_grid.add_theme_constant_override("h_separation", 12)
 	_grid.add_theme_constant_override("v_separation", 12)
 	col.add_child(_grid)
@@ -177,7 +179,7 @@ func _make_card(type_id: String) -> void:
 	top.add_theme_constant_override("separation", 6)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(top)
-	var title: Label = UiTheme.label(String(entry.get("title", type_id)), 17, HudFx.C_TEXT)
+	var title: Label = UiTheme.label(String(entry.get("title", type_id)), 16, HudFx.C_TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.clip_text = true
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -193,7 +195,7 @@ func _make_card(type_id: String) -> void:
 	var desc: Label = UiTheme.label(String(TIPS.get(type_id, entry.get("description", ""))), 12, HudFx.C_DIM)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.max_lines_visible = 2
-	desc.custom_minimum_size = Vector2(330, 34)
+	desc.custom_minimum_size = Vector2(240, 34)
 	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(desc)
 
@@ -201,18 +203,18 @@ func _make_card(type_id: String) -> void:
 	cost_row.add_theme_constant_override("separation", 8)
 	cost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(cost_row)
-	var cost: Label = UiTheme.label("Стоимость: " + _format_cost(entry.get("cost", {}) as Dictionary), 12, HudFx.C_TEXT)
+	var cost: Label = UiTheme.label("Стоимость: " + _format_cost(entry.get("cost", {}) as Dictionary), 11, HudFx.C_TEXT)
 	cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cost.clip_text = true
 	cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_row.add_child(cost)
-	var time_lbl: Label = UiTheme.label("Стройка: %.0f с" % float(entry.get("work", 0.0)), 12, HudFx.C_DIM)
+	var time_lbl: Label = UiTheme.label("Стройка: %.0f с" % float(entry.get("work", 0.0)), 11, HudFx.C_DIM)
 	time_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_row.add_child(time_lbl)
 
 	var req: Label = UiTheme.label(_requirements_text(type_id, entry), 11, HudFx.C_DIM)
 	req.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	req.custom_minimum_size = Vector2(330, 0)
+	req.custom_minimum_size = Vector2(240, 0)
 	req.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(req)
 
@@ -433,7 +435,9 @@ func _availability(type_id: String, entry: Dictionary, colony: Colony, world: Wo
 		return {"ok": false, "reason": "В этом секторе нет вашей колонии"}
 	var tech: String = String(entry.get("requires_tech", ""))
 	if tech != "" and not world.has_tech(tech, _player_id):
-		return {"ok": false, "reason": "Нужна технология «%s»" % String(data.tech_entry(tech).get("title", tech))}
+		# Полное название технологии уже есть в строке требований и в tooltip карточки;
+		# в нижней строке оставляем короткий текст, чтобы он не обрезался в сетке 3×3.
+		return {"ok": false, "reason": "Нужна технология"}
 	var cost: Dictionary = entry.get("cost", {}) as Dictionary
 	var missing: PackedStringArray = PackedStringArray()
 	var keys: Array = cost.keys()

@@ -14,6 +14,8 @@ const ATTACK_MOVE: String = "attack_move"
 const HOLD_POSITION: String = "hold_position"
 const BUILD: String = "build"
 const GATHER: String = "gather"
+## Наполнение мира: ручной приказ охоты на зайца в клетке (ПКМ по животному).
+const HUNT: String = "hunt"
 const RESEARCH: String = "research"
 ## Этап 2: основать колонию и поднять её стадию.
 const FOUND_COLONY: String = "found_colony"
@@ -162,6 +164,18 @@ static func make_gather(player_id: int, units: Array, resource_cell: Vector2i, a
 	c.player = player_id
 	c.unit_ids = _to_ids(units)
 	c.target_cell = resource_cell
+	if append:
+		c.params["append"] = true
+	return c
+
+
+## Охота: колонисты идут к зайцу в клетке target_cell и добывают мясо/шкуры.
+static func make_hunt(player_id: int, units: Array, target_cell: Vector2i, append: bool = false) -> Command:
+	var c: Command = Command.new()
+	c.type = HUNT
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.target_cell = target_cell
 	if append:
 		c.params["append"] = true
 	return c

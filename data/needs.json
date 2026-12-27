@@ -6,7 +6,8 @@
   },
   "eat": {
     "satiety_gain": 0.25,
-    "food_per_satiety": 1.0
+    "food_per_satiety": 1.0,
+    "source_order": ["berries", "meat", "food"]
   },
   "work": {
     "threshold": 0.6,

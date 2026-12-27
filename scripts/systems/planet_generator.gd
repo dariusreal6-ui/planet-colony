@@ -77,6 +77,14 @@ static func generate(p_seed: int, data: GameData, settings: WorldGenSettings = n
 	# 4) Точка столицы на карте столичного сектора.
 	_place_capital(planet, rng.fork(9001))
 
+	# 4b) Ягодные кусты и норы зайцев — отдельный «дикий» слой карты. Он использует
+	# собственные потоки DetRng и не меняет последовательность генерации дерева/руды.
+	for s: Sector in planet.sectors:
+		var cap_cell: Vector2i = planet.capital_cell if s.is_capital else Vector2i(-1, -1)
+		_generate_berries(s, DetRng.new(WorldState.fnv1a_32("%d|berries|%d" % [p_seed, s.id])), data, cap_cell)
+	for s: Sector in planet.sectors:
+		_generate_dens(planet, s, data)
+
 	# 5) base_resources должны отражать фактическое содержимое клеток
 	#    (столица могла очистить клетку с ресурсом), поэтому пересчитываем после шага 4.
 	for s: Sector in planet.sectors:
@@ -200,6 +208,10 @@ static func _fill_sector(sector: Sector, rng: DetRng, data: GameData, settings: 
 		if not c.passable:
 			continue
 		for res_id: String in res_ids:
+			# Ягоды — отдельный слой WildlifeSystem/PlanetGenerator._generate_berries:
+			# их плотность и лимит задаёт wildlife.json, а не настройки рудных ресурсов.
+			if res_id == "berries":
+				continue
 			var entry: Dictionary = data.resource_entry(res_id)
 			var allowed: Array = entry.get("terrain", []) as Array
 			if not allowed.has(c.terrain):
@@ -230,6 +242,123 @@ static func _fill_sector(sector: Sector, rng: DetRng, data: GameData, settings: 
 	# Базовые (стартовые) запасы сектора по типам ресурсов.
 	for res_id: String in res_ids:
 		sector.base_resources[res_id] = sector.total_resource(res_id)
+
+
+## Ягодные кусты: вероятность по подходящему рельефу, лимит на сектор и гарантированный
+## минимум (в столице — больше). Источник чисел — data/wildlife.json + resources.json.
+static func _generate_berries(sector: Sector, rng: DetRng, data: GameData, cap_cell: Vector2i = Vector2i(-1, -1)) -> void:
+	var cfg: Dictionary = data.wildlife.get("berries", {}) as Dictionary
+	var entry: Dictionary = data.resource_entry("berries")
+	if entry.is_empty():
+		return
+	var allowed: Array = cfg.get("terrain", entry.get("terrain", [])) as Array
+	var chance: float = float(cfg.get("chance", 0.16))
+	var max_count: int = int(cfg.get("max_per_sector", 9))
+	var min_count: int = int(cfg.get("capital_min", 4)) if sector.is_capital else int(cfg.get("min_per_sector", 3))
+	var lo_frac: float = float(cfg.get("initial_min_fraction", 0.7))
+	var hi_frac: float = float(cfg.get("initial_max_fraction", 1.0))
+	var cell_max: float = float(entry.get("cell_max", 12.0))
+	var placed: int = 0
+	for c: SectorCell in sector.cells:
+		if placed >= max_count:
+			break
+		if c == null or not c.passable or c.resource != "" or not allowed.has(c.terrain):
+			continue
+		if cap_cell.x >= 0 and Vector2i(c.x, c.y) == cap_cell:
+			continue
+		if rng.chance(chance * data.biome_resource_multiplier(sector.biome, "berries")):
+			c.resource = "berries"
+			c.max_amount = cell_max
+			c.amount = cell_max * lerpf(lo_frac, hi_frac, rng.randf())
+			c.weight = 1.0
+			placed += 1
+	# Гарантированный минимум: только пустые подходящие клетки, без смены биома/рельефа.
+	var guard: int = 0
+	while placed < min_count and guard < 1000:
+		guard += 1
+		var pick: SectorCell = sector.cell_at(rng.randi_range(0, sector.width - 1), rng.randi_range(0, sector.height - 1))
+		if pick == null or not pick.passable or pick.resource != "" or not allowed.has(pick.terrain):
+			continue
+		if cap_cell.x >= 0 and Vector2i(pick.x, pick.y) == cap_cell:
+			continue
+		pick.resource = "berries"
+		pick.max_amount = cell_max
+		pick.amount = cell_max * lerpf(lo_frac, hi_frac, rng.randf())
+		pick.weight = 1.0
+		placed += 1
+
+
+## Норы зайцев: 2–4 на сектор (wildlife.json), на свободных проходимых клетках
+## подходящего рельефа, не вплотную к столице/будущему центру колонии.
+## Использует отдельный DetRng от seed мира и id сектора — детерминированно.
+static func _generate_dens(planet: Planet, sector: Sector, data: GameData) -> void:
+	sector.dens.clear()
+	var cfg: Dictionary = data.wildlife.get("dens", {}) as Dictionary
+	var lo: int = maxi(0, int(cfg.get("min_per_sector", 2)))
+	var hi: int = maxi(lo, int(cfg.get("max_per_sector", 4)))
+	var want: int = lo
+	if hi > lo:
+		want = lo + DetRng.new(WorldState.fnv1a_32("%d|den_count|%d" % [planet.seed_value, sector.id])).randi_range(0, hi - lo)
+	if want <= 0:
+		return
+	var allowed: Array = cfg.get("allowed_terrain", ["land", "forest", "lowland"]) as Array
+	var clearance: int = maxi(0, int(cfg.get("capital_clearance", 2)))
+	var cap: Vector2i = planet.capital_cell
+	var preferred: Array[Vector2i] = []
+	var fallback: Array[Vector2i] = []
+	for c: SectorCell in sector.cells:
+		if c == null or not c.passable or c.terrain == "water" or c.resource != "":
+			continue
+		var pos: Vector2i = Vector2i(c.x, c.y)
+		if sector.is_capital and maxi(absi(pos.x - cap.x), absi(pos.y - cap.y)) <= clearance:
+			continue
+		fallback.append(pos)
+		if allowed.has(c.terrain):
+			preferred.append(pos)
+	# Детеминированный выбор без повторов: берём случайный индекс и удаляем выбранный.
+	var rng: DetRng = DetRng.new(WorldState.fnv1a_32("%d|dens|%d" % [planet.seed_value, sector.id]))
+	# Первую нору ставим недалеко от будущего центра колонии (в 3–6 клетках), чтобы
+	# зайцы были заметны с первых минут и охота была доступна рядом с поселением.
+	var focus: Vector2i = _colony_candidate_cell(sector, cap) if sector.is_capital else Vector2i((sector.width - 1) / 2, (sector.height - 1) / 2)
+	var near_pool: Array[Vector2i] = []
+	for pos2: Vector2i in preferred:
+		var df: int = maxi(absi(pos2.x - focus.x), absi(pos2.y - focus.y))
+		if df >= clearance + 1 and df <= clearance + 4:
+			near_pool.append(pos2)
+	var pool: Array[Vector2i] = preferred.duplicate()
+	for i: int in range(want):
+		var source: Array[Vector2i] = near_pool if (i == 0 and not near_pool.is_empty()) else pool
+		if source.is_empty():
+			source = fallback
+		if source.is_empty():
+			break
+		var idx: int = rng.randi_range(0, source.size() - 1)
+		var spot: Vector2i = source[idx]
+		source.remove_at(idx)
+		pool.erase(spot)
+		near_pool.erase(spot)
+		fallback.erase(spot)
+		sector.dens.append({
+			"id": sector.id * 1000 + i + 1,
+			"sector_id": sector.id,
+			"cell": spot,
+			"spawn_timer": 0.0,
+		})
+
+
+## Будущая клетка стартовой колонии (как GameBootstrap._find_colony_cell): первая
+## свободная проходимая клетка по кольцам вокруг столицы. Нужна только для смещения
+## первой норы поближе к поселению; ничего в мире не меняет.
+static func _colony_candidate_cell(sector: Sector, capital: Vector2i) -> Vector2i:
+	for r: int in range(1, maxi(sector.width, sector.height)):
+		for dy: int in range(-r, r + 1):
+			for dx: int in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var c: SectorCell = sector.cell_at(capital.x + dx, capital.y + dy)
+				if c != null and c.passable and c.is_free():
+					return Vector2i(c.x, c.y)
+	return capital
 
 
 ## Проставить высоту и проходимость по типу рельефа из terrain.json.

@@ -78,5 +78,18 @@
     "default_recipe": "saw_planks",
     "worker_slots": 3,
     "storage_slots": 3
+  },
+  "hunter_hut": {
+    "title": "Охотничья хижина",
+    "description": "Охотники приносят сюда мясо и шкуры. Повара коптят мясо (2 мяса -> 3 еды), ремесленники выделывают шкуры (2 шкуры -> 1 кожа). Нужна технология «Охота».",
+    "cost": {"wood": 25.0, "planks": 10.0},
+    "work": 22.0,
+    "radius": 4,
+    "provides": {},
+    "requires_tech": "hunting",
+    "requires": {"skill": "construction", "min_level": 1},
+    "default_recipe": "smoke_meat",
+    "worker_slots": 2,
+    "storage_slots": 3
   }
 }

@@ -1,0 +1,46 @@
+{
+  "berries": {
+    "resource": "berries",
+    "terrain": ["land", "forest", "lowland"],
+    "chance": 0.16,
+    "min_per_sector": 3,
+    "capital_min": 4,
+    "max_per_sector": 9,
+    "initial_min_fraction": 0.7,
+    "initial_max_fraction": 1.0
+  },
+  "dens": {
+    "min_per_sector": 2,
+    "max_per_sector": 4,
+    "allowed_terrain": ["land", "forest", "lowland"],
+    "capital_clearance": 2
+  },
+  "hare": {
+    "title": "Заяц",
+    "hp": 8.0,
+    "max_per_sector": 5,
+    "initial_per_den": 1,
+    "spawn_interval_min": 20.0,
+    "spawn_interval_max": 40.0,
+    "hop_interval_min": 2.5,
+    "hop_interval_max": 6.0,
+    "hop_radius": 2,
+    "flee_radius": 2,
+    "flee_chance": 0.55,
+    "meat_min": 1,
+    "meat_max": 2,
+    "hides_min": 1,
+    "hides_max": 1
+  },
+  "hunt": {
+    "damage_base": 2.0,
+    "damage_per_skill_level": 1.0,
+    "attack_interval": 1.0,
+    "range": 1,
+    "xp_per_hit": 0.5,
+    "xp_per_kill": 10.0,
+    "stock_target_meat": 24.0,
+    "stock_target_hides": 12.0,
+    "dropoff_building": "hunter_hut"
+  }
+}

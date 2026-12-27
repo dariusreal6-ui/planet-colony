@@ -80,6 +80,26 @@
       "unlocks": ["effect:build_speed_mult", "effect:research_speed_mult"],
       "effects": {"build_speed_mult": 1.20, "research_speed_mult": 1.15},
       "description": "Стройка ещё на 20% быстрее, исследования — на 15% быстрее. Венец инженерной мысли."
+    },
+    "foraging": {
+      "title": "Собирательство",
+      "level": 1,
+      "cost": {"research": 25, "wood": 10},
+      "time": 40.0,
+      "requires": [],
+      "unlocks": ["effect:forage_yield_mult"],
+      "effects": {"forage_yield_mult": 1.30},
+      "description": "Сбор ягод идёт на 30% быстрее. Ягодные кусты доступны сразу, а после сбора медленно отрастают."
+    },
+    "hunting": {
+      "title": "Охота",
+      "level": 1,
+      "cost": {"research": 30, "wood": 10},
+      "time": 45.0,
+      "requires": [],
+      "unlocks": ["building:hunter_hut", "recipe:smoke_meat", "recipe:tan_hides", "effect:hunt_yield_mult"],
+      "effects": {"hunt_yield_mult": 1.25},
+      "description": "Открывает охотничью хижину, копчение мяса и выделку шкур. Добыча с зайцев +25% (мясо и шкуры)."
     }
   }
 }

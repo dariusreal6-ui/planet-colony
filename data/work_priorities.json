@@ -20,7 +20,7 @@
       "priorities": {"mining": 2, "construction": 3, "crafting": 3, "research": 4}
     }
   ],
-  "order": ["mining", "construction", "cooking", "plants", "animals", "crafting", "research", "medicine", "haul", "clean"],
+  "order": ["mining", "construction", "cooking", "plants", "animals", "crafting", "research", "medicine", "haul", "clean", "foraging", "hunting"],
   "works": {
     "mining": {
       "title": "Добыча",
@@ -83,6 +83,19 @@
       "tasks": ["odd_job"],
       "odd_job": "odd_clean",
       "source": "needs.json: odd_jobs.odd_clean (skill construction)"
+    },
+    "foraging": {
+      "title": "Сбор ягод",
+      "requires": {"skill": "plants", "min_level": 1},
+      "tasks": ["gather"],
+      "source": "resources.json: berries.requires (plants, min_level 1); GatherSystem несёт ягоды в руки до 5"
+    },
+    "hunting": {
+      "title": "Охота",
+      "requires": {"skill": "animals", "min_level": 1},
+      "tasks": ["hunt"],
+      "requires_tech": "hunting",
+      "source": "wildlife.json: зайцы/норы; tech_tree.json: hunting; WildlifeSystem ведёт охотника и перенос добычи"
     }
   }
 }

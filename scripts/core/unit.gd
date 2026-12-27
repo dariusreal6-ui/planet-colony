@@ -27,6 +27,10 @@ const ORDER_TRAVEL: String = "travel"
 const ORDER_MINE: String = "mine"
 ## Этап R: шахтёр несёт полный груз руды на склад колонии.
 const ORDER_HAUL: String = "haul"
+## Наполнение мира: сбор ягод с переноской в руках, охота на зайца и переноска добычи.
+const ORDER_FORAGE_HAUL: String = "forage_haul"
+const ORDER_HUNT: String = "hunt"
+const ORDER_HUNT_HAUL: String = "hunt_haul"
 
 ## Миграция навыков этапа 5: старые id -> новые (набор из 12 навыков skills.json).
 const SKILL_MIGRATION: Dictionary = {"gather": "mining", "build": "construction"}
@@ -135,6 +139,10 @@ var chop_progress: float = 0.0
 ## Лесной цикл: клетка рощи, с которой колонист нёс дерево (ORDER_HAUL с order_task_id == 0).
 ## После разгрузки нужна, чтобы вернуться к той же роще (особенно для ручного приказа).
 var haul_source_cell: Vector2i = Vector2i(-1, -1)
+## Охота: пауза до следующего удара (сек), запас шкур «за спиной» (мясо лежит в carry).
+## Шкуры переносятся вместе с мясом и выкладываются на склад/в хижину при разгрузке.
+var hunt_cooldown: float = 0.0
+var hunt_hides_pending: int = 0
 
 
 func is_moving() -> bool:
@@ -294,6 +302,7 @@ func clear_work_order() -> void:
 	auto_order = false
 	chop_progress = 0.0
 	haul_source_cell = Vector2i(-1, -1)
+	hunt_cooldown = 0.0
 	travel_target_sector = -1
 	travel_target_cell = Vector2i(-1, -1)
 
@@ -525,6 +534,8 @@ func to_dict() -> Dictionary:
 		"carry_capacity": carry_capacity,
 		"chop_progress": chop_progress,
 		"haul_source_cell": [haul_source_cell.x, haul_source_cell.y],
+		"hunt_cooldown": hunt_cooldown,
+		"hunt_hides_pending": hunt_hides_pending,
 	}
 
 
@@ -571,3 +582,5 @@ func from_dict(d: Dictionary) -> void:
 	var hsc: Array = d.get("haul_source_cell", [-1, -1]) as Array
 	if hsc.size() >= 2:
 		haul_source_cell = Vector2i(int(hsc[0]), int(hsc[1]))
+	hunt_cooldown = float(d.get("hunt_cooldown", 0.0))
+	hunt_hides_pending = int(d.get("hunt_hides_pending", 0))

@@ -90,6 +90,14 @@ func _needs_draw() -> bool:
 			return true
 		if b.recipe_id != "" and b.recipe_progress > 0.0:
 			return true
+	# Дикая природа (кусты/норы/зайцы) видна всегда — перерисовываем оверлей, пока она есть.
+	var sector: Sector = world.get_sector(screen.sector_id)
+	if sector != null:
+		for c: SectorCell in sector.cells:
+			if c.resource == "berries":
+				return true
+	if not world.dens_in_sector(screen.sector_id).is_empty() or not world.animals_in_sector(screen.sector_id).is_empty():
+		return true
 	return false
 
 
@@ -111,6 +119,8 @@ func _draw() -> void:
 	var zscale: float = clampf(13.5 / maxf(float(v3._zoom), 0.1), 0.58, 1.45)
 	var alpha: float = reveal_alpha()
 	var progress_on: bool = progress_enabled() and alpha > 0.01
+	# 0) Дикая природа: ягодные кусты, норы и зайцы (2D-маркеры поверх 3D-мира).
+	_draw_wildlife(v3, world, zscale)
 	# 1) Полосы прогресса над зданиями.
 	if progress_on:
 		for key: Variant in world.buildings.keys():
@@ -245,6 +255,158 @@ func _draw_building_outline(v3, world: WorldState, b: Building, zscale: float) -
 	for pt: Vector2 in pts:
 		draw_circle(pt, 4.4 + 0.9 * pulse, Color(0.02, 0.05, 0.07, 0.86))
 		draw_circle(pt, 2.5 + 0.6 * pulse, cc)
+
+
+# ---------------------------------------------------------------- Дикая природа (2D-маркеры)
+
+func _draw_wildlife(v3, world: WorldState, zscale: float) -> void:
+	var sid: int = int(screen.sector_id)
+	var sector: Sector = world.get_sector(sid)
+	if sector == null:
+		return
+	# 1) Ягодные кусты.
+	for c: SectorCell in sector.cells:
+		if c == null or c.resource != "berries":
+			continue
+		var pts: PackedVector2Array = v3.cell_hex_screen(world, sid, Vector2i(c.x, c.y))
+		if pts.size() < 6:
+			continue
+		var box: Rect2 = _poly_bounds(pts)
+		var center: Vector2 = box.get_center()
+		var r: float = clampf(box.size.y * 0.135, 6.0, 15.0)
+		_draw_berry_bush(center + Vector2(0.0, -r * 0.15), r, c.amount, c.max_amount)
+		_draw_wild_tag(center + Vector2(0.0, r * 1.55), ("Ягоды %d" % int(round(c.amount))) if c.amount > 0.5 else "Куст пуст",
+			Color("#ffd6e4") if c.amount > 0.5 else Color("#c9b8a8"), zscale)
+	# 2) Норы зайцев.
+	for den: Dictionary in world.dens_in_sector(sid):
+		var dc: Vector2i = den.get("cell", Vector2i(-1, -1)) as Vector2i
+		var dpts: PackedVector2Array = v3.cell_hex_screen(world, sid, dc)
+		if dpts.size() < 6:
+			continue
+		var dbox: Rect2 = _poly_bounds(dpts)
+		var dcenter: Vector2 = dbox.get_center() + Vector2(0.0, dbox.size.y * 0.12)
+		var dr: float = clampf(dbox.size.y * 0.12, 5.0, 13.0)
+		_draw_den(dcenter, dr, den, world, sid)
+		_draw_wild_tag(dcenter + Vector2(0.0, dr * 1.9), "Нора", Color("#f0d6b0"), zscale)
+	# 3) Зайцы.
+	for animal: Dictionary in world.animals_in_sector(sid):
+		if float(animal.get("hp", 0.0)) <= 0.0:
+			continue
+		var ac: Vector2i = animal.get("cell", Vector2i(-1, -1)) as Vector2i
+		var apts: PackedVector2Array = v3.cell_hex_screen(world, sid, ac)
+		if apts.size() < 6:
+			continue
+		var abox: Rect2 = _poly_bounds(apts)
+		var acenter: Vector2 = abox.get_center() + Vector2(0.0, -abox.size.y * 0.04)
+		var ar: float = clampf(abox.size.y * 0.13, 6.0, 14.0)
+		var fleeing: bool = String(animal.get("state", "")) == "flee"
+		_draw_hare(acenter, ar, float(animal.get("hp", 0.0)), float(animal.get("max_hp", 1.0)), fleeing)
+		var hp_txt: String = "Заяц %d/%d" % [int(ceil(float(animal.get("hp", 0.0)))), int(ceil(float(animal.get("max_hp", 0.0))))]
+		_draw_wild_tag(acenter + Vector2(0.0, ar * 2.05), hp_txt, Color("#ffe0a8") if fleeing else Color("#fff1cf"), zscale)
+
+
+func _poly_bounds(pts: PackedVector2Array) -> Rect2:
+	if pts.is_empty():
+		return Rect2()
+	var r: Rect2 = Rect2(pts[0], Vector2.ZERO)
+	for p: Vector2 in pts:
+		r = r.expand(p)
+	return r
+
+
+func _draw_wild_tag(pos: Vector2, text: String, col: Color, zscale: float) -> void:
+	var font: Font = _font()
+	var fs: int = clampi(roundi(11.0 * clampf(zscale, 0.78, 1.15)), 9, 13)
+	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var box: Rect2 = Rect2(pos.x - tw * 0.5 - 5.0, pos.y - 8.0, tw + 10.0, 16.0)
+	if box.position.y < 30.0 or box.position.y > size.y - 6.0 or box.end.x < 0.0 or box.position.x > size.x:
+		return
+	draw_rect(box, Color(0.012, 0.03, 0.035, 0.76))
+	draw_rect(box, Color(1.0, 1.0, 1.0, 0.13), false, 1.0)
+	draw_string(font, Vector2(box.position.x + 5.0, box.position.y + 12.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _draw_berry_bush(center: Vector2, r: float, amount: float, max_amount: float) -> void:
+	var depleted: bool = amount <= 0.5
+	# Тень под кустом.
+	draw_circle(center + Vector2(0.0, r * 0.82), r * 0.86, Color(0.01, 0.02, 0.02, 0.28))
+	if depleted:
+		# Истощённый куст: бурые ветки без ягод.
+		var twig: Color = Color("#8a6a4d")
+		var dark: Color = Color("#5c4632")
+		draw_line(center + Vector2(0.0, r * 0.75), center + Vector2(0.0, -r * 0.55), dark, maxf(2.2, r * 0.24), true)
+		draw_line(center + Vector2(0.0, r * 0.2), center + Vector2(-r * 0.75, -r * 0.45), twig, maxf(1.8, r * 0.18), true)
+		draw_line(center + Vector2(0.0, r * 0.05), center + Vector2(r * 0.72, -r * 0.5), twig, maxf(1.8, r * 0.18), true)
+		draw_circle(center + Vector2(-r * 0.75, -r * 0.45), maxf(1.2, r * 0.13), twig)
+		draw_circle(center + Vector2(r * 0.72, -r * 0.5), maxf(1.2, r * 0.13), twig)
+		return
+	# Крона: несколько перекрывающихся кругов + тёмная обводка для читаемости на любом фоне.
+	for off: Vector2 in [Vector2(-r * 0.62, r * 0.05), Vector2(r * 0.62, r * 0.05), Vector2(0.0, -r * 0.45), Vector2(0.0, r * 0.35)]:
+		draw_circle(center + off, r * 0.84 + 1.2, Color(0.02, 0.07, 0.035, 0.9))
+	for off2: Vector2 in [Vector2(-r * 0.58, r * 0.08), Vector2(r * 0.58, r * 0.08), Vector2(0.0, -r * 0.42), Vector2(0.0, r * 0.32)]:
+		draw_circle(center + off2, r * 0.8, Color("#2f6f42"))
+	for off3: Vector2 in [Vector2(-r * 0.35, -r * 0.25), Vector2(r * 0.3, -r * 0.32), Vector2(-r * 0.1, r * 0.2)]:
+		draw_circle(center + off3, r * 0.42, Color("#4f9b5d"))
+	# Ягоды: чем больше запас, тем больше гроздей (от 2 до 7).
+	var frac: float = clampf(amount / maxf(max_amount, 1.0), 0.0, 1.0)
+	var count: int = clampi(2 + int(round(frac * 5.0)), 2, 7)
+	var seeds: Array[Vector2] = [Vector2(-0.48, 0.05), Vector2(0.42, 0.12), Vector2(-0.12, -0.38), Vector2(0.16, 0.38), Vector2(-0.55, 0.5), Vector2(0.55, -0.28), Vector2(0.02, 0.02)]
+	for i: int in range(count):
+		var p: Vector2 = center + seeds[i] * r
+		draw_circle(p, r * 0.3 + 1.2, Color("#5a1630"))
+		draw_circle(p, r * 0.28, Color("#cf3b6e"))
+		draw_circle(p + Vector2(-r * 0.08, -r * 0.09), r * 0.1, Color("#ffb1c9"))
+
+
+func _draw_den(center: Vector2, r: float, den: Dictionary, world: WorldState, sid: int) -> void:
+	# Тень и земляной холмик.
+	draw_circle(center + Vector2(0.0, r * 0.6), r * 1.25, Color(0.01, 0.02, 0.02, 0.3))
+	draw_circle(center, r * 1.18 + 1.5, Color("#2a1b11"))
+	draw_circle(center, r * 1.16, Color("#7b5a3d"))
+	draw_circle(center + Vector2(-r * 0.28, -r * 0.32), r * 0.72, Color("#95704d"))
+	# Тёмный вход норы (смещён вниз, чтобы читался как лаз).
+	draw_circle(center + Vector2(0.0, r * 0.24), r * 0.68, Color("#2b1b12"))
+	draw_circle(center + Vector2(0.0, r * 0.36), r * 0.48, Color("#120c08"))
+	# Травинки по краю.
+	for dx: float in [-1.05, -0.75, 0.78, 1.05]:
+		draw_line(center + Vector2(dx * r, r * 0.45), center + Vector2(dx * r * 1.2, r * 0.05), Color("#6da35e"), maxf(1.4, r * 0.14), true)
+	# Индикатор кулдауна выпуска: маленькая точка (зелёная — заяц скоро, серая — лимит).
+	var hare_cfg: Dictionary = GameData.get_instance().wildlife.get("hare", {}) as Dictionary
+	var max_h: int = int(hare_cfg.get("max_per_sector", 5))
+	var at_limit: bool = world.animals_in_sector(sid).size() >= max_h
+	var soon: bool = float(den.get("spawn_timer", 0.0)) <= 0.0 and not at_limit
+	draw_circle(center + Vector2(r * 0.95, -r * 0.95), r * 0.25, Color("#1b2b24"))
+	draw_circle(center + Vector2(r * 0.95, -r * 0.95), r * 0.16, Color("#7be3a4") if soon else (Color("#6a7680") if at_limit else Color("#e2b95d")))
+
+
+func _draw_hare(center: Vector2, r: float, hp: float, max_hp: float, fleeing: bool) -> void:
+	var body: Color = Color("#f4e6cb") if not fleeing else Color("#f6d6a8")
+	var outline: Color = Color("#3b2a1b")
+	draw_circle(center + Vector2(0.0, r * 0.95), r * 0.94, Color(0.01, 0.02, 0.02, 0.3))
+	# Уши (два вытянутых уха с розовой серединой).
+	for ex: float in [-0.35, 0.35]:
+		var base: Vector2 = center + Vector2(ex * r, -r * 0.35)
+		var tip: Vector2 = center + Vector2((ex + (0.08 if ex > 0.0 else -0.08)) * r, -r * 1.65)
+		draw_line(base, tip, outline, maxf(4.0, r * 0.8), true)
+		draw_line(base, tip, body, maxf(2.4, r * 0.52), true)
+		draw_line(base + Vector2(0.0, -r * 0.12), tip + Vector2(0.0, r * 0.12), Color("#e7a7a0"), maxf(1.2, r * 0.24), true)
+	# Тело, голова, хвост.
+	draw_circle(center + Vector2(0.0, r * 0.2), r * 0.92 + 1.6, outline)
+	draw_circle(center + Vector2(0.0, r * 0.2), r * 0.9, body)
+	draw_circle(center + Vector2(r * 0.62, -r * 0.12), r * 0.56 + 1.5, outline)
+	draw_circle(center + Vector2(r * 0.62, -r * 0.12), r * 0.54, body)
+	draw_circle(center + Vector2(-r * 0.84, r * 0.42), r * 0.34 + 1.2, outline)
+	draw_circle(center + Vector2(-r * 0.84, r * 0.42), r * 0.32, Color("#fffaf0"))
+	# Глаз и носик.
+	draw_circle(center + Vector2(r * 0.82, -r * 0.2), maxf(1.2, r * 0.15), Color("#1c1510"))
+	draw_circle(center + Vector2(r * 1.08, r * 0.02), maxf(1.0, r * 0.1), Color("#c87b7b"))
+	# Мини-полоска HP, если заяц ранен.
+	if hp < max_hp - 1e-6:
+		var bw: float = maxf(22.0, r * 3.2)
+		var bx: float = center.x - bw * 0.5
+		var by: float = center.y - r * 2.15
+		draw_rect(Rect2(bx - 1.0, by - 1.0, bw + 2.0, 5.0), Color(0.01, 0.02, 0.03, 0.85))
+		draw_rect(Rect2(bx, by, bw * clampf(hp / maxf(max_hp, 0.01), 0.0, 1.0), 3.0), Color("#e9b95e") if not fleeing else Color("#ff9d6b"))
 
 
 func _draw_drag_rect() -> void:
