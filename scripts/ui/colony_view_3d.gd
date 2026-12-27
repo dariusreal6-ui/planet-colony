@@ -121,6 +121,12 @@ var _fog_summary: Dictionary = {}
 var _fog_dirty: bool = false
 var _fog_enabled: bool = true
 var _fog_last_ms: int = 0
+## Этап Б: тяжёлые синки (структуры/ресурсы/дичь/анимации/атмосфера) — по
+## накопленному delta ~9 Гц (0.11 с); юниты, кольца, выделение, туман (свой
+## 120 мс throttle), пикинг — как раньше. Первый вызов после rebuild — сразу.
+const SLOW_SYNC_INTERVAL: float = 0.11
+var _slow_acc: float = 0.0
+var _slow_synced_once: bool = false
 var _building_ring: MeshInstance3D = null
 ## Этап R: плавающие подписи прогресса 1–100% над зданиями (building_id -> Label3D).
 var _progress_labels: Dictionary = {}
@@ -197,6 +203,7 @@ var _auto_zoom_done: bool = false
 
 func _ready() -> void:
 	own_world_3d = true
+	add_to_group("graphics_listeners")
 	gui_disable_input = true
 	var env_node := WorldEnvironment.new()
 	var env := Environment.new()
@@ -447,6 +454,8 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_fog_summary.clear()
 	_fog_last_ms = 0
 	_fog_dirty = false
+	_slow_acc = 0.0
+	_slow_synced_once = false
 	if _fog_mesh != null:
 		_fog_mesh.visible = false
 		_fog_mesh.mesh = null
@@ -1950,12 +1959,19 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 	_sync_fog(world, sid)
 	# Сначала здания/метки (и карта клеток зданий), затем фигурки: колонист,
 	# стоящий в руднике или у ратуши, сразу получает визуальный сдвиг ко входу.
-	_sync_structures(world, sid)
-	_sync_resource_visuals(world)
-	_sync_wildlife(world, sid, delta)
-	_animate_structures()
+	# Этап Б: тяжёлые синки — по таймеру ~9 Гц; юниты/кольца/выделение — каждый кадр.
+	_slow_acc += maxf(delta, 0.0)
+	if _slow_synced_once and _slow_acc < SLOW_SYNC_INTERVAL:
+		pass
+	else:
+		_slow_synced_once = true
+		_slow_acc = 0.0
+		_sync_structures(world, sid)
+		_sync_resource_visuals(world)
+		_sync_wildlife(world, sid, maxf(delta, SLOW_SYNC_INTERVAL))
+		_animate_structures()
+		_update_atmosphere(maxf(delta, SLOW_SYNC_INTERVAL))
 	_crowd_slots.clear()
-	_update_atmosphere(delta)
 	var seen: Dictionary = {}
 	for uid: int in world.units:
 		var u: Unit = world.units[uid] as Unit
@@ -2362,12 +2378,51 @@ func _animate_unit(node: Node3D, u: Unit, role: String, moving: bool, sleeping: 
 		if sleeping:
 			zzz.position = Vector3(0.20, 0.99 + sin(t * 1.6 + wob) * 0.035, 0.0)
 
+## Этап Б: SubViewport рендерится в физических пикселях окна (× render scale),
+## а UI-канвас — в логических (content_scale). unproject даёт пиксели вьюпорта;
+## переводим их в логические координаты оверлеев и обратно для пикинга.
+func _ui_px_ratio() -> float:
+	var p: Control = get_parent() as Control
+	if p == null or p.size.x <= 1.0 or size.x <= 0:
+		return 1.0
+	return float(p.size.x) / float(size.x)
+
+
+func _to_ui(p: Vector2) -> Vector2:
+	return p * _ui_px_ratio()
+
+
+func _from_ui(p: Vector2) -> Vector2:
+	var k: float = _ui_px_ratio()
+	return p / k if k > 0.0001 else p
+
+
+## Применить графические настройки (вызывается GameSettings.apply через группу
+## "graphics_listeners"): дальность камеры/теней, качество теней, MSAA, render scale.
+func apply_graphics_settings(gs_override = null) -> void:
+	var gs: GameSettings = gs_override if gs_override is GameSettings else null
+	if gs == null and _screen_ref != null and is_instance_valid(_screen_ref):
+		gs = _screen_ref.settings as GameSettings
+	if gs == null:
+		return
+	if _cam != null:
+		var dist: float = clampf(float(gs.graphics_draw_distance), 60.0, 120.0)
+		if not is_equal_approx(_cam.far, dist):
+			_cam.far = dist
+	if _atmosphere != null and _atmosphere.has_method("_apply_shadows"):
+		_atmosphere.call("_apply_shadows", clampi(int(gs.graphics_shadow_quality), 0, 3))
+	# Render scale реализован размером SubViewport (GameScreen._sync_view3d_size):
+	# в GL Compatibility root.scaling_3d_scale не влияет на вложенный SubViewport.
+	var msaa_i: int = clampi(int(gs.graphics_msaa), 0, 2)
+	msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][msaa_i]
+
+
 ## Экранная позиция фигурки юнита (для рамки выделения в 3D).
 func unit_screen_pos(uid: int) -> Vector2:
 	var n: Node3D = _live_node(_unit_nodes.get(uid))
 	if n == null or _cam == null:
 		return Vector2(-1000000.0, -1000000.0)
-	return _cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0))
+	return _to_ui(_cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0)))
 
 
 ## Экранный bounding box здания в координатах вида (для 2D-обводки и полос
@@ -2392,7 +2447,8 @@ func building_screen_rect(world: WorldState, b: Building) -> Rect2:
 	var half_w: float = 0.60 * ppu
 	var top_y: float = top.y + 0.10 * ppu
 	var bottom_y: float = base.y - 0.02 * ppu
-	return Rect2(top.x - half_w, top_y, half_w * 2.0, maxf(bottom_y - top_y, 8.0))
+	var k: float = _ui_px_ratio()
+	return Rect2((top.x - half_w) * k, top_y * k, half_w * 2.0 * k, maxf(bottom_y - top_y, 8.0) * k)
 
 
 ## Экранная точка-якорь над зданием (верх рамки), для UI-подсказок.
@@ -2420,7 +2476,7 @@ func cell_hex_screen(world: WorldState, p_sector_id: int, cell: Vector2i) -> Pac
 	for i: int in range(6):
 		var ang: float = deg_to_rad(30.0 + 60.0 * float(i))
 		var local: Vector3 = Vector3(cos(ang) * R, 0.0, sin(ang) * R)
-		out.append(_cam.unproject_position(cw + local + Vector3(0.0, top_y, 0.0)))
+		out.append(_to_ui(_cam.unproject_position(cw + local + Vector3(0.0, top_y, 0.0))))
 	return out
 
 
@@ -2705,8 +2761,9 @@ func clear_ground_highlight() -> void:
 func pick_cell(pos: Vector2) -> Vector2i:
 	if _cam == null or _pick_sector == null:
 		return Vector2i(-1, -1)
-	var org: Vector3 = _cam.project_ray_origin(pos)
-	var dir: Vector3 = _cam.project_ray_normal(pos)
+	var vp_pos: Vector2 = _from_ui(pos)
+	var org: Vector3 = _cam.project_ray_origin(vp_pos)
+	var dir: Vector3 = _cam.project_ray_normal(vp_pos)
 	if absf(dir.y) < 0.000001:
 		return Vector2i(-1, -1)
 	var best_cell: Vector2i = Vector2i(-1, -1)
@@ -2731,6 +2788,9 @@ func pick_cell(pos: Vector2) -> Vector2i:
 func unit_at(pos: Vector2) -> int:
 	if _cam == null:
 		return -1
+	var vp_pos: Vector2 = _from_ui(pos)
+	var kk: float = _ui_px_ratio()
+	var thresh: float = 1000.0 * kk * kk
 	var best: int = -1
 	var best_d: float = 1e9
 	for uid: int in _unit_nodes:
@@ -2738,8 +2798,8 @@ func unit_at(pos: Vector2) -> int:
 		if n == null:
 			continue
 		var sp: Vector2 = _cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0))
-		var d: float = pos.distance_squared_to(sp)
-		if d < 1000.0 and d < best_d:
+		var d: float = vp_pos.distance_squared_to(sp)
+		if d < thresh and d < best_d:
 			best_d = d
 			best = uid
 	return best

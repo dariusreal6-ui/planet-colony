@@ -161,7 +161,7 @@ func _build() -> void:
 	foot.add_child(sp)
 	_assign_btn = Button.new()
 	_assign_btn.text = "Назначить выбранных на перенос"
-	_assign_btn.tooltip_text = "Поставить выбранным колонистам приоритет «Перенос» (haul = 4): они станут носильщиками склада/ратуши"
+	_assign_btn.tooltip_text = "Поставить выбранным колонистам работу «Перенос»: они станут носильщиками склада/ратуши"
 	_assign_btn.focus_mode = Control.FOCUS_NONE
 	_assign_btn.custom_minimum_size = Vector2(260, 32)
 	_assign_btn.add_theme_font_size_override("font_size", 12)
@@ -174,7 +174,7 @@ func _build() -> void:
 	_notice.custom_minimum_size = Vector2(0, 18)
 	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(_notice)
-	var hint: Label = UiTheme.label("Приоритет «Перенос» (haul = 4) при наличии склада/ратуши делает колониста носильщиком. Если склад ещё не построен — постройте «Склад» бесплатно в окне «Строительство».", 11, HudFx.C_DIM)
+	var hint: Label = UiTheme.label("Работа «Перенос» при наличии склада/ратуши делает колониста носильщиком. Если склад ещё не построен — постройте «Склад» бесплатно в окне «Строительство».", 11, HudFx.C_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(hint)
@@ -336,7 +336,7 @@ func refresh() -> void:
 	elif sel_n == 0:
 		_assign_btn.tooltip_text = "Сначала выделите колонистов (вкладка «Колонисты» окна «Колония» или в мире)"
 	else:
-		_assign_btn.tooltip_text = "Поставить выбранным (%d) приоритет «Перенос» (haul = 4): они станут носильщиками склада/ратуши" % sel_n
+		_assign_btn.tooltip_text = "Поставить выбранным (%d) работу «Перенос»: они станут носильщиками склада/ратуши" % sel_n
 
 
 func _rebuild_resources(ids: Array[String], colony: Colony) -> void:

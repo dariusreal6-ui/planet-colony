@@ -9,11 +9,14 @@ signal back_pressed
 signal saved
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
+const Graphics = preload("res://scripts/ui/graphics_settings.gd")
 const SLIDER_STEP: float = 0.01
 const UI_SCALE_STEP: float = 0.05
 
 var settings: GameSettings = null
 var data: GameData = null
+## Куда сохранять (по умолчанию user://settings.cfg; тесты подменяют на tmp-файл).
+var save_path: String = GameSettings.DEFAULT_PATH
 
 var _master: HSlider = null
 var _music: HSlider = null
@@ -35,6 +38,21 @@ var _shadow_quality: OptionButton = null
 var _weather_effects: CheckButton = null
 var _fog: CheckButton = null
 var _clouds: CheckButton = null
+## Этап Б: «Графика и интерфейс» — пресеты, разрешение, режим окна, UI scale,
+## VSync, лимит FPS, 3D render scale, тени, MSAA, дальность прорисовки.
+var _preset_picker: OptionButton = null
+var _resolution_picker: OptionButton = null
+var _resolution_values: Array[Vector2i] = []
+var _window_mode_picker: OptionButton = null
+var _vsync: CheckButton = null
+var _fps_limit_picker: OptionButton = null
+var _render_scale: HSlider = null
+var _render_scale_pct: Label = null
+var _msaa_picker: OptionButton = null
+var _draw_distance: HSlider = null
+var _draw_distance_lbl: Label = null
+## Защита от рекурсии при программной установке значений контролов.
+var _syncing_ui: bool = false
 var _key_buttons: Dictionary = {}
 var _key_status: Label = null
 ## Действие, для которого сейчас ждём новую клавишу ("" — не ждём).
@@ -104,46 +122,9 @@ func _ready() -> void:
 	_music = _add_slider(root, "Музыка", settings.music_volume)
 	_sfx = _add_slider(root, "Эффекты", settings.sfx_volume)
 
-	# --- Видео ---
-	root.add_child(_section("Видео"))
-	_fullscreen = CheckButton.new()
-	_fullscreen.text = "Полноэкранный режим"
-	_fullscreen.button_pressed = settings.fullscreen
-	root.add_child(_fullscreen)
-
-	_ui_scale = _add_ui_scale_slider(root, settings.ui_scale)
-
-	# --- Графика (3D-вид поселения) ---
-	root.add_child(_section("Графика"))
-	var shadow_row: HBoxContainer = HBoxContainer.new()
-	shadow_row.add_theme_constant_override("separation", 12)
-	var shadow_label: Label = UiTheme.label("Качество теней", 16, UiTheme.TEXT_DIM)
-	shadow_label.custom_minimum_size = Vector2(200, 0)
-	shadow_row.add_child(shadow_label)
-	_shadow_quality = OptionButton.new()
-	_shadow_quality.custom_minimum_size = Vector2(260, 0)
-	for shadow_title: String in GameSettings.GRAPHICS_SHADOW_TITLES:
-		_shadow_quality.add_item(shadow_title)
-	_shadow_quality.select(clampi(settings.graphics_shadow_quality, GameSettings.GRAPHICS_SHADOW_OFF, GameSettings.GRAPHICS_SHADOW_MAX))
-	shadow_row.add_child(_shadow_quality)
-	root.add_child(shadow_row)
-
-	_weather_effects = CheckButton.new()
-	_weather_effects.text = "Погодные эффекты: дождь, снег, туман"
-	_weather_effects.button_pressed = settings.graphics_weather_effects
-	root.add_child(_weather_effects)
-	_fog = CheckButton.new()
-	_fog.text = "Туман и дымка над островом"
-	_fog.button_pressed = settings.graphics_fog
-	root.add_child(_fog)
-	_clouds = CheckButton.new()
-	_clouds.text = "Облака при отдалении камеры"
-	_clouds.button_pressed = settings.graphics_clouds
-	root.add_child(_clouds)
-	var graphics_note: Label = UiTheme.label("Тени и облака — только в 3D-виде поселения; качество теней влияет на плавность. Погода берётся из календаря.", 14, UiTheme.TEXT_DIM)
-	graphics_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	graphics_note.custom_minimum_size = Vector2(540, 0)
-	root.add_child(graphics_note)
+	# --- Графика и интерфейс (этап Б) ---
+	root.add_child(_section("Графика и интерфейс"))
+	_build_graphics_section(root)
 
 	# --- Интерфейс ---
 	root.add_child(_section("Интерфейс"))
@@ -257,6 +238,290 @@ func _ready() -> void:
 	HudFx.outline_button(back_btn, 15)
 	back_btn.pressed.connect(func() -> void: back_pressed.emit())
 	buttons.add_child(back_btn)
+
+
+## Секция «Графика и интерфейс»: компактные строки, всё в общем ScrollContainer.
+func _build_graphics_section(parent: Control) -> void:
+	_syncing_ui = true
+	# --- Пресет ---
+	_preset_picker = _add_option_row(parent, "Пресет графики", [])
+	for pid: String in ["low", "medium", "high", "custom"]:
+		_preset_picker.add_item(String(GameSettings.GRAPHICS_PRESET_TITLES.get(pid, pid)))
+	_preset_picker.item_selected.connect(_on_preset_selected)
+	# --- Разрешение ---
+	_resolution_picker = _add_option_row(parent, "Разрешение экрана", [])
+	_resolution_values.clear()
+	var scr: Vector2i = Graphics.screen_size()
+	_resolution_values.append(Vector2i(0, 0))
+	_resolution_picker.add_item("Нативное (%d×%d)" % [scr.x, scr.y])
+	for res: Vector2i in Graphics.RESOLUTIONS:
+		_resolution_values.append(res)
+		_resolution_picker.add_item("%d×%d" % [res.x, res.y])
+	_resolution_picker.item_selected.connect(_on_resolution_selected)
+	# --- Режим окна ---
+	_window_mode_picker = _add_option_row(parent, "Режим окна", Graphics.WINDOW_TITLES)
+	_window_mode_picker.item_selected.connect(_on_window_mode_selected)
+	# --- UI Scale ---
+	_ui_scale = _add_ui_scale_slider(parent, settings.ui_scale)
+	_ui_scale.value_changed.connect(_on_ui_scale_changed)
+	var ui_note: Label = UiTheme.label("Масштабируется только интерфейс (HUD, окна, меню); 3D-мир остаётся в полном разрешении. Авто: 1280×720 → 100%, 1920×1080 → 105%, 2560×1080 → 118%.", 13, UiTheme.TEXT_DIM)
+	ui_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ui_note.custom_minimum_size = Vector2(560, 0)
+	parent.add_child(ui_note)
+	# --- VSync / лимит FPS ---
+	_vsync = CheckButton.new()
+	_vsync.text = "VSync (синхронизация с частотой экрана)"
+	_vsync.button_pressed = settings.graphics_vsync
+	_vsync.toggled.connect(_on_vsync_toggled)
+	parent.add_child(_vsync)
+	_fps_limit_picker = _add_option_row(parent, "Лимит FPS", Graphics.FPS_TITLES)
+	_fps_limit_picker.item_selected.connect(_on_fps_limit_selected)
+	# --- 3D Render Scale ---
+	_render_scale = _add_pct_slider(parent, "3D Render Scale", 0.5, 1.0, 0.05, settings.graphics_render_scale)
+	_render_scale.value_changed.connect(_on_render_scale_changed)
+	# --- Тени / MSAA / дальность ---
+	_shadow_quality = _add_option_row(parent, "Качество теней", GameSettings.GRAPHICS_SHADOW_TITLES)
+	_shadow_quality.item_selected.connect(_on_graphics_control_changed)
+	_msaa_picker = _add_option_row(parent, "Сглаживание MSAA", Graphics.MSAA_TITLES)
+	_msaa_picker.item_selected.connect(_on_graphics_control_changed)
+	_draw_distance = _add_slider_with_suffix(parent, "Дальность прорисовки", 60.0, 120.0, 5.0, settings.graphics_draw_distance, " м")
+	_draw_distance.value_changed.connect(_on_draw_distance_changed)
+	# --- Погода/туман/облака (совместимость с прежними настройками) ---
+	_weather_effects = CheckButton.new()
+	_weather_effects.text = "Погодные эффекты: дождь, снег, туман"
+	_weather_effects.button_pressed = settings.graphics_weather_effects
+	_weather_effects.toggled.connect(_on_legacy_graphics_toggled)
+	parent.add_child(_weather_effects)
+	_fog = CheckButton.new()
+	_fog.text = "Туман и дымка над островом"
+	_fog.button_pressed = settings.graphics_fog
+	_fog.toggled.connect(_on_legacy_graphics_toggled)
+	parent.add_child(_fog)
+	_clouds = CheckButton.new()
+	_clouds.text = "Облака при отдалении камеры"
+	_clouds.button_pressed = settings.graphics_clouds
+	_clouds.toggled.connect(_on_legacy_graphics_toggled)
+	parent.add_child(_clouds)
+	var graphics_note: Label = UiTheme.label("Пресет задаёт render scale, тени, MSAA, дальность, VSync и лимит FPS. Тени/облака — только в 3D-виде поселения; погода берётся из календаря. Изменения применяются сразу и сохраняются.", 13, UiTheme.TEXT_DIM)
+	graphics_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	graphics_note.custom_minimum_size = Vector2(560, 0)
+	parent.add_child(graphics_note)
+	_load_graphics_controls()
+	_syncing_ui = false
+
+
+## Строка «подпись — OptionButton»; items добавляются вызывающим при необходимости.
+func _add_option_row(parent: Control, text: String, items: Array) -> OptionButton:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var l: Label = UiTheme.label(text, 16, UiTheme.TEXT_DIM)
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var ob: OptionButton = OptionButton.new()
+	ob.custom_minimum_size = Vector2(260, 0)
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for it: String in items:
+		ob.add_item(it)
+	row.add_child(ob)
+	parent.add_child(row)
+	return ob
+
+
+## Строка «подпись — HSlider — проценты» для 3D Render Scale.
+func _add_pct_slider(parent: Control, text: String, min_v: float, max_v: float, step_v: float, value: float) -> HSlider:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var l: Label = UiTheme.label(text, 16, UiTheme.TEXT_DIM)
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var s: HSlider = HSlider.new()
+	s.min_value = min_v
+	s.max_value = max_v
+	s.step = step_v
+	s.value = clampf(value, min_v, max_v)
+	s.custom_minimum_size = Vector2(260, 24)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(s)
+	var pct: Label = UiTheme.label("%d%%" % int(round(s.value * 100.0)), 16, UiTheme.TEXT)
+	pct.custom_minimum_size = Vector2(56, 0)
+	row.add_child(pct)
+	if text == "3D Render Scale":
+		_render_scale_pct = pct
+	s.value_changed.connect(func(v: float) -> void: pct.text = "%d%%" % int(round(v * 100.0)))
+	parent.add_child(row)
+	return s
+
+
+## Строка «подпись — HSlider — значение с суффиксом» (дальность прорисовки).
+func _add_slider_with_suffix(parent: Control, text: String, min_v: float, max_v: float, step_v: float, value: float, suffix: String) -> HSlider:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var l: Label = UiTheme.label(text, 16, UiTheme.TEXT_DIM)
+	l.custom_minimum_size = Vector2(200, 0)
+	row.add_child(l)
+	var s: HSlider = HSlider.new()
+	s.min_value = min_v
+	s.max_value = max_v
+	s.step = step_v
+	s.value = clampf(value, min_v, max_v)
+	s.custom_minimum_size = Vector2(260, 24)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(s)
+	var lbl: Label = UiTheme.label("%d%s" % [int(round(s.value)), suffix], 16, UiTheme.TEXT)
+	lbl.custom_minimum_size = Vector2(56, 0)
+	row.add_child(lbl)
+	_draw_distance_lbl = lbl
+	s.value_changed.connect(func(v: float) -> void: lbl.text = "%d%s" % [int(round(v)), suffix])
+	parent.add_child(row)
+	return s
+
+
+## Программно выставить контролы из settings (без сигналов/рекурсии).
+func _load_graphics_controls() -> void:
+	if _preset_picker != null:
+		var pi: int = ["low", "medium", "high", "custom"].find(settings.graphics_preset)
+		_preset_picker.select(maxi(pi, 0))
+	if _resolution_picker != null:
+		var ri: int = _resolution_values.find(Vector2i(settings.screen_width, settings.screen_height))
+		_resolution_picker.select(maxi(ri, 0))
+	if _window_mode_picker != null:
+		var wi: int = Graphics.WINDOW_MODES.find(settings.window_mode)
+		_window_mode_picker.select(maxi(wi, 2))
+	if _ui_scale != null:
+		_ui_scale.set_value_no_signal(clampf(settings.ui_scale, GameSettings.UI_SCALE_MIN, GameSettings.UI_SCALE_MAX))
+		if _ui_scale_pct != null:
+			_ui_scale_pct.text = "%d%%" % int(round(settings.ui_scale * 100.0))
+	if _vsync != null:
+		_vsync.set_pressed_no_signal(settings.graphics_vsync)
+	if _fps_limit_picker != null:
+		_fps_limit_picker.select(maxi(Graphics.FPS_LIMITS.find(settings.graphics_fps_limit), 0))
+	if _render_scale != null:
+		_render_scale.set_value_no_signal(clampf(settings.graphics_render_scale, 0.5, 1.0))
+		if _render_scale_pct != null:
+			_render_scale_pct.text = "%d%%" % int(round(settings.graphics_render_scale * 100.0))
+	if _shadow_quality != null:
+		_shadow_quality.select(clampi(settings.graphics_shadow_quality, GameSettings.GRAPHICS_SHADOW_OFF, GameSettings.GRAPHICS_SHADOW_MAX))
+	if _msaa_picker != null:
+		_msaa_picker.select(clampi(settings.graphics_msaa, 0, 2))
+	if _draw_distance != null:
+		_draw_distance.set_value_no_signal(clampf(settings.graphics_draw_distance, 60.0, 120.0))
+		if _draw_distance_lbl != null:
+			_draw_distance_lbl.text = "%d м" % int(round(settings.graphics_draw_distance))
+	if _weather_effects != null:
+		_weather_effects.set_pressed_no_signal(settings.graphics_weather_effects)
+	if _fog != null:
+		_fog.set_pressed_no_signal(settings.graphics_fog)
+	if _clouds != null:
+		_clouds.set_pressed_no_signal(settings.graphics_clouds)
+
+
+## Живое применение: сразу к движку + запись в user://settings.cfg.
+func _apply_and_save_live(msg: String) -> void:
+	if settings == null:
+		return
+	_sync_settings()
+	settings.apply()
+	settings.save_to(save_path)
+	if _status != null:
+		_status.text = msg
+
+
+func _on_preset_selected(index: int) -> void:
+	if _syncing_ui or settings == null:
+		return
+	var ids: Array[String] = ["low", "medium", "high", "custom"]
+	var pid: String = ids[clampi(index, 0, 3)]
+	if pid == "custom":
+		return
+	_syncing_ui = true
+	settings.apply_preset(pid)
+	_load_graphics_controls()
+	_syncing_ui = false
+	_apply_and_save_live("Пресет «%s» применён и сохранён" % String(GameSettings.GRAPHICS_PRESET_TITLES.get(pid, pid)))
+
+
+func _on_resolution_selected(index: int) -> void:
+	if _syncing_ui or settings == null or index < 0 or index >= _resolution_values.size():
+		return
+	var res: Vector2i = _resolution_values[index]
+	settings.screen_width = res.x
+	settings.screen_height = res.y
+	if settings.ui_scale_auto:
+		var eff: Vector2i = res if res.x > 0 and res.y > 0 else Graphics.screen_size()
+		settings.ui_scale = Graphics.auto_ui_scale_for(eff)
+		_syncing_ui = true
+		_load_graphics_controls()
+		_syncing_ui = false
+	_apply_and_save_live("Разрешение: %s" % _resolution_picker.get_item_text(index))
+
+
+func _on_window_mode_selected(index: int) -> void:
+	if _syncing_ui or settings == null:
+		return
+	settings.window_mode = Graphics.WINDOW_MODES[clampi(index, 0, 2)]
+	settings.fullscreen = settings.window_mode == GameSettings.WINDOW_MODE_EXCLUSIVE
+	_apply_and_save_live("Режим окна: %s" % String(GameSettings.WINDOW_MODE_TITLES.get(settings.window_mode, settings.window_mode)))
+
+
+func _on_ui_scale_changed(v: float) -> void:
+	if _ui_scale_pct != null:
+		_ui_scale_pct.text = "%d%%" % int(round(v * 100.0))
+	if _syncing_ui or settings == null:
+		return
+	settings.set_ui_scale_manual(v)
+	_apply_and_save_live("Масштаб интерфейса: %d%%" % int(round(v * 100.0)))
+
+
+func _on_vsync_toggled(pressed: bool) -> void:
+	if _syncing_ui or settings == null:
+		return
+	settings.graphics_vsync = pressed
+	_mark_custom()
+	_apply_and_save_live("VSync: %s" % ("вкл" if pressed else "выкл"))
+
+
+func _on_fps_limit_selected(index: int) -> void:
+	if _syncing_ui or settings == null:
+		return
+	settings.graphics_fps_limit = Graphics.FPS_LIMITS[clampi(index, 0, 3)]
+	_mark_custom()
+	_apply_and_save_live("Лимит FPS: %s" % _fps_limit_picker.get_item_text(index))
+
+
+func _on_render_scale_changed(v: float) -> void:
+	if _syncing_ui or settings == null:
+		return
+	settings.graphics_render_scale = clampf(v, 0.5, 1.0)
+	_mark_custom()
+	_apply_and_save_live("3D Render Scale: %d%%" % int(round(v * 100.0)))
+
+
+func _on_draw_distance_changed(v: float) -> void:
+	if _syncing_ui or settings == null:
+		return
+	settings.graphics_draw_distance = clampf(v, 60.0, 120.0)
+	_mark_custom()
+	_apply_and_save_live("Дальность прорисовки: %d м" % int(round(v)))
+
+
+## Изменение отдельного параметра пресета → пресет становится «Настраиваемое».
+func _mark_custom() -> void:
+	settings.graphics_preset = GameSettings.GRAPHICS_PRESET_CUSTOM
+	if _preset_picker != null:
+		_preset_picker.select(3)
+
+
+func _on_graphics_control_changed(_index: int = 0) -> void:
+	if _syncing_ui or settings == null:
+		return
+	_mark_custom()
+	_apply_and_save_live("Применено и сохранено")
+
+
+func _on_legacy_graphics_toggled(_pressed: bool = false) -> void:
+	if _syncing_ui or settings == null:
+		return
+	_apply_and_save_live("Применено и сохранено")
 
 
 func _section(text: String) -> Label:
@@ -405,11 +670,24 @@ func _sync_settings() -> void:
 	settings.master_volume = float(_master.value)
 	settings.music_volume = float(_music.value)
 	settings.sfx_volume = float(_sfx.value)
-	settings.fullscreen = _fullscreen.button_pressed
-	settings.ui_scale = clampf(float(_ui_scale.value), GameSettings.UI_SCALE_MIN, GameSettings.UI_SCALE_MAX)
+	if _fullscreen != null:
+		settings.fullscreen = _fullscreen.button_pressed
+	if _ui_scale != null:
+		var want_us: float = clampf(float(_ui_scale.value), GameSettings.UI_SCALE_MIN, GameSettings.UI_SCALE_MAX)
+		if not is_equal_approx(want_us, settings.ui_scale):
+			settings.set_ui_scale_manual(want_us)
 	settings.debug_mode = _debug.button_pressed
 	settings.show_map_hints = _hints.button_pressed
 	settings.nickname = _nickname.text
+	if _preset_picker != null and _preset_picker.selected >= 0 and _preset_picker.selected < 3:
+		settings.graphics_preset = ["low", "medium", "high"][_preset_picker.selected]
+	if _window_mode_picker != null:
+		settings.window_mode = Graphics.WINDOW_MODES[clampi(_window_mode_picker.selected, 0, 2)]
+		settings.fullscreen = settings.window_mode == GameSettings.WINDOW_MODE_EXCLUSIVE
+	if _resolution_picker != null and _resolution_picker.selected >= 0 and _resolution_picker.selected < _resolution_values.size():
+		var rv: Vector2i = _resolution_values[_resolution_picker.selected]
+		settings.screen_width = rv.x
+		settings.screen_height = rv.y
 	if _shadow_quality != null:
 		settings.graphics_shadow_quality = clampi(_shadow_quality.selected, GameSettings.GRAPHICS_SHADOW_OFF, GameSettings.GRAPHICS_SHADOW_MAX)
 	if _weather_effects != null:
@@ -418,6 +696,16 @@ func _sync_settings() -> void:
 		settings.graphics_fog = _fog.button_pressed
 	if _clouds != null:
 		settings.graphics_clouds = _clouds.button_pressed
+	if _vsync != null:
+		settings.graphics_vsync = _vsync.button_pressed
+	if _fps_limit_picker != null:
+		settings.graphics_fps_limit = Graphics.FPS_LIMITS[clampi(_fps_limit_picker.selected, 0, 3)]
+	if _render_scale != null:
+		settings.graphics_render_scale = clampf(float(_render_scale.value), 0.5, 1.0)
+	if _msaa_picker != null:
+		settings.graphics_msaa = clampi(_msaa_picker.selected, 0, 2)
+	if _draw_distance != null:
+		settings.graphics_draw_distance = clampf(float(_draw_distance.value), 60.0, 120.0)
 
 
 func _on_apply_pressed() -> void:
@@ -432,8 +720,9 @@ func _on_save_pressed() -> void:
 	_capture_action = ""
 	_sync_settings()
 	settings.apply()
-	settings.save_to()
+	settings.save_to(save_path)
 	_refresh_key_buttons()
 	_nickname.text = settings.nickname
+	_load_graphics_controls()
 	_status.text = "Сохранено"
 	saved.emit()

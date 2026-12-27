@@ -17,6 +17,8 @@ const TestFogScript = preload("res://tests/test_fog.gd")
 const TestFatigueScript = preload("res://tests/test_fatigue.gd")
 const TestMorningScript = preload("res://tests/test_morning.gd")
 const TestRustCoreScript = preload("res://tests/test_rust_core.gd")
+const TestGraphicsSettingsScript = preload("res://tests/test_graphics_settings.gd")
+const TestPerfStageBScript = preload("res://tests/test_perf_stage_b.gd")
 
 
 func _initialize() -> void:
@@ -72,6 +74,10 @@ func _initialize() -> void:
 	ok = TestMorningScript.run_all() and ok
 	print("=== Planet Colony: Rust core (GDExtension PlanetNative + GDScript fallback) ===")
 	ok = TestRustCoreScript.run_all() and ok
+	print("=== Planet Colony: этап Б — настройки графики/UI Scale/пресеты/автоподбор ===")
+	ok = await TestGraphicsSettingsScript.run_all(self) and ok
+	print("=== Planet Colony: этап Б — dirty-оверлеи и таймеры синка 3D ===")
+	ok = await TestPerfStageBScript.run_all(self) and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
 	print("=== Planet Colony: тесты сети (сериализация команд, import_remote, лобби, мини-lockstep) ===")

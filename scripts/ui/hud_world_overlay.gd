@@ -15,6 +15,15 @@ var _font_cache: Font = null
 var _last_zoom: float = -1.0
 var _last_cam_sig: String = ""
 var _cam_boost_until: float = 0.0
+## Этап Б: dirty-перерисовка. _draw больше не перезаписывается 15–30 раз в секунду:
+## только при смене камеры/выделения/hover/режима/drag (не чаще 30 Гц) либо при
+## изменении тика симуляции (не чаще 10 Гц). В паузе без движения — 0 перерисовок.
+var _last_draw_key: String = ""
+var _next_draw_at: float = 0.0
+var _state_acc: float = 0.0
+var _last_tick_key: String = ""
+## Счётчик фактических queue_redraw из _process (для perf-тестов и диагностики).
+var redraw_requests: int = 0
 
 
 func _ready() -> void:
@@ -25,29 +34,54 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	_acc += delta
-	# v17: застывшие маркеры при повороте/панораме/смене сектора. Отслеживаем полную
-	# сигнатуру камеры (азимут, наклон, зум, позиция, сектор) и бустим перерисовку до
-	# 30 Гц на 0.15 с после изменения — метки едут вместе с миром, но без 60 Гц.
-	if screen != null and screen._view3d != null:
-		var sig: String = _camera_sig()
-		if sig != _last_cam_sig:
-			_last_cam_sig = sig
-			_cam_boost_until = _time + 0.15
-	# Пульс обводки/рамка drag — 30 Гц; статичные полосы прогресса — 15 Гц (плавности
-	# достаточно, а нагрузка на 2D-перерисовку вдвое ниже).
-	# v16: контур выбранного здания статичен (без пульсации) → 15 Гц; 30 Гц нужны
-	# только для рамки drag и следования превью за курсором. Тяжёлых перерисовок нет.
-	var interval: float = 1.0 / 30.0
-	var preview_active: bool = screen != null and (String(screen._target_mode).begins_with("build_") or String(screen._target_mode) == "move_building")
-	var cam_moving: bool = _cam_boost_until > _time
-	if screen == null or (not screen._dragging and not preview_active and not cam_moving):
-		interval = 1.0 / 15.0
-	if _acc < interval:
+	if not is_visible_in_tree():
+		_last_draw_key = ""
 		return
-	_acc = 0.0
-	if _needs_draw():
-		queue_redraw()
+	if screen == null or screen.session == null or screen._view3d == null:
+		return
+	var world: WorldState = screen.session.world
+	if world == null:
+		return
+	var key: String = _draw_key()
+	var want: bool = key != _last_draw_key
+	if not want:
+		# Состояние мира (ягоды/норы/зайцы/стройка) меняется на тике — проверяем 10 Гц.
+		_state_acc += delta
+		if _state_acc >= 0.1:
+			_state_acc = 0.0
+			var tk: String = "%d|%d|%d|%d|%s" % [int(world.tick), int(screen.sector_id),
+				world.animals_in_sector(screen.sector_id).size(), world.dens_in_sector(screen.sector_id).size(),
+				str(world.clock.paused)]
+			if tk != _last_tick_key:
+				_last_tick_key = tk
+				want = true
+	else:
+		_state_acc = 0.0
+	if not want:
+		return
+	# Камера/drag/preview — не чаще 30 Гц (как и раньше), затем финальный кадр
+	# дорисовывается сразу после остановки (ключ всё ещё отличается от _last_draw_key).
+	if key == _last_draw_key and _time < _next_draw_at:
+		return
+	_last_draw_key = key
+	_next_draw_at = _time + 1.0 / 30.0
+	redraw_requests += 1
+	queue_redraw()
+
+
+## Дешёвый ключ «что изменилось»: камера/сектор, выделение, режим, hover, drag,
+## настройки HUD. Полные обходы мира (ягоды/норы/зайцы) здесь не выполняются.
+func _draw_key() -> String:
+	var st: GameSettings = _settings()
+	var drag: String = ""
+	if screen._dragging:
+		drag = "%s|%s" % [str(screen.get("_drag_start")), str(screen.get("_drag_now"))]
+	return "%s|%s|%s|%s|%s|%s|%s" % [
+		_camera_sig(), str(screen._selected_building_id), String(screen._target_mode),
+		str(screen.get("_hover_cell")), drag,
+		str(st.hud_reveal_zoom) if st != null else "18",
+		str(st.hud_progress_bars) if st != null else "1",
+	]
 
 
 func _settings() -> GameSettings:

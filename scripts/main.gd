@@ -98,6 +98,8 @@ func _ready() -> void:
 func go_to(screen_name: String) -> void:
 	if _screen_root == null:
 		return
+	if screen_name != SCREEN_GAME:
+		_hide_loading()
 	_net_status_label = null
 	for child: Node in _screen_root.get_children():
 		_screen_root.remove_child(child)
@@ -238,10 +240,25 @@ func _show_game() -> void:
 	host.save_and_exit_requested.connect(func() -> void: _on_game_save_requested(true))
 	_screen_root.add_child(host)
 	_host = host
+	# Этап Б: пока идёт прогрев шейдеров (ViewHost._start_warmup), держим экран
+	# загрузки поверх; скрываем его после прогрева (см. _finish_loading_after_warmup).
+	if _loading == null:
+		_show_loading("Подготовка поселения…")
+	_finish_loading_after_warmup(host)
 	if _boot_notice != "":
 		host.show_toast(_boot_notice, _boot_notice_ok, 4.0)
 		_boot_notice = ""
 	_ensure_net_status_label()
+
+
+## Скрыть экран загрузки после прогрева шейдеров/пайплайнов 3D-вида (1–2 с).
+func _finish_loading_after_warmup(host: ViewHost) -> void:
+	if _loading == null or host == null:
+		return
+	await host.wait_warmup()
+	await get_tree().process_frame
+	if _host == host:
+		_hide_loading()
 
 
 func _show_background(visible_now: bool) -> void:
@@ -268,8 +285,7 @@ func _begin_single_player() -> void:
 	_local_player_id = p.id if p != null else 0
 	_start_session()
 
-
-	_hide_loading()
+	# Экран загрузки скрывается в _show_game после прогрева шейдеров.
 
 
 # ---------------------------------------------------------------- v14: мастер, сохранения, синхронизация
@@ -313,13 +329,16 @@ func _on_wizard_started(setup: Dictionary) -> void:
 	else:
 		_boot_notice = "Игра создана, но автосохранение не удалось: %s. Esc → «Сохранить игру» попробует снова." % String(res.get("reason", "ошибка"))
 		_boot_notice_ok = false
-	_hide_loading()
+	# Экран загрузки остаётся до окончания прогрева (см. _finish_loading_after_warmup).
 	go_to(SCREEN_GAME)
 
 
 func _on_save_load_requested(save_name: String) -> void:
+	_show_loading("Загрузка поселения…")
+	await get_tree().process_frame
 	var loaded: GameSession = SaveSystem.load_game(save_name, data)
 	if loaded == null:
+		_hide_loading()
 		var reason: String = String(SaveSystem.last_error) if SaveSystem != null else "load_failed"
 		if _saves_screen != null and _saves_screen.has_method("show_error"):
 			_saves_screen.call("show_error", "Не удалось загрузить «%s»: %s." % [save_name, reason])

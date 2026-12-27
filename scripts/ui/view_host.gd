@@ -23,6 +23,14 @@ var map_view: GlobalMapScreen = null
 var _showing_map: bool = false
 var _back_sector: int = -1
 
+## Этап Б: прогрев шейдеров/пайплайнов первого 3D-вида. Несколько кадров сцена
+## рендерится под экраном загрузки (main._finish_loading_after_warmup), поэтому
+## после показа игра идёт ровно с первых секунд. Один раз на процесс; в headless
+## и в тестах не блокирует (асинхронно, прерывается при переключении на карту).
+const WARMUP_FRAMES: int = 24
+static var _warmed_once: bool = false
+var _warmup_running: bool = false
+
 ## Настройки игры (клавиши, режим отладки, масштаб окна). null — значения по умолчанию.
 var settings: GameSettings = null
 ## Меню игры (Esc) и вложенный экран настроек. Только UI: мир и state_hash не меняет.
@@ -64,6 +72,30 @@ func _ready() -> void:
 	_back_sector = colony_view.sector_id
 	map_view._back_sector = _back_sector
 	map_view.visible = false
+	_start_warmup()
+
+
+## Асинхронный прогрев: сцена уже в дереве и рендерится (загрузочный экран сверху).
+func _start_warmup() -> void:
+	if DisplayServer.get_name() == "headless" or _warmed_once:
+		return
+	if colony_view == null or _showing_map:
+		return
+	_warmed_once = true
+	_warmup_running = true
+	for i: int in range(WARMUP_FRAMES):
+		if not is_inside_tree() or colony_view == null or not is_instance_valid(colony_view):
+			break
+		if _showing_map or not colony_view.visible:
+			break
+		await get_tree().process_frame
+	_warmup_running = false
+
+
+## Дождаться окончания прогрева (main держит экран загрузки, пока идёт прогрев).
+func wait_warmup() -> void:
+	while _warmup_running and is_inside_tree():
+		await get_tree().process_frame
 
 
 func _on_colony_menu() -> void:

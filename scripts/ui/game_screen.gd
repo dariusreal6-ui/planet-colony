@@ -1710,6 +1710,9 @@ func _process(delta: float) -> void:
 	if session != null and _view3d == null:
 		_ensure_3d()
 	if _view3d != null and session != null:
+		# Этап Б: 3D-вьюпорт рендерится в физических пикселях окна (× render scale),
+		# независимо от UI Scale — 3D остаётся полноразрешённым.
+		_sync_view3d_size()
 		_view3d.sync_units(self, session.world, sector_id, selection.selected, delta)
 	_update_build_preview()
 	_view3d.set_selected_building(session.world, _selected_building_id)
@@ -1742,12 +1745,8 @@ func _process(delta: float) -> void:
 				or (_calendar_popup != null and _calendar_popup.visible) \
 				or (hov != null and hov != _grid and not _grid.is_ancestor_of(hov)):
 			_hide_tile_tooltip()
-	# Health overlay — 30 Гц, а не каждый кадр (позиции юнитов меняются плавно).
-	if _health_overlay != null and _health_overlay.visible:
-		_health_redraw_acc += delta
-		if _health_redraw_acc >= HEALTH_REDRAW_INTERVAL:
-			_health_redraw_acc = 0.0
-			_health_overlay.queue_redraw()
+	# Health overlay (этап Б) перерисовывается сам по dirty-ключу в своём _process:
+	# позиции/HP/выделение/камера/отряды. В паузе без движения — 0 перерисовок.
 	_pan_camera(delta)
 	# HUD-текст/панели — throttle 10 Гц: _refresh_colonist_panel и окно «Колония»
 	# пересоздавали стили/строки каждый кадр и съедали ~25 мс/кадр.
@@ -2837,7 +2836,10 @@ func _ensure_3d() -> void:
 	if _view3d != null or session == null or _grid == null:
 		return
 	_view3d_host = SubViewportContainer.new()
-	_view3d_host.stretch = true
+	# Этап Б: stretch=false — SubViewport получает физическое разрешение окна
+	# (см. _sync_view3d_size), а контейнер растягивает его на логический UI-прямоугольник.
+	# Так UI Scale масштабирует только интерфейс, а 3D не мылится.
+	_view3d_host.stretch = false
 	_view3d_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_view3d_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_view3d = ColonyView3D.new()
@@ -2846,6 +2848,9 @@ func _ensure_3d() -> void:
 	# гарантированно выполняется ДО rebuild(), иначе _struct_root/_terrain_root ещё null.
 	_view3d_host.add_child(_view3d)
 	_view3d.rebuild(session, sector_id, data)
+	_sync_view3d_size()
+	if _view3d.has_method("apply_graphics_settings"):
+		_view3d.call("apply_graphics_settings", settings)
 	# v18b: старт новой игры/загрузка — комфортный зум 15.5 и камера на колонии
 	# (а не в центре острова, где при тумане почти всё чёрное). Авто-зум view3d
 	# отключаем, чтобы он не перебил стартовый кадр.
@@ -2876,6 +2881,27 @@ func _ensure_3d() -> void:
 	if _tile_tip == null:
 		_tile_tip = _build_tile_tooltip()
 		_grid.add_child(_tile_tip)
+
+
+## Этап Б: 3D-вьюпорт рендерится в физических пикселях окна × 3D Render Scale.
+## UI Scale (content_scale) меняет только логический размер канваса, поэтому 3D
+## не мылится на 2560×1080. ColonyView3D сам переводит unproject-координаты в
+## логические (см. _ui_px_ratio), так что оверлеи/пикинг остаются согласованы.
+func _sync_view3d_size() -> void:
+	if _view3d == null:
+		return
+	var win: Vector2i = DisplayServer.window_get_size()
+	if win.x <= 0 or win.y <= 0:
+		var logical: Vector2 = _grid.size if _grid != null else Vector2(1280.0, 720.0)
+		if logical.x <= 0.0 or logical.y <= 0.0:
+			return
+		win = Vector2i(roundi(logical.x), roundi(logical.y))
+	var rs: float = 1.0
+	if settings != null:
+		rs = clampf(float(settings.graphics_render_scale), 0.5, 1.0)
+	var target: Vector2i = Vector2i(maxi(1, int(round(float(win.x) * rs))), maxi(1, int(round(float(win.y) * rs))))
+	if _view3d.size != target:
+		_view3d.size = target
 
 
 # ---------------------------------------------------------------- Карточка здания (v9)
@@ -3873,8 +3899,8 @@ func _refresh_health_overlay_visibility() -> void:
 	var vis: bool = _show_health_bars or _squad_bar_needed()
 	if _health_overlay.visible != vis:
 		_health_overlay.visible = vis
-	if vis:
-		_health_overlay.queue_redraw()
+		if vis:
+			_health_overlay.queue_redraw()
 
 
 ## ПКМ по своей клетке, где стоит 2..10 выбранных юнитов → FORM_SQUAD (не дублировать:

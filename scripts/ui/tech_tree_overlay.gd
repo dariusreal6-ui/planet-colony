@@ -127,7 +127,7 @@ func _build() -> void:
 	legend_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	legend_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	legend_row.add_child(legend_spacer)
-	var tip: Label = UiTheme.label("Зависимости берутся из data/tech_tree.json", 10, Color(UiTheme.TEXT_DIM, 0.7))
+	var tip: Label = UiTheme.label("Стрелки показывают, какую технологию нужно изучить раньше", 10, Color(UiTheme.TEXT_DIM, 0.7))
 	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	legend_row.add_child(tip)
 

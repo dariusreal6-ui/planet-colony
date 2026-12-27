@@ -387,7 +387,7 @@ func _requirements_text(type_id: String, entry: Dictionary) -> String:
 	var need: int = data.requires_level(entry)
 	if skill != "":
 		var skill_title: String = String(data.skill_entry(skill).get("title", skill))
-		parts.append("навык «%s» ≥ %d" % [skill_title, need])
+		parts.append("навык «%s»: нужен %d ур." % [skill_title, need])
 	var tech: String = String(entry.get("requires_tech", ""))
 	if tech != "":
 		parts.append("технология «%s»" % String(data.tech_entry(tech).get("title", tech)))

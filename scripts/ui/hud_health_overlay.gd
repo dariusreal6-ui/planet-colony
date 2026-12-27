@@ -7,12 +7,73 @@ extends Control
 var screen = null
 var _font_cache: Font = null
 var _title_font_cache: Font = null
+## Этап Б: перерисовка только по dirty-ключу (позиции/HP/выделение/камера/отряды).
+## В паузе без движения и без смены выделения _draw не перезаписывается вовсе.
+var _last_key: String = ""
+## Счётчик фактических queue_redraw из _process (для perf-тестов и диагностики).
+var redraw_requests: int = 0
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_process(false)
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	if not is_visible_in_tree():
+		_last_key = ""
+		return
+	if screen == null or screen.session == null or screen._view3d == null:
+		return
+	var world: WorldState = screen.session.world
+	if world == null:
+		return
+	var key: String = _redraw_key(world)
+	if key == _last_key:
+		return
+	_last_key = key
+	redraw_requests += 1
+	queue_redraw()
+
+
+## Ключ перерисовки: камера/сектор, выделение, настройки HP, тик и состояние
+## видимых своих колонистов (клетка/движение/HP) + отряды. Без полного _draw.
+func _redraw_key(world: WorldState) -> String:
+	var v3 = screen._view3d
+	var cm: Variant = v3.get("_cam")
+	var cpos: Vector3 = (cm as Camera3D).position if cm is Camera3D else Vector3.ZERO
+	var sel: String = ""
+	if screen.selection != null:
+		var ids: Array = screen.selection.selected.duplicate()
+		ids.sort()
+		sel = str(ids)
+	var st: GameSettings = screen.settings
+	var parts: Array[String] = [
+		str(v3.get("_az")), str(v3.get("_elev")), str(v3.get("_zoom")), str(cpos),
+		str(v3.get("_built_sid")), str(screen.sector_id), sel,
+		str(screen._show_health_bars),
+		str(st.hud_reveal_zoom) if st != null else "18",
+		str(int(world.tick)),
+	]
+	for uid: int in world.units:
+		var u: Unit = world.units[uid] as Unit
+		if u == null or u.owner != 1 or u.sector_id != screen.sector_id:
+			continue
+		if not u.is_colonist() or u.is_dead():
+			continue
+		parts.append("%d:%d,%d:%s:%d:%d" % [uid, u.cell.x, u.cell.y, "1" if u.is_moving() else "0",
+			int(round(u.move_progress * 100.0)), int(round(u.hp * 10.0))])
+	var squads_v: Variant = world.get("squads")
+	if squads_v is Dictionary:
+		for sk: Variant in (squads_v as Dictionary).keys():
+			var sq: Variant = (squads_v as Dictionary)[sk]
+			if sq == null or not (sq is Dictionary):
+				continue
+			if int(sq.get("owner", 0)) != 1 or int(sq.get("sector_id", -1)) != int(screen.sector_id):
+				continue
+			parts.append("sq:%s:%s:%s" % [str(sq.get("id", 0)), str(sq.get("members", [])), str(sq.get("in_combat", false))])
+	return "|".join(parts)
 
 
 ## Масштаб полосок относительно 3D-камеры: _zoom — ортографический размер кадра

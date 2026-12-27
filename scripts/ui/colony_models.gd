@@ -12,7 +12,7 @@ extends RefCounted
 
 # ---------------------------------------------------------------- палитра
 
-## c — albedo (hex), r — roughness, m — metalness, e/ee — emission, u — unshaded, a — alpha.
+## c — albedo (hex), r — roughness, m — metallic, e/ee — emission, u — unshaded, a — alpha.
 static var PALETTE: Dictionary = {
 	# камень и стройка
 	"stone": {"c": "6c6d66", "r": 0.95},
@@ -215,7 +215,7 @@ static func _m(key: String) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(str(d.get("c", "c0c0c0")))
 	mat.roughness = float(d.get("r", 0.85))
-	mat.metalness = float(d.get("m", 0.0))
+	mat.metallic = float(d.get("m", 0.0))
 	if d.has("e"):
 		mat.emission_enabled = true
 		mat.emission = Color(str(d["e"]))
@@ -235,7 +235,7 @@ static func _cm(color: Color, tag: String, roughness: float = 0.85, metalness: f
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
 		mat.roughness = roughness
-		mat.metalness = metalness
+		mat.metallic = metalness
 		_mats[key] = mat
 	return key
 
