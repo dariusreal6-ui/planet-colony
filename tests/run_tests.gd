@@ -15,6 +15,7 @@ const TestAutoSquadScript = preload("res://tests/test_auto_squad.gd")
 const TestWizardUiScript = preload("res://tests/test_wizard_ui.gd")
 const TestFogScript = preload("res://tests/test_fog.gd")
 const TestFatigueScript = preload("res://tests/test_fatigue.gd")
+const TestMorningScript = preload("res://tests/test_morning.gd")
 
 
 func _initialize() -> void:
@@ -66,6 +67,8 @@ func _initialize() -> void:
 	ok = TestFogScript.run_all() and ok
 	print("=== Planet Colony: v17 сон без обязательных 6 часов и усталость (sleep_debt) ===")
 	ok = TestFatigueScript.run_all() and ok
+	print("=== Planet Colony: v18 утренний старт 08:00, день 4800, сон 5ч, приказ поверх сна, gather ===")
+	ok = TestMorningScript.run_all() and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
 	print("=== Planet Colony: тесты сети (сериализация команд, import_remote, лобби, мини-lockstep) ===")

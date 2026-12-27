@@ -116,7 +116,10 @@ func _auto_order_valid(world: WorldState, u: Unit, block: String) -> bool:
 		return false
 	if _is_work_kind(u.order_kind):
 		var current: String = _current_work_type(world, u)
-		if current == "" or u.priority_of(current) <= 0:
+		# v18: новый колонист мастера (origin_id != "") при всех нулевых приоритетах
+		# получает авто-fallback в рабочий блок — его «выключенные» приоритеты считаются авто.
+		var auto_fb: bool = u.origin_id != "" and not u.has_any_priority()
+		if current == "" or (u.priority_of(current) <= 0 and not auto_fb):
 			return false  # работу выключили или она больше не соответствует приоритету
 		# Носильщик: если колонист пока на разовом задании odd_carry, но появился реальный
 		# подвоз (склад + цель + свободный слот), освобождаем его — расписание назначит ORDER_CARRY.
@@ -263,11 +266,56 @@ func _go_to_colony(world: WorldState, u: Unit, kind: String) -> void:
 	u.patrol_points.clear()
 	u.order_kind = kind
 	u.order_task_id = colony.id
-	u.order_cell = colony.cell
+	# v18: без свободного дома спим/отдыхаем не все в colony.cell, а на стабильном месте
+	# в кольце 1–2 вокруг колонии (по id, без дублей среди спящих) и с обычной скоростью.
+	var spot: Vector2i = colony.cell
+	if kind == Unit.ORDER_SLEEP or kind == Unit.ORDER_REST:
+		spot = _sleep_spot(world, u, colony)
+	u.order_cell = spot
 	u.auto_order = true
-	if _chebyshev(u.cell, colony.cell) > 1 and _movement != null:
-		_movement.issue_move(world, u, colony.cell)
+	if u.cell != spot and _movement != null:
+		if not (spot == colony.cell and _chebyshev(u.cell, colony.cell) <= 1):
+			_movement.issue_move(world, u, spot)
 	world.log_decision(u, "schedule", "по расписанию: %s" % title)
+
+
+## v18: стабильное место сна/отдыха без дома — кольца 1–2 вокруг colony.cell.
+## Детерминированно по id; уже занятые спящими места не выбираются (если есть свободные).
+## Возвращает colony.cell, только если вокруг нет проходимых клеток.
+func _sleep_spot(world: WorldState, u: Unit, colony: Colony) -> Vector2i:
+	var sector: Sector = world.get_sector(colony.sector_id)
+	if sector == null:
+		return colony.cell
+	var claimed: Dictionary = {}
+	for uk: Variant in world.units.keys():
+		var other: Unit = world.units[uk] as Unit
+		if other != null and other.id != u.id and other.order_kind == Unit.ORDER_SLEEP \
+				and other.auto_order and other.order_task_id == colony.id and other.order_cell != colony.cell:
+			claimed[other.order_cell] = true
+	var candidates: Array[Vector2i] = []
+	var limit: int = world.max_units_per_cell(_data)
+	for r: int in [1, 2]:
+		for dy: int in range(-r, r + 1):
+			for dx: int in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var pos: Vector2i = colony.cell + Vector2i(dx, dy)
+				var c: SectorCell = sector.cell_at_vec(pos)
+				if c == null or not c.passable or c.entry_blocked:
+					continue
+				if c.occupant_kind == "building":
+					continue
+				if c.unit_ids.size() >= limit:
+					continue
+				candidates.append(pos)
+	if candidates.is_empty():
+		return colony.cell
+	var start: int = posmod(u.id, candidates.size())
+	for k: int in range(candidates.size()):
+		var p: Vector2i = candidates[(start + k) % candidates.size()]
+		if not claimed.has(p):
+			return p
+	return candidates[start]
 
 
 ## Свой готовый дом в секторе со свободным местом (вместимость housing из buildings.json).
@@ -306,7 +354,11 @@ func _choose_work(world: WorldState, u: Unit) -> void:
 	if chosen != "":
 		_log_assignment(world, u, chosen)
 		return
-	world.log_decision(u, "schedule", "рабочее время: нет доступных задач по приоритетам")
+	# Не спамим журнал решений каждый тик, если работы по приоритетам нет (иначе
+	# вытесняются важные записи, напр. travel/порты). Пишем только при смене состояния.
+	var no_work_msg: String = "рабочее время: нет доступных задач по приоритетам"
+	if world.decision_log.last_for_unit(u.id) != no_work_msg:
+		world.log_decision(u, "schedule", no_work_msg)
 
 
 ## Назначить самую важную доступную работу. Возвращает id вида работы ("" — ничего не нашлось).
@@ -325,6 +377,17 @@ func _assign_best_work(world: WorldState, u: Unit) -> String:
 				continue
 			if _try_start(world, u, work_type, entry):
 				return work_type
+	# v18: новые колонисты мастера (origin_id != "") без приоритетов не стоят в рабочий блок:
+	# авто-fallback на первую доступную работу по порядку work_priorities (приоритеты Unit
+	# не меняются; игрок в любой момент может задать свои). Старые/обычные юниты — как раньше.
+	if not u.has_any_priority() and u.origin_id != "":
+		for work_type2: String in ids:
+			var entry2: Dictionary = _data.work_type_entry(work_type2)
+			var req_skill2: String = _data.requires_skill(entry2)
+			if _data.requires_failure(entry2, u.skill_level(req_skill2)) != "":
+				continue
+			if _try_start(world, u, work_type2, entry2):
+				return work_type2
 	return ""
 
 

@@ -21,9 +21,10 @@ static func run_all() -> bool:
 
 # ---------------------------------------------------------------- Вспомогательные функции
 
-## Тик, в котором наступает hour: ровно hour * ticks_per_day / 24 (целые числа).
+## Тик, в котором наступает hour (v18: с учётом старта утром; 0..23 → тик внутри суток от tick0).
 static func _hour_tick(data: GameData, hour: int) -> int:
-	return hour * data.ticks_per_day() / data.schedule_hours_per_day()
+	var tpd: int = data.ticks_per_day()
+	return posmod((hour - data.calendar_start_hour()) * tpd / data.schedule_hours_per_day(), tpd)
 
 
 ## Перевести часы мира на час hour (будний день) и выполнить один тик.
@@ -60,13 +61,16 @@ static func _test_schedule_blocks() -> bool:
 	var home: Colony = _base(session)
 	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(5, 5), {"mining": 2})
 
-	# 00:00 буднего дня — сон. Колонист встаёт на путь к колонии.
+	# v18: 00:00 буднего дня — сон. Без дома колонист идёт на своё стабильное место у колонии.
 	_step_at_hour(session, 0)
 	t.equal(u.order_kind, Unit.ORDER_SLEEP, "00:00 — приказ ORDER_SLEEP")
 	t.check(u.auto_order, "сон поставлен системой (auto_order = true)")
 	t.check(u.is_moving(), "до колонии далеко — колонист идёт спать")
 	t.equal(w.decision_log.last_for_unit(u.id), "по расписанию: Сон", "сон записан в журнал решений")
-	t.check(u.order_task_id == home.id and u.order_cell == Vector2i(2, 2), "цель сна — своя колония")
+	var sleep_spot: Vector2i = u.order_cell
+	t.check(u.order_task_id == home.id, "цель сна — своя колония (order_task_id)")
+	t.check(sleep_spot != home.cell, "v18: без дома место сна — не colony.cell (распределённо)")
+	t.check(maxi(absi(sleep_spot.x - home.cell.x), absi(sleep_spot.y - home.cell.y)) <= 2, "место сна в кольце 1–2 у колонии")
 
 	# Доходит до колонии, приказ сна сохраняется.
 	var guard: int = 0
@@ -74,27 +78,30 @@ static func _test_schedule_blocks() -> bool:
 		session.sim.step(0.1)
 		guard += 1
 	t.check(not u.is_moving(), "колонист дошёл до колонии")
-	t.check(maxi(absi(u.cell.x - 2), absi(u.cell.y - 2)) <= 1, "спит рядом с центром колонии")
+	t.check(u.cell == sleep_spot and maxi(absi(u.cell.x - 2), absi(u.cell.y - 2)) <= 2, "спит на своём месте рядом с колонией")
 	t.equal(u.order_kind, Unit.ORDER_SLEEP, "на месте сон продолжается")
 	t.check(u.auto_order, "приказ сна по-прежнему автоматический")
 
-	# 06:00 — отдых: сон сменяется отдыхом.
+	# v18: 06:00 — свободное время; 08:00 — работа; 18:00 — отдых; 20:00 — свободное; 22:00 — работа; 23:00 — сон.
 	_step_at_hour(session, 6)
-	t.equal(u.order_kind, Unit.ORDER_REST, "06:00 — сон сменяется отдыхом (ORDER_REST)")
+	t.equal(u.order_kind, Unit.ORDER_NONE, "06:00 — свободное время без авто-заданий")
+	t.check(u.is_idle(), "06:00 — колонист свободен")
+	_step_at_hour(session, 8)
+	t.equal(u.order_kind, Unit.ORDER_NONE, "08:00 — рабочий блок (без ресурсов/приоритетов заданий нет)")
+	_step_at_hour(session, 18)
+	t.equal(u.order_kind, Unit.ORDER_REST, "18:00 — вечерний отдых (ORDER_REST)")
 	t.check(u.auto_order, "отдых — автоматический приказ")
 	t.check(w.decision_log.last_for_unit(u.id).find("Отдых") >= 0, "отдых отражён в журнале")
-
-	# 18:00 — свободное время: автоматический отдых снимается, заданий нет.
-	_step_at_hour(session, 18)
-	t.equal(u.order_kind, Unit.ORDER_NONE, "18:00 — свободное время без авто-заданий")
-	t.check(not u.auto_order, "в свободное время auto_order снят")
-	t.check(u.is_idle(), "колонист свободен")
-
-	# 20:00 — снова отдых, 22:00 — сон.
 	_step_at_hour(session, 20)
-	t.equal(u.order_kind, Unit.ORDER_REST, "20:00 — вечерний отдых")
-	_step_at_hour(session, 22)
-	t.equal(u.order_kind, Unit.ORDER_SLEEP, "22:00 — ночной сон")
+	t.equal(u.order_kind, Unit.ORDER_NONE, "20:00 — свободное время без авто-заданий")
+	t.check(not u.auto_order, "в свободное время auto_order снят")
+	t.check(u.is_idle(), "20:00 — колонист свободен")
+	_step_at_hour(session, 23)
+	t.equal(u.order_kind, Unit.ORDER_SLEEP, "23:00 — ночной сон")
+	_step_at_hour(session, 3)
+	t.equal(u.order_kind, Unit.ORDER_SLEEP, "03:00 — ещё сон (5 ч сна: 23,0,1,2,3)")
+	_step_at_hour(session, 4)
+	t.equal(u.order_kind, Unit.ORDER_REST, "04:00 — сон сменяется отдыхом")
 	return t.finish()
 
 
@@ -110,20 +117,20 @@ static func _test_weekend_and_free() -> bool:
 	var u: Unit = TestStage5._spawn(data, w, 1, Vector2i(4, 4), {"mining": 2})
 	u.priorities["mining"] = 3
 	var tpd: int = data.ticks_per_day()
-	var weekend_start: int = tpd * data.weekend_weekday_index()
+	var weekend_start: int = tpd * data.weekend_weekday_index() - data.calendar_offset_ticks()
 
 	# Будний день 10:00 — рабочее время.
 	_step_at_hour(session, 10)
 	t.equal(u.order_kind, Unit.ORDER_GATHER, "будний день 10:00 — авто-добыча")
 
 	# Воскресенье 10:00 — свободное время по шаблону weekend.
-	w.tick = weekend_start + _hour_tick(data, 10) - 1
+	w.tick = weekend_start + 10 * tpd / 24 - 1
 	session.sim.step(0.1)
 	t.equal(u.order_kind, Unit.ORDER_NONE, "выходной 10:00 — свободное время, добыча снята")
 	t.check(not u.auto_order and not u.is_moving(), "авто-приказ и путь очищены")
 
 	# Воскресенье 14:00 — рабочее окно выходного (13..16).
-	w.tick = weekend_start + _hour_tick(data, 14) - 1
+	w.tick = weekend_start + 14 * tpd / 24 - 1
 	session.sim.step(0.1)
 	t.equal(u.order_kind, Unit.ORDER_GATHER, "выходной 14:00 — снова работа по приоритету")
 	t.check(u.auto_order, "добыча в выходной — автоматическая")

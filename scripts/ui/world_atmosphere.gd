@@ -166,8 +166,8 @@ static func weather_preset(weather_id: String) -> Dictionary:
 				"warm_gain": 0.30,
 				"ambient_energy": 0.36, "ambient_color": Color(0.42, 0.48, 0.56),
 				"fill_energy": 0.07, "fill_color": Color(0.42, 0.50, 0.62),
-				"moon_energy": 0.22, "moon_color": Color(0.50, 0.58, 0.74),
-				"night_ambient_energy": 0.22, "night_ambient_color": Color(0.26, 0.32, 0.45),
+				"moon_energy": 0.34, "moon_color": Color(0.66, 0.74, 0.90),
+				"night_ambient_energy": 0.38, "night_ambient_color": Color(0.39, 0.46, 0.61),
 				"fog_density": 0.016,
 				"fog_color": Color(0.15, 0.18, 0.20), "fog_color_dusk": Color(0.20, 0.16, 0.16), "fog_color_night": Color(0.025, 0.035, 0.055),
 				"bg_color": Color(0.045, 0.06, 0.075), "bg_color_dusk": Color(0.055, 0.05, 0.055), "bg_color_night": Color(0.012, 0.018, 0.032),
@@ -179,8 +179,8 @@ static func weather_preset(weather_id: String) -> Dictionary:
 				"warm_gain": 0.40,
 				"ambient_energy": 0.36, "ambient_color": Color(0.48, 0.52, 0.60),
 				"fill_energy": 0.08, "fill_color": Color(0.46, 0.54, 0.68),
-				"moon_energy": 0.28, "moon_color": Color(0.56, 0.64, 0.78),
-				"night_ambient_energy": 0.24, "night_ambient_color": Color(0.28, 0.33, 0.44),
+				"moon_energy": 0.40, "moon_color": Color(0.68, 0.76, 0.90),
+				"night_ambient_energy": 0.40, "night_ambient_color": Color(0.40, 0.47, 0.61),
 				"fog_density": 0.012,
 				"fog_color": Color(0.24, 0.28, 0.32), "fog_color_dusk": Color(0.34, 0.28, 0.27), "fog_color_night": Color(0.03, 0.04, 0.06),
 				"bg_color": Color(0.10, 0.12, 0.15), "bg_color_dusk": Color(0.11, 0.09, 0.10), "bg_color_night": Color(0.018, 0.024, 0.038),
@@ -192,8 +192,8 @@ static func weather_preset(weather_id: String) -> Dictionary:
 				"warm_gain": 0.25,
 				"ambient_energy": 0.38, "ambient_color": Color(0.44, 0.46, 0.43),
 				"fill_energy": 0.09, "fill_color": Color(0.44, 0.50, 0.58),
-				"moon_energy": 0.22, "moon_color": Color(0.52, 0.56, 0.66),
-				"night_ambient_energy": 0.22, "night_ambient_color": Color(0.26, 0.30, 0.38),
+				"moon_energy": 0.34, "moon_color": Color(0.66, 0.72, 0.82),
+				"night_ambient_energy": 0.38, "night_ambient_color": Color(0.38, 0.44, 0.55),
 				"fog_density": 0.022,
 				"fog_color": Color(0.26, 0.27, 0.24), "fog_color_dusk": Color(0.32, 0.25, 0.20), "fog_color_night": Color(0.03, 0.035, 0.045),
 				"bg_color": Color(0.11, 0.12, 0.11), "bg_color_dusk": Color(0.10, 0.08, 0.07), "bg_color_night": Color(0.015, 0.02, 0.03),
@@ -205,8 +205,8 @@ static func weather_preset(weather_id: String) -> Dictionary:
 				"warm_gain": 0.85,
 				"ambient_energy": 0.25, "ambient_color": Color(0.46, 0.53, 0.66),
 				"fill_energy": 0.09, "fill_color": Color(0.42, 0.52, 0.72),
-				"moon_energy": 0.27, "moon_color": Color(0.58, 0.66, 0.82),
-				"night_ambient_energy": 0.20, "night_ambient_color": Color(0.28, 0.36, 0.52),
+				"moon_energy": 0.40, "moon_color": Color(0.70, 0.78, 0.94),
+				"night_ambient_energy": 0.40, "night_ambient_color": Color(0.41, 0.49, 0.66),
 				"fog_density": 0.0080,
 				"fog_color": Color(0.20, 0.25, 0.29), "fog_color_dusk": Color(0.40, 0.29, 0.24), "fog_color_night": Color(0.028, 0.04, 0.065),
 				"bg_color": Color(0.04, 0.065, 0.09), "bg_color_dusk": Color(0.085, 0.065, 0.07), "bg_color_night": Color(0.014, 0.022, 0.04),
@@ -262,7 +262,9 @@ static func atmosphere_targets(weather_id: String, frac: float, light_share: flo
 	var moon_c: Color = w["moon_color"] as Color
 	var amb_e: float = lerpf(float(w["ambient_energy"]), float(w["night_ambient_energy"]), n)
 	var amb_c: Color = (w["ambient_color"] as Color).lerp(WARM_AMBIENT, warm * 0.22).lerp(w["night_ambient_color"] as Color, n)
-	var fill_e: float = lerpf(float(w["fill_energy"]) + warm * 0.06, 0.11, n)
+	# v18: ночью чуть больше холодного заполняющего света — видны силуэты/юниты/
+	# подписи, ночь остаётся мрачной (проверено на clear/fog/rain/snow).
+	var fill_e: float = lerpf(float(w["fill_energy"]) + warm * 0.06, 0.20, n)
 	var fill_c: Color = (w["fill_color"] as Color).lerp(WARM_FILL, warm * 0.5).lerp(NIGHT_FILL, n)
 	var fog_c: Color = (w["fog_color"] as Color).lerp(w["fog_color_dusk"] as Color, warm * 0.78).lerp(w["fog_color_night"] as Color, n)
 	var bg_c: Color = (w["bg_color"] as Color).lerp(w["bg_color_dusk"] as Color, warm * 0.78).lerp(w["bg_color_night"] as Color, n)

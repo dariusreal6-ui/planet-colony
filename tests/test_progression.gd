@@ -362,7 +362,7 @@ static func _joy_after(with_feasts: bool, stock: Dictionary) -> Dictionary:
 static func _test_meals_and_joy() -> bool:
 	var t: MiniTest = MiniTest.new("Поздняя экономика: сытное жаркое и медовуха — сытость, joy_bonus и бонус feasts")
 	var data: GameData = GameData.get_instance()
-	var satiety_expected: float = 0.5 - 1.0 / 3000.0 + 0.25
+	var satiety_expected: float = 0.5 - 1.0 / float(data.ticks_per_day()) + 0.25
 
 	# Сытное жаркое: 10 радости, с feasts — 15 (разница 5 × 0.96 после сглаживания).
 	var a: Dictionary = _joy_after(false, {"hearty_meal": 5.0})
@@ -409,7 +409,7 @@ static func _test_meals_and_joy() -> bool:
 	# Нет еды — голодный ждёт, сытость падает, радость низкая.
 	var hungry: Dictionary = _joy_after(false, {})
 	var uh: Unit = hungry["unit"] as Unit
-	t.near(uh.satiety, 0.5 - 1.0 / 3000.0, 1e-4, "без еды сытость только падает")
+	t.near(uh.satiety, 0.5 - 1.0 / float(data.ticks_per_day()), 1e-4, "без еды сытость только падает")
 	t.check(uh.joy < 42.0, "без еды радость не растёт (%.2f)" % uh.joy)
 	t.check(uh.order_kind == Unit.ORDER_EAT, "без еды колонист остаётся в приказе EAT")
 	return t.finish()

@@ -81,8 +81,8 @@ static func _test_debt_growth_and_penalties() -> bool:
 	t.near(ws0, 1.0, 1e-6, "debt=0: work_speed базовый (1.0, как раньше)")
 	t.near(u.fatigue_work_mult(data), 1.0, 1e-9, "debt=0: fatigue_work_mult == 1.0")
 	t.near(u.fatigue_joy_penalty(data), 0.0, 1e-9, "debt=0: fatigue_joy_penalty == 0.0")
-	# 8 часов бодрствования: debt = 0.05*8 = 0.4.
-	_awake_ticks(session, u, 1000)
+	# 8 часов бодрствования (v18: 1 час = 4800/24 = 200 тиков): debt = 0.05*8 = 0.4.
+	_awake_ticks(session, u, 1600)
 	t.near(u.sleep_debt, 0.4, 0.002, "8 ч без сна: sleep_debt ~= 0.40")
 	var ws1: float = float(u.stats(data).get("work_speed", 0.0))
 	t.near(ws1, ws0 * (1.0 - 0.35 * u.sleep_debt), 1e-3, "work_speed умножен на 1 - 0.35*debt (~0.86)")
@@ -111,7 +111,7 @@ static func _test_debt_growth_and_penalties() -> bool:
 	var u3: Unit = TestStage5._spawn(data, w3, 1, Vector2i(5, 5), {"mining": 1})
 	u3.order_kind = Unit.ORDER_NONE
 	var ws3: float = float(u3.stats(data).get("work_speed", 0.0))
-	_awake_ticks(s3, u3, 3000)
+	_awake_ticks(s3, u3, 4800)
 	t.near(u3.sleep_debt, 1.0, 1e-6, "24 ч без сна: sleep_debt == 1.0 (clamp)")
 	t.near(float(u3.stats(data).get("work_speed", 0.0)), ws3 * 0.65, 1e-3, "debt=1: work_speed = 0.65 от базового (-35%)")
 	t.near(u3.fatigue_work_mult(data), 0.65, 1e-9, "fatigue_work_mult(1.0) == 0.65")
@@ -130,7 +130,7 @@ static func _test_sleep_rest_recovery() -> bool:
 	u1.sleep_debt = 1.0
 	u1.order_kind = Unit.ORDER_SLEEP
 	var ws0: float = float(u1.stats(data).get("work_speed", 0.0))
-	for i: int in range(1000):
+	for i: int in range(1600):
 		s1.sim.needs.tick(s1.world, 0.1)
 	t.near(u1.sleep_debt, 0.0, 1e-6, "8 ч сна: debt 1.0 -> 0.0 (полностью восстановился)")
 	t.near(float(u1.stats(data).get("work_speed", 0.0)), 1.0, 1e-4, "после сна work_speed снова 1.0 (как при debt=0)")
@@ -139,7 +139,7 @@ static func _test_sleep_rest_recovery() -> bool:
 	var u2: Unit = TestStage5._spawn(data, s2.world, 1, Vector2i(5, 5), {"mining": 1})
 	u2.sleep_debt = 1.0
 	u2.order_kind = Unit.ORDER_SLEEP
-	for i2: int in range(750):
+	for i2: int in range(1200):
 		s2.sim.needs.tick(s2.world, 0.1)
 	t.near(u2.sleep_debt, 0.16, 0.002, "6 ч сна: debt 1.0 -> ~0.16")
 	t.check(float(u2.stats(data).get("work_speed", 0.0)) > 0.9, "после 6 ч сна work_speed > 0.9 (почти норма)")
@@ -148,7 +148,7 @@ static func _test_sleep_rest_recovery() -> bool:
 	var u3: Unit = TestStage5._spawn(data, s3.world, 1, Vector2i(5, 5), {"mining": 1})
 	u3.sleep_debt = 1.0
 	u3.order_kind = Unit.ORDER_REST
-	for i3: int in range(1000):
+	for i3: int in range(1600):
 		s3.sim.needs.tick(s3.world, 0.1)
 	t.near(u3.sleep_debt, 0.44, 0.002, "8 ч отдыха: debt 1.0 -> ~0.44 (медленнее сна)")
 	# Бодрствование во время отдыха не растёт; без сна в расписании (0 ч) — растёт.
@@ -156,7 +156,7 @@ static func _test_sleep_rest_recovery() -> bool:
 	var u4: Unit = TestStage5._spawn(data, s4.world, 1, Vector2i(5, 5), {"mining": 1})
 	u4.order_kind = Unit.ORDER_NONE
 	u4.sleep_debt = 0.5
-	_awake_ticks(s4, u4, 500)  # 4 ч
+	_awake_ticks(s4, u4, 800)  # 4 ч (v18: 800 тиков)
 	t.near(u4.sleep_debt, 0.7, 0.002, "4 ч бодрствования: 0.5 -> ~0.70")
 	return t.finish()
 

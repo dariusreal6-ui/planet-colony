@@ -11,7 +11,7 @@
     "rate": 10,
     "max_ticks_per_frame": 5
   },
-  "ticks_per_day": 3000,
+  "ticks_per_day": 4800,
   "input_delay": 2,
   "hash_interval": 10,
   "resources": {

@@ -133,7 +133,7 @@ static func _test_skill_migration() -> bool:
 		if int(data.skill_entry(sid).get("max_level", 0)) != 10:
 			all_ten = false
 	t.check(all_ten, "max_level = 10 у всех 12 навыков")
-	t.equal(data.ticks_per_day(), 3000, "config.json: ticks_per_day == 3000 (день и ночь 5 минут при x1)")
+	t.equal(data.ticks_per_day(), 4800, "v18: config.json: ticks_per_day == 4800 (день и ночь 8 минут при x1)")
 	t.equal(int(data.start_cfg().get("colonists", 0)), 3, "config.json: start.colonists == 3")
 	var st: Dictionary = data.start_cfg().get("stock", {}) as Dictionary
 	t.check(not st.has("planks") and not st.has("iron_sword") and not st.has("iron_armor"), "стартовый запас без planks/iron_sword/iron_armor (нет теста, который их требует)")

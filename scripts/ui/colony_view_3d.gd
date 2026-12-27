@@ -110,6 +110,11 @@ var _ground_hl_mat: StandardMaterial3D = null
 ## при смене видимости/сектора; видимые клетки не закрываются.
 var _fog_mesh: MeshInstance3D = null
 var _fog_mat: StandardMaterial3D = null
+## Мягкие клочья тумана (2 слоя плоскостей с радиальным градиентом alpha) —
+## один дополнительный draw-call, пересобираются вместе с мешем тумана.
+var _fog_wisp_mesh: MeshInstance3D = null
+var _fog_wisp_mat: StandardMaterial3D = null
+var _fog_wisps: int = 0
 var _fog_key: String = ""
 var _fog_states: Dictionary = {}     # "sid:x:y" -> 0 hidden / 1 explored-memory / 2 visible
 var _fog_summary: Dictionary = {}
@@ -329,6 +334,20 @@ func _ready() -> void:
 	_fog_mat.disable_fog = true
 	_fog_mat.render_priority = 0
 	_fog_mesh.material_override = _fog_mat
+	_fog_wisp_mesh = MeshInstance3D.new()
+	_fog_wisp_mesh.name = "FogWisps"
+	_fog_wisp_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fog_wisp_mesh.visible = false
+	add_child(_fog_wisp_mesh)
+	_fog_wisp_mat = StandardMaterial3D.new()
+	_fog_wisp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_fog_wisp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_fog_wisp_mat.vertex_color_use_as_albedo = true
+	_fog_wisp_mat.vertex_color_is_srgb = true
+	_fog_wisp_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_fog_wisp_mat.disable_fog = true
+	_fog_wisp_mat.render_priority = 1
+	_fog_wisp_mesh.material_override = _fog_wisp_mat
 	_ensure_cursor_and_input()
 
 
@@ -431,6 +450,9 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	if _fog_mesh != null:
 		_fog_mesh.visible = false
 		_fog_mesh.mesh = null
+	if _fog_wisp_mesh != null:
+		_fog_wisp_mesh.visible = false
+		_fog_wisp_mesh.mesh = null
 	var n_island: int = 0
 	var acc: Vector3 = Vector3.ZERO
 	for y: int in range(sector.height):
@@ -671,9 +693,12 @@ func _sync_resource_visuals(world: WorldState) -> void:
 		var depleted: bool = cell == null or cell.resource.find("wood") < 0 or cell.amount <= 0.0
 		if depleted == bool(info.get("stump", false)):
 			continue
-		var old_g: Node3D = info.get("group") as Node3D
-		if old_g != null and is_instance_valid(old_g):
+		var old_g: Node3D = _live_node(info.get("group"))
+		if old_g != null:
 			old_g.queue_free()
+		# ВАЖНО: _res_groups[key] раньше продолжал ссылаться на freed-группу —
+		# именно это давало 28594× "Trying to cast a freed object" в _sync_structures.
+		_res_groups.erase(key)
 		if depleted:
 			var st: Node3D = Node3D.new()
 			st.add_child(ColonyArt.build_stump())
@@ -682,6 +707,7 @@ func _sync_resource_visuals(world: WorldState) -> void:
 			_terrain_root.add_child(st)
 			info["group"] = st
 			info["stump"] = true
+			_res_groups[key] = st
 		else:
 			info["stump"] = false
 			info["group"] = null
@@ -691,23 +717,24 @@ func _sync_resource_visuals(world: WorldState) -> void:
 		var binfo: Dictionary = _berry_vis[key2] as Dictionary
 		var bsec: Sector = world.get_sector(int(binfo.get("sid", -1)))
 		var bcell: SectorCell = bsec.cell_at_vec(binfo.get("cell", Vector2i(-1, -1))) if bsec != null else null
-		var bg: Node3D = binfo.get("group") as Node3D
+		var bg: Node3D = _live_node(binfo.get("group"))
 		if bcell == null:
-			if bg != null and is_instance_valid(bg):
+			if bg != null:
 				bg.visible = false
 			continue
-		if bg != null and is_instance_valid(bg):
+		if bg != null:
 			bg.visible = true
 		_apply_berry_ratio(binfo, bcell)
 	# Ресурсы на клетках footprint зданий всегда скрыты (в т.ч. после tree↔stump
 	# или обновления ягод): платформа/модель занимают весь контур.
 	for wk: String in _wood_vis.keys():
-		var wg: Node3D = (_wood_vis[wk] as Dictionary).get("group") as Node3D
-		if wg != null and is_instance_valid(wg):
-			wg.visible = not _building_cells.has(wk) and _fog_allows_resource(wk)
+		var wg: Node3D = _live_node((_wood_vis[wk] as Dictionary).get("group"))
+		if wg != null:
+			# Лес/пни остаются тёмными силуэтами под туманом (не ресурс-подсказка).
+			wg.visible = not _building_cells.has(wk)
 	for bk: String in _berry_vis.keys():
-		var bg2: Node3D = (_berry_vis[bk] as Dictionary).get("group") as Node3D
-		if bg2 != null and is_instance_valid(bg2):
+		var bg2: Node3D = _live_node((_berry_vis[bk] as Dictionary).get("group"))
+		if bg2 != null:
 			bg2.visible = not _building_cells.has(bk) and _fog_allows_resource(bk)
 
 
@@ -752,8 +779,8 @@ func _sync_wildlife(world: WorldState, sid: int, delta: float) -> void:
 			var wp: Vector3 = _world_of(float(acell.x), float(acell.y)) - _mid + shift
 			var ty: float = _column_h(vs, acell.x, acell.y, _built_data) * STEP
 			seen[aid] = true
-			var node: Node3D = _animal_nodes.get(aid) as Node3D
-			if node == null or not is_instance_valid(node):
+			var node: Node3D = _live_node(_animal_nodes.get(aid))
+			if node == null:
 				node = ColonyArt.build_hare()
 				_animal_root.add_child(node)
 				_animal_nodes[aid] = node
@@ -775,8 +802,8 @@ func _sync_wildlife(world: WorldState, sid: int, delta: float) -> void:
 		if not seen.has(id):
 			dead.append(id)
 	for id2: int in dead:
-		var n: Node3D = _animal_nodes.get(id2) as Node3D
-		if n != null and is_instance_valid(n):
+		var n: Node3D = _live_node(_animal_nodes.get(id2))
+		if n != null:
 			n.queue_free()
 		_animal_nodes.erase(id2)
 		_animal_disp.erase(id2)
@@ -988,6 +1015,7 @@ func get_fog_summary() -> Dictionary:
 	out["enabled"] = _fog_enabled
 	out["fog_mesh"] = _fog_mesh != null and _fog_mesh.visible
 	out["fog_surface"] = _fog_mesh.mesh != null if _fog_mesh != null else false
+	out["wisps"] = _fog_wisps
 	out["sector_id"] = _built_sid
 	return out
 
@@ -1106,13 +1134,19 @@ func _build_fog_mesh(world: WorldState, states: Dictionary) -> void:
 	if n_fog == 0:
 		_fog_mesh.mesh = null
 		_fog_mesh.visible = false
+		_fog_wisp_mesh.mesh = null
+		_fog_wisp_mesh.visible = false
+		_fog_wisps = 0
 		return
 	var verts: PackedVector3Array = PackedVector3Array()
 	var cols: PackedColorArray = PackedColorArray()
 	var idx: PackedInt32Array = PackedInt32Array()
 	var angs: Array[float] = [PI * 0.5, PI * 5.0 / 6.0, PI * 7.0 / 6.0, PI * 3.0 / 2.0, PI * 11.0 / 6.0, PI / 6.0]
-	var col_dense: Color = Color(0.018, 0.024, 0.030, 0.95)
-	var col_mem: Color = Color(0.040, 0.052, 0.060, 0.60)
+	# v18: не «чёрные пятна», а глубокий холодный сине-угольный туман: сквозь
+	# плотный слой угадывается рельеф и тёмные силуэты леса, но ресурсы/звери/
+	# враги/подписи скрыты. Память — заметно светлее и прозрачнее.
+	var col_dense: Color = Color(0.070, 0.090, 0.115, 0.68)
+	var col_mem: Color = Color(0.105, 0.130, 0.155, 0.36)
 	for kk2: String in states.keys():
 		var st: int = int(states[kk2])
 		if st >= 2:
@@ -1127,8 +1161,8 @@ func _build_fog_mesh(world: WorldState, states: Dictionary) -> void:
 		var shift: Vector3 = _sector_shift(world, vsid)
 		var wp: Vector3 = _world_of(float(x), float(y)) - _mid + shift
 		var top_y: float = _column_h(vs, x, y, _built_data) * STEP
-		# Плоскость чуть выше рельефа и травы; объекты на !visible скрыты, поэтому
-		# ничего не торчит сквозь туман. Без свечения/магии — холодный уголь.
+		# Плоскость чуть выше рельефа и травы. Лес/пни остаются силуэтами, низкие
+		# ресурсы/ягоды/руды/норы/звери/подписи скрыты.
 		var py: float = top_y + 0.24
 		var col: Color = col_dense if st == 0 else col_mem
 		var ci: int = verts.size()
@@ -1150,48 +1184,134 @@ func _build_fog_mesh(world: WorldState, states: Dictionary) -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_fog_mesh.mesh = mesh
 	_fog_mesh.visible = true
+	# ---- мягкие клочья тумана: 2 слоя радиально-затухающих «дымок» (один меш,
+	# один draw-call, без пересборки по кадрам). Низкая alpha, холодный серо-синий.
+	var wv: PackedVector3Array = PackedVector3Array()
+	var wc: PackedColorArray = PackedColorArray()
+	var wi: PackedInt32Array = PackedInt32Array()
+	var wisp_n: int = 0
+	var wseg: int = 7
+	var wangs: Array[float] = []
+	for qi: int in range(wseg):
+		wangs.append(TAU * float(qi) / float(wseg))
+	for kk3: String in states.keys():
+		var st3: int = int(states[kk3])
+		if st3 >= 2:
+			continue
+		var kp3: PackedStringArray = kk3.split(":")
+		var vs3: int = int(kp3[0])
+		var x3: int = int(kp3[1])
+		var y3: int = int(kp3[2])
+		# детерминированный отбор ~1/3 клеток, чтобы дымка не была равномерной
+		var hsel: int = (x3 * 7 + y3 * 13 + vs3 * 5) % 4
+		if hsel != 0:
+			continue
+		var vs43: Sector = world.get_sector(vs3)
+		if vs43 == null:
+			continue
+		var shift3: Vector3 = _sector_shift(world, vs3)
+		var wp3: Vector3 = _world_of(float(x3), float(y3)) - _mid + shift3
+		var ty3: float = _column_h(vs43, x3, y3, _built_data) * STEP
+		var h1: float = fposmod(sin(float(x3 * 31 + y3 * 17 + vs3 * 11)) * 43758.5453, 1.0)
+		var h2: float = fposmod(sin(float(x3 * 13 + y3 * 29 + vs3 * 7)) * 24634.6345, 1.0)
+		var wcx: float = wp3.x + (h1 - 0.5) * 1.6
+		var wcz: float = wp3.z + (h2 - 0.5) * 1.6
+		var wrad: float = 1.35 + 0.75 * h1
+		for layer: int in range(2):
+			var wy: float = ty3 + 0.33 + 0.08 * float(layer)
+			var wa: float = (0.075 if layer == 0 else 0.045) if st3 == 0 else (0.045 if layer == 0 else 0.028)
+			var wcol_center: Color = Color(0.42, 0.48, 0.54, wa)
+			var wcol_edge: Color = Color(0.42, 0.48, 0.54, 0.0)
+			var cidx: int = wv.size()
+			wv.append(Vector3(wcx, wy, wcz))
+			wc.append(wcol_center)
+			for qj: int in range(wseg):
+				var rr: float = wrad * (0.82 + 0.18 * h2)
+				wv.append(Vector3(wcx + cos(wangs[qj]) * rr, wy, wcz + sin(wangs[qj]) * rr))
+				wc.append(wcol_edge)
+			for qj2: int in range(wseg):
+				wi.append(cidx)
+				wi.append(cidx + 1 + qj2)
+				wi.append(cidx + 1 + (qj2 + 1) % wseg)
+			wisp_n += 1
+	_fog_wisps = wisp_n
+	if wisp_n > 0:
+		var warrays: Array = []
+		warrays.resize(Mesh.ARRAY_MAX)
+		warrays[Mesh.ARRAY_VERTEX] = wv
+		warrays[Mesh.ARRAY_COLOR] = wc
+		warrays[Mesh.ARRAY_INDEX] = wi
+		var wmesh: ArrayMesh = ArrayMesh.new()
+		wmesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, warrays)
+		_fog_wisp_mesh.mesh = wmesh
+		_fog_wisp_mesh.visible = true
+	else:
+		_fog_wisp_mesh.mesh = null
+		_fog_wisp_mesh.visible = false
 
 
 ## Применить видимость к 3D-объектам: на невидимых клетках скрываем ресурсы/лес/
 ## ягоды/норы/зайцев/вражеские здания/подписи; свои здания/юниты видны всегда.
 func _apply_fog_visibility(world: WorldState) -> void:
 	for rk: String in _res_groups.keys():
-		var rg: Node3D = _res_groups[rk] as Node3D
-		if rg != null and is_instance_valid(rg):
-			rg.visible = not _building_cells.has(rk) and _fog_allows_resource(rk)
+		var rg: Node3D = _live_node(_res_groups.get(rk))
+		if rg == null:
+			_res_groups.erase(rk)
+			continue
+		rg.visible = not _building_cells.has(rk) and (_wood_vis.has(rk) or _fog_allows_resource(rk))
 	for dk: String in _den_nodes.keys():
-		var dn: Node3D = _den_nodes[dk] as Node3D
-		if dn != null and is_instance_valid(dn):
-			dn.visible = not _building_cells.has(dk) and _fog_allows_resource(dk)
+		var dn: Node3D = _live_node(_den_nodes.get(dk))
+		if dn == null:
+			_den_nodes.erase(dk)
+			continue
+		dn.visible = not _building_cells.has(dk) and _fog_allows_resource(dk)
 	for wk: String in _wood_vis.keys():
-		var wg: Node3D = (_wood_vis[wk] as Dictionary).get("group") as Node3D
-		if wg != null and is_instance_valid(wg):
-			wg.visible = not _building_cells.has(wk) and _fog_allows_resource(wk)
+		var wg: Node3D = _live_node((_wood_vis[wk] as Dictionary).get("group"))
+		if wg != null:
+			wg.visible = not _building_cells.has(wk)
 	for bk: String in _berry_vis.keys():
-		var bg: Node3D = (_berry_vis[bk] as Dictionary).get("group") as Node3D
-		if bg != null and is_instance_valid(bg):
+		var bg: Node3D = _live_node((_berry_vis[bk] as Dictionary).get("group"))
+		if bg != null:
 			bg.visible = not _building_cells.has(bk) and _fog_allows_resource(bk)
 	for aid: Variant in _animal_nodes.keys():
-		var an: Node3D = _animal_nodes[aid] as Node3D
-		if an != null and is_instance_valid(an):
-			var asid: int = int(an.get_meta("fog_sid", _built_sid))
-			var acell: Vector2i = an.get_meta("fog_cell", Vector2i(-1, -1)) as Vector2i
-			an.visible = _fog_cell_now_visible(asid, acell)
+		var an: Node3D = _live_node(_animal_nodes.get(aid))
+		if an == null:
+			_animal_nodes.erase(aid)
+			continue
+		var asid: int = int(an.get_meta("fog_sid", _built_sid))
+		var acell: Vector2i = an.get_meta("fog_cell", Vector2i(-1, -1)) as Vector2i
+		an.visible = _fog_cell_now_visible(asid, acell)
 	for ch: Node in _struct_root.get_children():
+		if not is_instance_valid(ch):
+			continue
 		if not ch.has_meta("fog_owner") or not ch.has_meta("model"):
 			continue
 		var ok: bool = int(ch.get_meta("fog_owner")) == 1
 		if not ok:
 			ok = _fog_cell_now_visible(int(ch.get_meta("fog_sid", _built_sid)), ch.get_meta("fog_cell", Vector2i(-1, -1)) as Vector2i)
-		(ch as Node3D).visible = ok
+		var chn: Node3D = _live_node(ch)
+		if chn != null:
+			chn.visible = ok
 	_update_progress_labels(world)
 	_refresh_resource_labels(world)
 
 
+## Безопасное получение живого Node3D из Variant: is_instance_valid ДО каста.
+## Freed-объекты (queue_free после рубки/перестройки/смены сектора) не должны
+## ронять каст `as Node3D` (краш play-v17: _res_groups -> freed group).
+func _live_node(v: Variant) -> Node3D:
+	if v == null or not is_instance_valid(v):
+		return null
+	return v as Node3D
+
+
 func _refresh_resource_labels(world: WorldState = null) -> void:
-	for lbl: Label3D in _resource_labels:
-		if lbl == null or not is_instance_valid(lbl):
+	for i: int in range(_resource_labels.size() - 1, -1, -1):
+		var lv: Variant = _resource_labels[i]
+		if not is_instance_valid(lv):
+			_resource_labels.remove_at(i)
 			continue
+		var lbl: Label3D = lv as Label3D
 		var vis: bool = resource_labels_visible
 		if vis and world != null:
 			var key: String = String(lbl.get_meta("res_cell", ""))
@@ -1467,17 +1587,21 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 	# Ресурсы/ягоды/норы на ВСЕХ клетках footprint скрываем (платформа/модель
 	# занимают весь контур; ничего не торчит сквозь основание).
 	for rk: String in _res_groups.keys():
-		var rg: Node3D = _res_groups[rk] as Node3D
-		if rg != null and is_instance_valid(rg):
-			var show_r: bool = not _building_cells.has(rk) and _fog_allows_resource(rk)
-			if rg.visible != show_r:
-				rg.visible = show_r
+		var rg: Node3D = _live_node(_res_groups.get(rk))
+		if rg == null:
+			_res_groups.erase(rk)
+			continue
+		var show_r: bool = not _building_cells.has(rk) and (_wood_vis.has(rk) or _fog_allows_resource(rk))
+		if rg.visible != show_r:
+			rg.visible = show_r
 	for dk: String in _den_nodes.keys():
-		var dn: Node3D = _den_nodes[dk] as Node3D
-		if dn != null and is_instance_valid(dn):
-			var show_d: bool = not _building_cells.has(dk) and _fog_allows_resource(dk)
-			if dn.visible != show_d:
-				dn.visible = show_d
+		var dn: Node3D = _live_node(_den_nodes.get(dk))
+		if dn == null:
+			_den_nodes.erase(dk)
+			continue
+		var show_d: bool = not _building_cells.has(dk) and _fog_allows_resource(dk)
+		if dn.visible != show_d:
+			dn.visible = show_d
 	# Надписи руд исчезают, когда на гексе стоит здание (в т.ч. рудник) или
 	# ресурс истощён; при снятии/восстановлении — возвращаются.
 	_refresh_resource_labels(world)
@@ -1705,14 +1829,20 @@ func _animate_structures() -> void:
 func _update_progress_labels(world: WorldState) -> void:
 	if not show_progress_labels:
 		for key0: Variant in _progress_labels.keys():
-			var lbl0: Label3D = _progress_labels[key0] as Label3D
-			if lbl0 != null and is_instance_valid(lbl0):
+			var lv0: Variant = _progress_labels.get(key0)
+			if not is_instance_valid(lv0):
+				_progress_labels.erase(key0)
+				continue
+			var lbl0: Label3D = lv0 as Label3D
+			if lbl0 != null:
 				lbl0.visible = false
 		return
 	for key: Variant in _progress_labels.keys():
-		var lbl: Label3D = _progress_labels[key] as Label3D
-		if lbl == null or not is_instance_valid(lbl):
+		var lblv: Variant = _progress_labels.get(key)
+		if not is_instance_valid(lblv):
+			_progress_labels.erase(key)
 			continue
+		var lbl: Label3D = lblv as Label3D
 		var b: Building = world.get_building(int(key))
 		if b == null:
 			lbl.visible = false
@@ -1832,7 +1962,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 		if u == null or (u.sector_id != sid and not sector.neighbors.has(u.sector_id)):
 			continue
 		seen[uid] = true
-		var node: Node3D = _unit_nodes.get(uid) as Node3D
+		var node: Node3D = _live_node(_unit_nodes.get(uid))
 		if node == null:
 			node = _make_unit_node()
 			_unit_nodes[uid] = node
@@ -1843,7 +1973,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 		if not seen.has(uid2):
 			dead.append(uid2)
 	for uid3: int in dead:
-		var n2: Node3D = _unit_nodes.get(uid3) as Node3D
+		var n2: Node3D = _live_node(_unit_nodes.get(uid3))
 		if n2 != null:
 			n2.queue_free()
 		_unit_nodes.erase(uid3)
@@ -1856,7 +1986,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 		var su: Unit = world.units.get(sel_id) as Unit
 		if su == null or su.sector_id != sid:
 			continue
-		var n3: Node3D = _unit_nodes.get(sel_id) as Node3D
+		var n3: Node3D = _live_node(_unit_nodes.get(sel_id))
 		if n3 != null:
 			var ring: MeshInstance3D = _selection_ring_at(ring_idx)
 			ring.position = n3.position + Vector3(0.0, 0.06, 0.0)
@@ -2234,7 +2364,7 @@ func _animate_unit(node: Node3D, u: Unit, role: String, moving: bool, sleeping: 
 
 ## Экранная позиция фигурки юнита (для рамки выделения в 3D).
 func unit_screen_pos(uid: int) -> Vector2:
-	var n: Node3D = _unit_nodes.get(uid) as Node3D
+	var n: Node3D = _live_node(_unit_nodes.get(uid))
 	if n == null or _cam == null:
 		return Vector2(-1000000.0, -1000000.0)
 	return _cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0))
@@ -2604,7 +2734,7 @@ func unit_at(pos: Vector2) -> int:
 	var best: int = -1
 	var best_d: float = 1e9
 	for uid: int in _unit_nodes:
-		var n: Node3D = _unit_nodes[uid] as Node3D
+		var n: Node3D = _live_node(_unit_nodes.get(uid))
 		if n == null:
 			continue
 		var sp: Vector2 = _cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0))

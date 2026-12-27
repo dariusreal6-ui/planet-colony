@@ -192,6 +192,10 @@ var _rmb_down: bool = false
 var _rmb_dragging: bool = false
 var _rmb_start: Vector2 = Vector2.ZERO
 var _rmb_last: Vector2 = Vector2.ZERO
+var _rmb_press_ms: int = 0
+var _order_fb_pending: String = ""
+var _order_fb_prev: String = ""
+var _order_fb_deadline_ms: int = 0
 var _sector_switch_guard_until: int = 0
 var _known_squads: Dictionary = {}
 var _zoom: float = 1.0
@@ -1957,15 +1961,61 @@ func _apply_view_pan() -> void:
 	if built_sid != sector_id:
 		return
 	if _pan_built_sid != built_sid:
-		# Сектор сменился другим путём (порталы/закладка/цикл) — pan сбрасываем.
+		# v18b: сектор сменился другим путём (порталы/закладка/цикл/карта) —
+		# центрируем камеру на своей колонии или первом своём юните, а не на
+		# центре острова (иначе на старте почти весь экран — туман).
 		_pan_built_sid = built_sid
-		_pan3d = Vector2.ZERO
+		if not _focus_camera_for_sector():
+			_pan3d = Vector2.ZERO
 	var az: float = float(_view3d.get("_az"))
 	var elev: float = float(_view3d.get("_elev"))
 	var cam: Camera3D = cam_v as Camera3D
 	var base: Vector3 = Vector3(sin(az), 0.0, cos(az)) * (cos(elev) * 60.0) + Vector3(0.0, sin(elev) * 60.0, 0.0)
 	cam.position = base + Vector3(_pan3d.x, 0.0, _pan3d.y)
 	cam.look_at(Vector3(_pan3d.x, 0.6, _pan3d.y))
+
+
+## Клетка, на которой должна стоять камера после входа в сектор: своя колония
+## (приоритет), иначе первый свой живой юнит; (-1,-1) — своих нет.
+func _sector_focus_cell() -> Vector2i:
+	if session == null:
+		return Vector2i(-1, -1)
+	var col: Colony = session.world.colony_in_sector(sector_id)
+	if col != null and col.owner == LOCAL_PLAYER:
+		return col.cell
+	var best_id: int = 0
+	var best_cell: Vector2i = Vector2i(-1, -1)
+	for u: Unit in session.world.units_in_sector(sector_id, LOCAL_PLAYER):
+		if u == null or u.is_dead():
+			continue
+		if best_cell.x < 0 or int(u.id) < best_id:
+			best_id = int(u.id)
+			best_cell = u.cell
+	return best_cell
+
+
+## v18b: поставить pan так, чтобы цель камеры была в центре колонии/юнита
+## (мировые координаты острова = _world_of(cell) - _mid). Возвращает true, если
+## в секторе есть на что смотреть (своя колония/юнит). Игровой pan не трогается,
+## пока игрок сам не панорамирует (вызывается только на init/смене сектора).
+func _focus_camera_for_sector() -> bool:
+	if _view3d == null or session == null:
+		return false
+	if int(_view3d.get("_built_sid")) != sector_id:
+		return false
+	var cell: Vector2i = _sector_focus_cell()
+	if cell.x < 0:
+		return false
+	var wv: Variant = _view3d.call("_world_of", float(cell.x), float(cell.y))
+	if not (wv is Vector3):
+		return false
+	var mid_v: Variant = _view3d.get("_mid")
+	var mid: Vector3 = mid_v as Vector3 if mid_v is Vector3 else Vector3.ZERO
+	var rel: Vector3 = (wv as Vector3) - mid
+	_pan3d = Vector2(rel.x, rel.z)
+	_pan_built_sid = sector_id
+	_apply_view_pan()
+	return true
 
 
 ## Сдвинуть цель камеры на delta_px пикселей (grab: карта следует за курсором).
@@ -2077,6 +2127,10 @@ func _switch_sector_by_pan(nid: int, dirv: Vector2i, over_x: float, over_y: floa
 		_view3d.clear_build_preview()
 		_view3d.rebuild(session, sector_id, data)
 		_view3d.set_selected_building(session.world, 0)
+		# v18b: если в новом секторе есть своя колония/юниты — камера на них
+		# (видимая область), иначе сохраняем pan у противоположного края.
+		if not _focus_camera_for_sector():
+			_pan_built_sid = nid
 	_ground_hl_key = ""
 	_apply_view_pan()
 	_update_hud()
@@ -2110,6 +2164,7 @@ func _clamp_pan() -> void:
 func _update_hud() -> void:
 	_refresh_health_overlay_visibility()
 	_sync_auto_squads()
+	_process_order_feedback()
 	if _hud_label == null or session == null:
 		return
 	var w: WorldState = session.world
@@ -2341,7 +2396,10 @@ func _refresh_colonist_panel() -> void:
 			_colonist_scroll.scroll_vertical = 0
 	_colonist_name.text = colonist_title(u)
 	# Без префикса «Занят:» — просто занятие; пол/бейдж — на аватаре.
-	_colonist_action.text = action_text(u)
+	var act_now: String = action_text(u)
+	if act_now == "Свободен":
+		act_now += "  ·  ПКМ по ресурсу — добыча"
+	_colonist_action.text = act_now
 	if _colonist_portrait != null:
 		_colonist_portrait.set_unit(u)
 	# Здоровье — зелёная градиентная полоса (и число); подпись холодного голубого.
@@ -3295,6 +3353,14 @@ func _ensure_3d() -> void:
 	# гарантированно выполняется ДО rebuild(), иначе _struct_root/_terrain_root ещё null.
 	_view3d_host.add_child(_view3d)
 	_view3d.rebuild(session, sector_id, data)
+	# v18b: старт новой игры/загрузка — комфортный зум 15.5 и камера на колонии
+	# (а не в центре острова, где при тумане почти всё чёрное). Авто-зум view3d
+	# отключаем, чтобы он не перебил стартовый кадр.
+	_view3d.set("_zoom", 15.5)
+	_view3d.set("_auto_zoom_done", true)
+	if _view3d.has_method("_place_camera"):
+		_view3d.call("_place_camera")
+	_focus_camera_for_sector()
 	# Прогресс зданий рисуем 2D-полосами в HudWorldOverlay, старые Label3D скрываем.
 	_view3d.show_progress_labels = false
 	if settings != null:
@@ -3841,31 +3907,43 @@ func _on_grid_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			# v17: ПКМ-драг = панорама (в т.ч. через край сектора); короткий клик без
 			# движения — прежний умный приказ (_smart_right_click на отпускании).
-			if mb.pressed:
-				_rmb_down = true
-				_rmb_dragging = false
-				_rmb_start = mb.position
-				_rmb_last = mb.position
-				_hide_tile_tooltip()
-			else:
-				var was_drag: bool = _rmb_dragging
-				_rmb_down = false
-				_rmb_dragging = false
-				if not was_drag:
-					_smart_right_click(_screen_to_cell(mb.position))
+				if mb.pressed:
+					_rmb_down = true
+					_rmb_dragging = false
+					_rmb_start = mb.position
+					_rmb_last = mb.position
+					_rmb_press_ms = Time.get_ticks_msec()
+					_hide_tile_tooltip()
+				else:
+					var was_drag: bool = _rmb_dragging
+					_rmb_down = false
+					_rmb_dragging = false
+					if not was_drag:
+						# v18: любой отпущенный ПКМ без начатой панорамы — всегда приказ
+						# (короткий клик с дрожанием мыши больше не теряется).
+						_smart_right_click(_screen_to_cell(mb.position))
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		_hover_pos = mm.position
-		# v17: ПКМ-панорамирование: начинаем только после порога 7 px; при отпускании
-		# после drag приказ НЕ отдаётся. Захват карты: тянем вправо — камера идёт влево.
+		# v18: панорама — только при ЯВНОМ удержании (>=160 мс) И движении >=14 px.
+		# Короткий клик (в т.ч. с дрожанием 7–13 px) всегда остаётся приказом.
+		# Захват карты: тянем вправо — камера идёт влево.
 		if _rmb_down and (mm.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0:
-			var rel: Vector2 = mm.position - _rmb_last
-			_rmb_last = mm.position
-			if not _rmb_dragging and _rmb_start.distance_to(mm.position) > 7.0:
-				_rmb_dragging = true
-				_hide_tile_tooltip()
+			var held_ms: int = Time.get_ticks_msec() - _rmb_press_ms
+			if not _rmb_dragging:
+				if held_ms >= 160 and _rmb_start.distance_to(mm.position) >= 14.0:
+					_rmb_dragging = true
+					_hide_tile_tooltip()
+					# Применяем накопленное смещение от точки нажатия (без скачка).
+					_pan_camera_by_pixels(mm.position - _rmb_start)
+					_rmb_last = mm.position
+					_hover_cell = Vector2i(-1, -1)
+				else:
+					_rmb_last = mm.position
+				return
 			if _rmb_dragging:
-				_pan_camera_by_pixels(rel)
+				_pan_camera_by_pixels(mm.position - _rmb_last)
+				_rmb_last = mm.position
 				_hover_cell = Vector2i(-1, -1)
 				if _dragging and _world_overlay != null:
 					_world_overlay.queue_redraw()
@@ -4178,6 +4256,77 @@ func _toast(text_value: String) -> void:
 		view_host.show_toast(text_value, true, 2.6)
 
 
+func _toast_error(text_value: String) -> void:
+	if view_host != null and view_host.has_method("show_toast"):
+		view_host.show_toast(text_value, false, 3.4)
+
+
+## v18: обратная связь по ПКМ-приказу. Команда исполняется через input_delay, поэтому
+## ждём изменения session.commands.last_result и показываем toast «принято»/причину отказа.
+func _begin_order_feedback(verb: String) -> void:
+	if session == null:
+		return
+	_order_fb_pending = verb
+	_order_fb_prev = JSON.stringify(session.commands.last_result)
+	_order_fb_deadline_ms = Time.get_ticks_msec() + 4000
+
+
+func _process_order_feedback() -> void:
+	if _order_fb_pending == "" or session == null:
+		return
+	if Time.get_ticks_msec() > _order_fb_deadline_ms:
+		_order_fb_pending = ""
+		return
+	var lr: Dictionary = session.commands.last_result as Dictionary if session.commands.last_result is Dictionary else {}
+	if lr.is_empty():
+		return
+	var sig: String = JSON.stringify(lr)
+	if sig == _order_fb_prev:
+		return
+	var verb: String = _order_fb_pending
+	_order_fb_pending = ""
+	_order_fb_prev = sig
+	if bool(lr.get("ok", false)):
+		_toast("%s — принято" % verb)
+	else:
+		_toast_error("%s — нельзя: %s" % [verb, _order_failure_text(String(lr.get("reason", "")))])
+
+
+func _order_failure_text(reason: String) -> String:
+	if reason.begins_with("skill_too_low"):
+		return "навык ещё слишком низкий для этой работы"
+	match reason:
+		"resource locked":
+			return "ресурс ещё не открыт"
+		"unreachable":
+			return "нельзя добраться до клетки"
+		"no resource":
+			return "здесь нечего добывать"
+		"no colony":
+			return "нет колонии"
+		"no worker", "no suitable worker":
+			return "нет подходящего работника"
+		"not_owner":
+			return "это не ваше"
+		"no target":
+			return "цель не найдена"
+		"no building":
+			return "здание не найдено"
+		"already built":
+			return "здание уже построено"
+		"no build task":
+			return "стройка уже не идёт"
+		"not your unit":
+			return "выбран чужой юнит"
+		"dead unit":
+			return "колонист погиб"
+		"no squad":
+			return "отряд не найден"
+		"not your squad":
+			return "это чужой отряд"
+	return reason if reason != "" else "неизвестная причина"
+
+
 # ---------------------------------------------------------------- v17: туман войны (economy-dev)
 
 ## Видна ли клетка игроку сейчас (радиус 4 от своих юнитов/колоний/зданий).
@@ -4351,15 +4500,15 @@ func _smart_right_click(cell: Vector2i) -> void:
 			if owner_colony == null or owner_colony.owner != LOCAL_PLAYER:
 				return
 			if not b.complete:
+				_begin_order_feedback("Стройка: %s" % String(data.building_entry(b.type_id).get("title", "здание")))
 				session.commands.enqueue(Command.make_assign_build(LOCAL_PLAYER, selection.selected, b.id))
-				_toast("Назначены на стройку: %s" % String(data.building_entry(b.type_id).get("title", "здание")))
 				return
 			var rid: String = b.recipe_id
 			if rid == "":
 				rid = String(data.building_entry(b.type_id).get("default_recipe", ""))
 			if rid != "":
+				_begin_order_feedback("Работа: %s" % String(data.building_entry(b.type_id).get("title", "здание")))
 				session.commands.enqueue(Command.make_set_recipe(LOCAL_PLAYER, b.id, rid, selection.selected))
-				_toast("На работу: %s" % String(data.building_entry(b.type_id).get("title", "здание")))
 				return
 			# Готовый склад/ратуша/дом без рецепта — не автосбор; идём дальше (движение).
 	# 2) Видимый враг: для полного отряда — SQUAD_ATTACK.
@@ -4369,9 +4518,12 @@ func _smart_right_click(cell: Vector2i) -> void:
 		return
 	# 3) Видимая дичь/ресурс — существующие охота/добыча для всех выбранных.
 	if animal_hit:
+		_begin_order_feedback("Охота")
 		_issue_hunt(cell, false)
 		return
 	if visible_cell and c.resource != "":
+		var rtitle: String = String(data.resource_entry(c.resource).get("title", c.resource))
+		_begin_order_feedback("Добыча: %s" % rtitle)
 		_issue_gather(cell, false)
 		return
 	# 4) Полный отряд по земле → SQUAD_MOVE.
@@ -4598,6 +4750,8 @@ func _issue_move(ids: Array[int], cell: Vector2i, kind: String, shift: bool) -> 
 func _issue_gather(cell: Vector2i, shift: bool) -> void:
 	if selection.is_empty():
 		return
+	if _order_fb_pending == "":
+		_begin_order_feedback("Добыча")
 	session.commands.enqueue(Command.make_gather(LOCAL_PLAYER, selection.selected, cell, shift))
 
 

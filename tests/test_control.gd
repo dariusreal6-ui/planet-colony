@@ -334,7 +334,8 @@ static func _test_map_hotkeys(tree: SceneTree) -> bool:
 
 	# HUD: время «Пн 06:25», год и сезон; tick — только в режиме отладки.
 	var cal: Dictionary = GameCalendar.info(data, 20261225, 0)
-	t.equal(String(cal.get("clock", "")), "Пн 00:00", "HUD: начало суток — «Пн 00:00»")
+	# v18: день стартует в 08:00 (calendar.start_hour=8); tick 0 → «Пн 08:00».
+	t.equal(String(cal.get("clock", "")), "Пн 08:00", "HUD: начало суток — «Пн 08:00» (start_hour=8)")
 	t.equal(String(GameCalendar.time_text(data.ticks_per_day() / 4, data.ticks_per_day())), "06:00", "06:00 на четверти суток")
 	t.equal(String(GameCalendar.time_text(data.ticks_per_day() - 1, data.ticks_per_day())), "23:59", "конец суток — 23:59")
 	t.equal(int(cal.get("year", 0)), 1, "первый год — 1")

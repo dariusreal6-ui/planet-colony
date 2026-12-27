@@ -150,15 +150,19 @@ static func _test_defaults() -> bool:
 	t.equal(u2.age, u.age, "возраст детерминирован")
 
 	# --- Часы суток и вид дня: только целые вычисления ---
-	t.equal(Unit.hour_of_day(0, data), 0, "тик 0 -> час 0")
-	t.equal(Unit.hour_of_day(data.ticks_per_day() / 24, data), 1, "через 1/24 суток -> час 1")
+	# v18: старт утром — tick 0 = 08:00; сутки/неделя перекатываются в полночь.
+	t.equal(data.calendar_start_hour(), 8, "calendar.json: start_hour == 8")
+	t.equal(Unit.hour_of_day(0, data), 8, "v18: тик 0 -> час 8 (утренний старт)")
+	t.equal(Unit.hour_of_day(data.ticks_per_day() / 24, data), 9, "через 1/24 суток -> час 9")
 	var tpd: int = data.ticks_per_day()
-	t.equal(Unit.hour_of_day(tpd - 1, data), 23, "последний тик суток -> час 23")
-	t.equal(Unit.hour_of_day(tpd, data), 0, "новые сутки -> час 0")
+	t.equal(tpd, 4800, "v18: ticks_per_day == 4800 (удлинённый день)")
+	t.equal(Unit.hour_of_day(tpd - data.calendar_offset_ticks() - 1, data), 23, "последний тик перед полуночью -> час 23")
+	t.equal(Unit.hour_of_day(tpd - data.calendar_offset_ticks(), data), 0, "полночь -> час 0")
+	t.equal(Unit.hour_of_day(tpd, data), 8, "следующее утро -> снова 08:00")
 	t.equal(Unit.day_kind_at(0, data), Unit.DAY_KIND_WEEKDAY, "день 0 — будний")
-	var weekend_tick: int = tpd * data.weekend_weekday_index()
+	var weekend_tick: int = tpd * data.weekend_weekday_index() - data.calendar_offset_ticks()
 	t.equal(Unit.day_kind_at(weekend_tick, data), Unit.DAY_KIND_WEEKEND, "день недели 6 — выходной")
-	t.equal(Unit.day_kind_at(tpd * (data.weekend_weekday_index() + 1), data), Unit.DAY_KIND_WEEKDAY, "следующий после выходного — будний")
+	t.equal(Unit.day_kind_at(tpd * (data.weekend_weekday_index() + 1) - data.calendar_offset_ticks(), data), Unit.DAY_KIND_WEEKDAY, "следующий после выходного — будний")
 	return t.finish()
 
 

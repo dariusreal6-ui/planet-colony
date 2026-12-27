@@ -20,7 +20,8 @@ static func run_all() -> bool:
 
 
 static func _hour_tick(data: GameData, hour: int) -> int:
-	return hour * data.ticks_per_day() / 24
+	# v18: с учётом утреннего старта (tick0 = 08:00).
+	return posmod((hour - data.calendar_start_hour()) * data.ticks_per_day() / 24, data.ticks_per_day())
 
 
 static func _reset_priorities(data: GameData, units: Array[Unit]) -> void:

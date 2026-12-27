@@ -455,6 +455,26 @@ func clear_work_order() -> void:
 	travel_target_cell = Vector2i(-1, -1)
 
 
+## v18: ручной приказ игрока отменяет авто-сон/авто-отдых/авто-работу и старый авто-путь.
+## Вызывается при назначении GATHER/BUILD/ASSIGN_BUILD/UPGRADE до _send_near, чтобы
+## колонист, шедший спать, не продолжал старый путь к кровати и не игнорировал приказ.
+func cancel_auto_order_for_player_order() -> void:
+	if auto_order or order_kind == ORDER_SLEEP or order_kind == ORDER_REST:
+		path.clear()
+		move_progress = 0.0
+		blocked_ticks = 0
+		render_pos = Vector2(cell.x, cell.y)
+	auto_order = false
+
+
+## Есть ли хоть один ненулевой приоритет работы (для авто-fallback новых колонистов).
+func has_any_priority() -> bool:
+	for k: Variant in priorities.keys():
+		if int(priorities[k]) > 0:
+			return true
+	return false
+
+
 func clear_orders() -> void:
 	path.clear()
 	move_progress = 0.0
@@ -504,13 +524,14 @@ func carry_is_full() -> bool:
 static func hour_of_day(tick: int, data: GameData) -> int:
 	var tpd: int = maxi(1, data.ticks_per_day())
 	var hours: int = data.schedule_hours_per_day()
-	return int(((tick % tpd) * hours) / tpd) % hours
+	# v18: старт утром — tick 0 при start_hour=8 это 08:00.
+	var t: int = posmod(tick + data.calendar_offset_ticks(), tpd)
+	return int((t * hours) / tpd) % hours
 
 
 ## Индекс дня недели для тика (0..days_per_week-1).
 static func weekday_index(tick: int, data: GameData) -> int:
-	var tpd: int = maxi(1, data.ticks_per_day())
-	return int(tick / tpd) % data.days_per_week()
+	return int(data.calendar_day_index(tick)) % data.days_per_week()
 
 
 ## Вид дня для тика: "weekend", если день недели — выходной (schedule.weekend_weekday_index), иначе "weekday".

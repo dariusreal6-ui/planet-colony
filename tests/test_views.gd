@@ -67,7 +67,7 @@ static func _find_action(actions: Array[Dictionary], action_name: String) -> Dic
 static func _test_config() -> bool:
 	var t: MiniTest = MiniTest.new("Глобальная карта: согласованные значения config")
 	var data: GameData = GameData.get_instance()
-	t.equal(data.ticks_per_day(), 3000, "ticks_per_day == 3000 (сутки = 3000 тиков, 5 минут при x1)")
+	t.equal(data.ticks_per_day(), 4800, "v18: ticks_per_day == 4800 (сутки = 4800 тиков, 8 минут при x1)")
 	t.equal(int(data.start_cfg().get("colonists", 0)), 3, "start.colonists == 3")
 	var all_ten: bool = true
 	for sid: String in data.skill_ids():

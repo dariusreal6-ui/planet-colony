@@ -470,6 +470,7 @@ func _do_move_kind(command: Command, order_kind: String) -> Dictionary:
 		if order_kind == Unit.ORDER_MOVE:
 			world.withdraw_units_from_duels([uid])
 		# Новый приказ движения отменяет прежнюю работу, патруль и очередь.
+		u.cancel_auto_order_for_player_order()
 		u.clear_work_order()
 		u.patrol_points.clear()
 		u.patrol_index = 0
@@ -676,6 +677,8 @@ func _assign_gather(u: Unit, cell: Vector2i) -> String:
 		return fail
 	if world.get_colony(u.colony_id) == null:
 		return "no colony"
+	# v18: ручной сбор отменяет авто-сон/отдых и старый путь к кровати (приказ игрока важнее).
+	u.cancel_auto_order_for_player_order()
 	if not _send_near(u, cell):
 		return "unreachable"
 	u.order_kind = Unit.ORDER_GATHER
@@ -957,6 +960,7 @@ func _assign_workers(unit_ids: Array[int], task: WorkTask, work_cell: Vector2i, 
 		if skill != "":
 			if data.requires_failure(entry, u.skill_level(skill)) != "":
 				continue
+		u.cancel_auto_order_for_player_order()
 		u.clear_work_order()
 		u.patrol_points.clear()
 		u.order_kind = Unit.ORDER_BUILD
@@ -1004,6 +1008,7 @@ func _do_teach(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "not_same_settlement"}
 	if sl >= data.skill_max_level(skill):
 		return {"ok": false, "reason": "max_level"}
+	teacher.cancel_auto_order_for_player_order()
 	teacher.clear_work_order()
 	teacher.order_kind = Unit.ORDER_TEACH
 	teacher.order_task_id = student.id

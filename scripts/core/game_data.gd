@@ -350,6 +350,23 @@ func calendar_cfg() -> Dictionary:
 	return calendar
 
 
+## v18: час старта партии (calendar.json start_hour, по умолчанию 0 — совместимость).
+func calendar_start_hour() -> int:
+	return clampi(int(calendar.get("start_hour", 0)), 0, 23)
+
+
+## v18: сдвиг тиков от полуночи до старта (start_hour * ticks_per_day / 24).
+func calendar_offset_ticks() -> int:
+	return (calendar_start_hour() * ticks_per_day()) / 24
+
+
+## v18: номер суток с учётом старта утром (сутки перекатываются в полночь).
+## tick 0 при start_hour=8 — это 08:00 дня 0; day_index растёт в 00:00.
+func calendar_day_index(tick: int) -> int:
+	var tpd: int = maxi(1, ticks_per_day())
+	return int((tick + calendar_offset_ticks()) / tpd)
+
+
 ## Дней в неделе (calendar.json days_per_week, по умолчанию 7).
 func days_per_week() -> int:
 	return maxi(1, int(calendar.get("days_per_week", 7)))

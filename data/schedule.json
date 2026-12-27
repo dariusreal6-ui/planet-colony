@@ -21,24 +21,25 @@
     "weekday": {
       "title": "Будний день",
       "template": [
-        "sleep", "sleep", "sleep", "sleep", "sleep", "sleep",
+        "sleep", "sleep", "sleep", "sleep",
         "rest", "rest",
-        "work", "work", "work", "work", "work", "work", "work", "work", "work", "work",
         "free", "free",
+        "work", "work", "work", "work", "work", "work", "work", "work", "work", "work",
         "rest", "rest",
-        "sleep", "sleep"
+        "free", "free",
+        "work", "sleep"
       ]
     },
     "weekend": {
       "title": "Выходной",
       "template": [
-        "sleep", "sleep", "sleep", "sleep", "sleep", "sleep", "sleep",
+        "sleep", "sleep", "sleep", "sleep",
         "rest", "rest",
-        "free", "free", "free", "free",
+        "free", "free", "free", "free", "free", "free", "free",
         "work", "work", "work", "work",
-        "free", "free", "free",
+        "free", "free", "free", "free",
         "rest", "rest",
-        "sleep", "sleep"
+        "sleep"
       ]
     }
   }
