@@ -514,8 +514,9 @@ static func _test_tick_loop() -> bool:
 		names.append(sys.system_name())
 	# Наполнение мира: WildlifeSystem идёт после расписания (успевает обработать свежий
 	# приказ охоты) и до добычи (ягоды/переноска — в GatherSystem).
-	var expected_names: Array[String] = ["resources", "movement", "needs", "schedule", "wildlife", "gather", "skills", "combat", "construction", "production", "research", "colonies"]
-	t.equal(names, expected_names, "порядок систем: ресурсы, движение, потребности, расписание, дикая природа, добыча, навыки, бой, стройка, производство, исследования, колонии")
+	# v17: последней идёт squad (автосбор отряда через 5 с стоянки) — видит итоговые приказы тика.
+	var expected_names: Array[String] = ["resources", "movement", "needs", "schedule", "wildlife", "gather", "skills", "combat", "construction", "production", "research", "colonies", "squad"]
+	t.equal(names, expected_names, "порядок систем: ресурсы, движение, потребности, расписание, дикая природа, добыча, навыки, бой, стройка, производство, исследования, колонии, автосбор отряда")
 
 	# Вызов систем в фиксированном порядке внутри одного тика.
 	var probe_world: WorldState = WorldState.new()

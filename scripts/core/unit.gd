@@ -79,10 +79,21 @@ var satiety: float = 1.0
 ## Радость 1..100 (100 — счастлив, 1 — несчастлив). Обновляется NeedsSystem
 ## детерминированно от сытости, здоровья и текущего занятия; входит в to_dict/hash.
 var joy: float = 50.0
+## v17: усталость/долг сна 0..1 (0 — отдохнул, 1 — максимум). Растёт, пока бодрствует
+## (особенно без сна в расписании), падает во сне/отдыхе. Входит в to_dict/hash.
+var sleep_debt: float = 0.0
 ## Экипировка: слот -> item_id ("" — пусто). Слоты: weapon, armour, tool, headwear, footwear.
 var equipment: Dictionary = {"weapon": "", "armour": "", "tool": "", "headwear": "", "footwear": ""}
 ## В бою ли юнит в этом тике (выставляет CombatSystem). В бою экипировку не меняют.
 var in_combat: bool = false
+## v17 (автосбор отряда): сколько тиков подряд юнит стоит без дела в клетке idle_cell.
+## Растёт в SquadSystem (конец тика), только когда юнит жив, не в отряде, не движется,
+## не в бою, без патруля/очереди и с приказом ORDER_NONE или ORDER_HOLD.
+## Сбрасывается при любом движении/приказе/бое/смене клетки/смерти; 50 тиков = 5 с.
+## Входит в to_dict/from_dict и state_hash (сейв/сеть).
+var idle_ticks: int = 0
+## Клетка, в которой набран idle_ticks (смена клетки сбрасывает счётчик).
+var idle_cell: Vector2i = Vector2i(-1, -1)
 
 ## Навыки: skill_id -> уровень (0..max_level).
 var skills: Dictionary = {}
@@ -316,7 +327,7 @@ func stats(data: GameData, world: WorldState = null) -> Dictionary:
 	return {
 		"damage": maxf(damage, 0.0) * m,
 		"armor": maxf(armor, 0.0),
-		"work_speed": maxf(work_speed, 0.0) * m * trait_work_mult(data),
+		"work_speed": maxf(work_speed, 0.0) * m * trait_work_mult(data) * fatigue_work_mult(data),
 		"m": m,
 		"damage_type": damage_type,
 		"damage_skill": damage_skill,
@@ -637,6 +648,18 @@ func set_priority(work_type: String, value: int) -> bool:
 # ---------------------------------------------------------------- Этап A: сериализация юнита
 
 ## Юнит в словарь (сохранение/сеть). from_dict(to_dict()) — полный round-trip.
+## v17: множитель скорости работы от усталости: 1.0 при debt=0 -> 1-0.35=0.65 при debt=1.
+func fatigue_work_mult(data: GameData) -> float:
+	var penalty: float = data.fatigue_cfg("work_speed_penalty", 0.35) if data != null else 0.35
+	return clampf(1.0 - penalty * clampf(sleep_debt, 0.0, 1.0), 0.0, 1.0)
+
+
+## v17: сколько вычесть из цели радости (NeedsSystem): 0 при debt=0 -> 30 при debt=1.
+func fatigue_joy_penalty(data: GameData) -> float:
+	var p: float = data.fatigue_cfg("joy_penalty", 30.0) if data != null else 30.0
+	return maxf(p, 0.0) * clampf(sleep_debt, 0.0, 1.0)
+
+
 func to_dict() -> Dictionary:
 	var path_arr: Array = []
 	for p: Vector2i in path:
@@ -656,6 +679,9 @@ func to_dict() -> Dictionary:
 		"max_hp": max_hp,
 		"satiety": satiety,
 		"joy": joy,
+		"sleep_debt": sleep_debt,
+		"idle_ticks": idle_ticks,
+		"idle_cell": [idle_cell.x, idle_cell.y],
 		"equipment": equipment.duplicate(true),
 		"skills": skills.duplicate(true),
 		"skill_xp": skill_xp.duplicate(true),
@@ -714,6 +740,15 @@ func from_dict(d: Dictionary) -> void:
 	max_hp = float(d.get("max_hp", 0.0))
 	satiety = float(d.get("satiety", 1.0))
 	joy = clampf(float(d.get("joy", 50.0)), 1.0, 100.0)
+	sleep_debt = clampf(float(d.get("sleep_debt", 0.0)), 0.0, 1.0)
+	idle_ticks = maxi(0, int(d.get("idle_ticks", 0)))
+	var idle_raw: Variant = d.get("idle_cell", null)
+	if idle_raw is Array and (idle_raw as Array).size() >= 2:
+		idle_cell = Vector2i(int((idle_raw as Array)[0]), int((idle_raw as Array)[1]))
+	elif idle_raw is Vector2i:
+		idle_cell = idle_raw as Vector2i
+	else:
+		idle_cell = cell  # старые сейвы: считаем, что счётчик набран в текущей клетке
 	equipment = (d.get("equipment", {}) as Dictionary).duplicate(true)
 	skills = (d.get("skills", {}) as Dictionary).duplicate(true)
 	skill_xp = (d.get("skill_xp", {}) as Dictionary).duplicate(true)

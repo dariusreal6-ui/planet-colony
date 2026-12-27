@@ -41,11 +41,22 @@ func tick(world: WorldState, dt: float) -> void:
 			_start_eat(world, u)
 		if u.order_kind == Unit.ORDER_EAT:
 			_tick_eat(world, u)
+		# v17: усталость. Бодрствует (в т.ч. работает/идёт) — долг сна растёт;
+		# спит — восстанавливается быстрее, отдыхает — медленнее. 0..1, без RNG.
+		var f_hours: float = dt * _data.game_hours_per_second()
+		if u.order_kind == Unit.ORDER_SLEEP:
+			u.sleep_debt = maxf(0.0, u.sleep_debt - _data.fatigue_cfg("sleep_per_hour", 0.14) * f_hours)
+		elif u.order_kind == Unit.ORDER_REST:
+			u.sleep_debt = maxf(0.0, u.sleep_debt - _data.fatigue_cfg("rest_per_hour", 0.07) * f_hours)
+		else:
+			u.sleep_debt = minf(1.0, u.sleep_debt + _data.fatigue_cfg("awake_per_hour", 0.05) * f_hours)
 		# Радость 1..100: детерминированно от сытости, здоровья и занятия
 		# (сон/отдых/еда повышают, голод/бой/безделье понижают). Без RNG.
 		var hp_frac: float = clampf(u.hp / maxf(u.max_hp, 1.0), 0.0, 1.0)
 		var joy_target: float = 45.0 + (u.satiety - 0.5) * 36.0 + (hp_frac - 0.5) * 30.0
 		joy_target += u.trait_joy_bonus(_data)
+		# v17: усталость снижает настроение (0 при debt=0 -> -30 при debt=1).
+		joy_target -= u.fatigue_joy_penalty(_data)
 		if u.order_kind == Unit.ORDER_SLEEP:
 			joy_target += 10.0
 		elif u.order_kind == Unit.ORDER_REST:

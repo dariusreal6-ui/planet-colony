@@ -39,6 +39,8 @@ static func _v2_list(items: Array[Vector2i]) -> Array:
 static func to_dict(world: WorldState) -> Dictionary:
 	if world == null:
 		return {}
+	# v17: сохраняем согласованную видимость (в т.ч. после прямых мутаций без тика).
+	world.normalize_visibility()
 	var d: Dictionary = {}
 	d["schema"] = SCHEMA_VERSION
 	d["tick"] = world.tick
@@ -238,12 +240,15 @@ static func _planet_to_dict(planet: Planet) -> Dictionary:
 			var exp: Array = []
 			for eid: int in c.explored_by:
 				exp.append(eid)
+			var vis: Array = []
+			for vid: int in c.visible_by:
+				vis.append(vid)
 			cells.append({
 				"x": c.x, "y": c.y, "terrain": c.terrain, "height": c.height, "passable": c.passable,
 				"resource": c.resource, "amount": c.amount, "max_amount": c.max_amount, "weight": c.weight,
 				"occupant_id": c.occupant_id, "occupant_kind": c.occupant_kind,
 				"unit_ids": uids, "entry_blocked": c.entry_blocked,
-				"explored_by": exp, "dropped_items": c.dropped_items.duplicate(),
+				"explored_by": exp, "visible_by": vis, "dropped_items": c.dropped_items.duplicate(),
 			})
 		var dens: Array = []
 		for den: Dictionary in s.dens:
@@ -519,6 +524,23 @@ static func from_dict(d: Dictionary) -> WorldState:
 		if raw_e is Dictionary:
 			var e: Dictionary = raw_e as Dictionary
 			world.decision_log.add(int(e.get("tick", 0)), int(e.get("unit", 0)), String(e.get("kind", "")), String(e.get("reason", "")))
+	# v17: туман войны — после загрузки пересчитываем текущую видимость (visible_by) по
+	# юнитам/колониям/зданиям; explored_by/explored восстановлены из сейва (старые сейвы — пусто).
+	var vis_pids: Array[int] = []
+	for pid: int in world.player_ids:
+		if not vis_pids.has(pid):
+			vis_pids.append(pid)
+	for ckey: Variant in world.colonies.keys():
+		var col: Colony = world.colonies[ckey] as Colony
+		if col != null and not vis_pids.has(col.owner):
+			vis_pids.append(col.owner)
+	for ukey: Variant in world.units.keys():
+		var vu: Unit = world.units[ukey] as Unit
+		if vu != null and not vis_pids.has(vu.owner):
+			vis_pids.append(vu.owner)
+	vis_pids.sort()
+	for pid2: int in vis_pids:
+		world.update_visibility(pid2)
 	return world
 
 
@@ -574,6 +596,9 @@ static func _planet_from_dict(pd: Dictionary) -> Planet:
 			c.explored_by.clear()
 			for raw_eid: Variant in (cd.get("explored_by", []) as Array):
 				c.explored_by.append(int(raw_eid))
+			c.visible_by.clear()
+			for raw_vid: Variant in (cd.get("visible_by", []) as Array):
+				c.visible_by.append(int(raw_vid))
 			c.dropped_items.clear()
 			for raw_item: Variant in (cd.get("dropped_items", []) as Array):
 				c.dropped_items.append(String(raw_item))

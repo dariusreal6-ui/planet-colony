@@ -635,6 +635,8 @@ func _assign_hunt(u: Unit, cell: Vector2i) -> String:
 	if maxi(absi(u.cell.x - cell.x), absi(u.cell.y - cell.y)) > 1 and not _send_near(u, cell):
 		u.clear_orders()
 		return "unreachable"
+	# v17: рабочий приказ (охота) выводит из дуэли — как отступление/смена занятия.
+	world.withdraw_units_from_duels([u.id])
 	return ""
 
 
@@ -681,6 +683,8 @@ func _assign_gather(u: Unit, cell: Vector2i) -> String:
 	u.order_task_id = 0
 	u.auto_order = false
 	u.patrol_points.clear()
+	# v17: рабочий приказ (добыча) выводит из дуэли.
+	world.withdraw_units_from_duels([u.id])
 	return ""
 
 
@@ -942,6 +946,7 @@ func _workers_failure(unit_ids: Array[int], entry: Dictionary) -> String:
 ## Возвращает число назначенных. Юниты с недостаточным навыком пропускаются.
 func _assign_workers(unit_ids: Array[int], task: WorkTask, work_cell: Vector2i, entry: Dictionary = {}) -> int:
 	var assigned: int = 0
+	var assigned_ids: Array[int] = []
 	var skill: String = data.requires_skill(entry)
 	for uid: int in unit_ids:
 		if not world.units.has(uid):
@@ -959,6 +964,11 @@ func _assign_workers(unit_ids: Array[int], task: WorkTask, work_cell: Vector2i, 
 		u.order_cell = work_cell
 		_send_near(u, work_cell)
 		assigned += 1
+		assigned_ids.append(u.id)
+	# v17: BUILD/ASSIGN_BUILD/UPGRADE — рабочий приказ, выводит назначенных из дуэли
+	# (отряд при этом остаётся; auto-squad не срабатывает: ORDER_BUILD не входит в ""/"hold").
+	if not assigned_ids.is_empty():
+		world.withdraw_units_from_duels(assigned_ids)
 	return assigned
 
 
@@ -1553,7 +1563,8 @@ func _do_set_priority(command: Command) -> Dictionary:
 
 ## SET_SCHEDULE(unit_id, day_kind, hour, block): блок расписания в час hour вида дня day_kind.
 ## Проверки: владение (not_owner), вид дня из data/schedule.json, час в пределах суток,
-## блок из списка, сон не меньше min_sleep_hours_per_day часов в сутках этого вида дня.
+## блок из списка. v17: обязательного минимума сна нет (min_sleep_hours_per_day=0):
+## 0 часов сна/без блока сна разрешены — недосып скажется усталостью (sleep_debt).
 func _do_set_schedule(command: Command) -> Dictionary:
 	var u: Unit = _command_colonist(command)
 	if u == null:
@@ -1575,7 +1586,7 @@ func _do_set_schedule(command: Command) -> Dictionary:
 		return {"ok": false, "reason": "no schedule data"}
 	# Сон не меньше минимума: если меняем sleep на другой блок, считаем часы сна после замены.
 	var min_sleep: int = data.min_sleep_hours_per_day()
-	if block != Unit.BLOCK_SLEEP:
+	if min_sleep > 0 and block != Unit.BLOCK_SLEEP:
 		var sleep_after: int = u.sleep_hours(day_kind)
 		if current == Unit.BLOCK_SLEEP:
 			sleep_after -= 1
@@ -1605,9 +1616,9 @@ func _do_set_weekly_block(command: Command) -> Dictionary:
 	var current: String = u.weekly_block_at(day_index, hour, data)
 	if current == "":
 		return {"ok": false, "reason": "no schedule data"}
-	if block != Unit.BLOCK_SLEEP and current == Unit.BLOCK_SLEEP:
+	var minimum: int = data.min_sleep_hours_per_day()
+	if minimum > 0 and block != Unit.BLOCK_SLEEP and current == Unit.BLOCK_SLEEP:
 		var after: int = u.weekly_hours(day_index, Unit.BLOCK_SLEEP, data) - 1
-		var minimum: int = data.min_sleep_hours_per_day()
 		if after < minimum:
 			return {"ok": false, "reason": "sleep_below_min: %d < %d" % [after, minimum]}
 	var changed: bool = u.set_weekly_block(day_index, hour, block, data)

@@ -400,6 +400,7 @@ func _rebuild_slots(total: int, carriers: Array[Unit], world: WorldState) -> voi
 		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(hb)
 		var ph: Control = Control.new()
+		ph.clip_contents = true
 		ph.custom_minimum_size = Vector2(40, 46)
 		ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(ph)

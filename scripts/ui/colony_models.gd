@@ -20,7 +20,7 @@ static var PALETTE: Dictionary = {
 	"stone_light": {"c": "8f8b7b", "r": 0.9},
 	"plaster": {"c": "a89373", "r": 0.9},
 	"cream": {"c": "c0b08e", "r": 0.85},
-	"rock": {"c": "6d7073", "r": 0.98},
+	"rock": {"c": "4d5055", "r": 0.98},
 	"ice": {"c": "d8e5ec", "r": 0.62},
 	"teal": {"c": "2f7b8a", "r": 0.6},
 	"teal_light": {"c": "6bcbd8", "r": 0.5},
@@ -58,7 +58,7 @@ static var PALETTE: Dictionary = {
 	"gold": {"c": "e3b641", "r": 0.32, "m": 0.55},
 	# ферма
 	"soil": {"c": "463323", "r": 1.0},
-	"soil_dark": {"c": "4c3522", "r": 1.0},
+	"soil_dark": {"c": "33261b", "r": 1.0},
 	"leaf": {"c": "3b5731", "r": 0.95},
 	"leaf_dark": {"c": "243a25", "r": 0.95},
 	"crop_gold": {"c": "d9b54a", "r": 0.9},
@@ -66,14 +66,19 @@ static var PALETTE: Dictionary = {
 	"crop_pumpkin": {"c": "d9802f", "r": 0.85},
 	"hay": {"c": "a58a52", "r": 0.95},
 	# новые производства и дикая природа
-	"berry_red": {"c": "c53b45", "r": 0.45},
-	"berry_blue": {"c": "3c59bf", "r": 0.45},
+	"berry_red": {"c": "9c3033", "r": 0.45},
+	"berry_blue": {"c": "38477f", "r": 0.45},
 	"berry_dark": {"c": "7c2b35", "r": 0.55},
 	"hide": {"c": "c9b18b", "r": 0.95},
 	"hide_dark": {"c": "8e7352", "r": 0.95},
 	"meat": {"c": "a84a44", "r": 0.8},
-	"fur": {"c": "b7b0a2", "r": 0.95},
-	"fur_dark": {"c": "827b6e", "r": 0.95},
+	"fur": {"c": "5c4d3d", "r": 0.95},
+	"fur_dark": {"c": "2f2821", "r": 0.95},
+	"hare_fur": {"c": "6b5b47", "r": 0.96},
+	"hare_belly": {"c": "a39379", "r": 0.96},
+	"hare_dark": {"c": "3a2f25", "r": 0.97},
+	"hare_tip": {"c": "1d1712", "r": 0.98},
+	"hare_eye": {"c": "d99a3a", "r": 0.3, "e": "d08a30", "ee": 0.55},
 	"water": {"c": "4a8da8", "r": 0.25, "m": 0.1},
 	"copper": {"c": "c07840", "r": 0.4, "m": 0.5},
 	"cloth_red": {"c": "b8483d", "r": 0.9},
@@ -974,17 +979,30 @@ static func _build_tavern(g: Node3D, complete: bool) -> void:
 static func build_berry_bush() -> Node3D:
 	var g := Node3D.new()
 	g.name = "BerryBush"
-	_sphere(g, 0.25, 0.28, Vector3(0.0, 0.20, 0.0), "leaf_dark", 9, 6)
-	_sphere(g, 0.19, 0.23, Vector3(-0.17, 0.22, 0.06), "leaf", 8, 5)
-	_sphere(g, 0.18, 0.22, Vector3(0.16, 0.19, -0.09), "leaf", 8, 5)
+	# Тёмный терновник: корявые ветви, колючки и алые/тёмно-синие ягоды.
+	for i: int in range(5):
+		var a: float = TAU * float(i) / 5.0 + 0.35
+		var twig: MeshInstance3D = _cyl(g, 0.006, 0.022, 0.34, Vector3(cos(a) * 0.095, 0.20, sin(a) * 0.095), "wood_dark", 5, Vector3(rad_to_deg(sin(a) * 0.55), 0.0, rad_to_deg(-cos(a) * 0.55)))
+		twig.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sphere(g, 0.25, 0.24, Vector3(0.0, 0.17, 0.0), "leaf_dark", 9, 6)
+	_sphere(g, 0.195, 0.21, Vector3(-0.17, 0.20, 0.06), "leaf_dark", 8, 5)
+	_sphere(g, 0.18, 0.20, Vector3(0.16, 0.18, -0.09), "leaf", 8, 5)
+	_sphere(g, 0.14, 0.16, Vector3(0.04, 0.24, 0.13), "leaf_dark", 7, 5)
+	# колючки (тонкие тёмные шипы)
+	for j: int in range(7):
+		var ta: float = TAU * float(j) / 7.0 + 0.2
+		var tr: float = 0.16 + 0.05 * float(j % 2)
+		_sphere(g, 0.008, 0.075, Vector3(cos(ta) * tr, 0.34 + 0.02 * float(j % 3), sin(ta) * tr), "hare_tip", 5, 3).rotation_degrees = Vector3(sin(ta) * 42.0, 0.0, -cos(ta) * 42.0)
 	var spots: Array[Vector3] = [
-		Vector3(-0.10, 0.32, 0.13), Vector3(0.05, 0.38, 0.10), Vector3(0.17, 0.30, 0.07),
-		Vector3(-0.19, 0.24, 0.15), Vector3(0.09, 0.27, 0.19), Vector3(-0.03, 0.25, 0.22),
-		Vector3(0.21, 0.28, -0.06), Vector3(-0.11, 0.37, -0.02), Vector3(0.04, 0.22, 0.23),
+		Vector3(-0.10, 0.30, 0.14), Vector3(0.05, 0.35, 0.12), Vector3(0.17, 0.28, 0.09),
+		Vector3(-0.19, 0.23, 0.15), Vector3(0.09, 0.25, 0.19), Vector3(-0.03, 0.23, 0.22),
+		Vector3(0.21, 0.26, -0.05), Vector3(-0.11, 0.34, -0.01), Vector3(0.04, 0.21, 0.23),
 	]
 	for i: int in range(spots.size()):
 		var mat: String = "berry_red" if i % 3 != 2 else "berry_blue"
-		var b: MeshInstance3D = _sphere(g, 0.036 + 0.007 * float(i % 2), 0.048, spots[i], mat, 7, 4, "Berry_%d" % i)
+		var b: MeshInstance3D = _sphere(g, 0.034 + 0.007 * float(i % 2), 0.046, spots[i], mat, 7, 4, "Berry_%d" % i)
+		# лёгкий восковой блик ягоды (не магия)
+		b.rotation_degrees = Vector3(0.0, 0.0, 12.0)
 		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return g
 
@@ -1005,18 +1023,35 @@ static func build_den() -> Node3D:
 	return g
 
 
-## Заяц: компактная серо-белая фигурка с длинными ушами (вид сбоку/спереди).
+## Заяц-русак: тёмный лесной, буро-серый мех, длинные уши с тёмными кончиками,
+## янтарный глаз, более реалистичные пропорции (без «милого» белого).
 static func build_hare() -> Node3D:
 	var g := Node3D.new()
 	g.name = "Hare"
-	_sphere(g, 0.105, 0.15, Vector3(0.0, 0.115, 0.0), "fur", 9, 6)
-	_sphere(g, 0.072, 0.09, Vector3(0.0, 0.19, 0.075), "fur", 8, 5)
-	_sphere(g, 0.042, 0.05, Vector3(0.0, 0.185, 0.135), "cream", 7, 4)
-	var ear_l: MeshInstance3D = _sphere(g, 0.026, 0.135, Vector3(-0.04, 0.31, 0.06), "fur_dark", 7, 5)
-	ear_l.rotation_degrees = Vector3(-14.0, 0.0, -12.0)
-	var ear_r: MeshInstance3D = _sphere(g, 0.026, 0.135, Vector3(0.04, 0.315, 0.06), "fur_dark", 7, 5)
-	ear_r.rotation_degrees = Vector3(-14.0, 0.0, 12.0)
-	_sphere(g, 0.045, 0.05, Vector3(0.0, 0.15, -0.11), "cream", 7, 4)
+	# Приземистое тело: крестец выше, грудь ниже (силуэт русака)
+	_sphere(g, 0.092, 0.125, Vector3(0.0, 0.135, -0.02), "hare_fur", 10, 6)
+	_sphere(g, 0.086, 0.115, Vector3(0.0, 0.155, -0.085), "hare_dark", 9, 6)
+	_sphere(g, 0.066, 0.095, Vector3(0.0, 0.145, 0.065), "hare_belly", 9, 5)
+	# голова, вытянутая морда, тёмный нос
+	_sphere(g, 0.064, 0.078, Vector3(0.0, 0.215, 0.105), "hare_fur", 9, 6)
+	_sphere(g, 0.038, 0.042, Vector3(0.0, 0.196, 0.158), "hare_belly", 8, 5)
+	_sphere(g, 0.013, 0.016, Vector3(0.0, 0.198, 0.195), "hare_tip", 6, 4)
+	# янтарные глаза по бокам (тусклые, реалистичные)
+	_sphere(g, 0.012, 0.015, Vector3(-0.045, 0.232, 0.143), "hare_eye", 7, 4)
+	_sphere(g, 0.012, 0.015, Vector3(0.045, 0.232, 0.143), "hare_eye", 7, 4)
+	# длинные уши: левое целое, правое чуть надорвано; тёмные кончики
+	var ear_l: MeshInstance3D = _sphere(g, 0.024, 0.165, Vector3(-0.038, 0.345, 0.052), "hare_dark", 7, 5)
+	ear_l.rotation_degrees = Vector3(-20.0, 0.0, -11.0)
+	_sphere(g, 0.012, 0.060, Vector3(-0.053, 0.428, 0.018), "hare_tip", 6, 4).rotation_degrees = Vector3(-20.0, 0.0, -11.0)
+	var ear_r: MeshInstance3D = _sphere(g, 0.023, 0.135, Vector3(0.040, 0.325, 0.058), "hare_dark", 7, 5)
+	ear_r.rotation_degrees = Vector3(-26.0, 0.0, 16.0)
+	_sphere(g, 0.011, 0.050, Vector3(0.060, 0.392, 0.026), "hare_tip", 6, 4).rotation_degrees = Vector3(-26.0, 0.0, 16.0)
+	# задние лапы/бёдра и тёмный хвост-кисточка
+	_sphere(g, 0.048, 0.085, Vector3(-0.072, 0.082, -0.055), "hare_fur", 8, 5)
+	_sphere(g, 0.048, 0.085, Vector3(0.072, 0.082, -0.055), "hare_dark", 8, 5)
+	_sphere(g, 0.028, 0.030, Vector3(-0.070, 0.030, 0.025), "hare_dark", 7, 4)
+	_sphere(g, 0.028, 0.030, Vector3(0.070, 0.030, 0.025), "hare_dark", 7, 4)
+	_sphere(g, 0.030, 0.045, Vector3(0.0, 0.15, -0.155), "hare_belly", 7, 4)
 	return g
 
 

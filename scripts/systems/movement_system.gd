@@ -407,12 +407,32 @@ func _take_queued_order(world: WorldState, u: Unit) -> bool:
 
 
 ## Отдать юниту приказ идти в цель. Возвращает true, если путь найден.
+## v17: приказ, выданный НА СЕРЕДИНЕ шага, не отбрасывает юнита назад: прогресс перехода
+## (move_progress) и клетка, в которую он уже идёт, сохраняются; новый маршрут строится
+## от следующей клетки, поэтому визуально юнит продолжает движение без рывка к старту.
+## Приказ в тот же пункт назначения не пересчитывает путь вовсе.
 func issue_move(world: WorldState, unit: Unit, goal: Vector2i) -> bool:
 	var sector: Sector = world.get_sector(unit.sector_id)
 	if sector == null:
 		return false
 	var opts: Dictionary = _path_options()
 	opts["allow_occupied_goal"] = true
+	if unit.is_moving() and unit.move_progress > 0.0:
+		var cur_goal: Vector2i = unit.path[unit.path.size() - 1]
+		if cur_goal == goal:
+			unit.blocked_ticks = 0
+			return true  # тот же пункт назначения — путь и прогресс не трогаем
+		var next_step: Vector2i = unit.path[0]
+		var res_next: Dictionary = Pathfinder.find_path_result(sector, next_step, goal, opts)
+		if bool(res_next.get("found", false)):
+			var rerouted: Array[Vector2i] = [next_step]
+			var tail: Array[Vector2i] = []
+			tail.assign(res_next.get("path", tail))
+			rerouted.append_array(tail)
+			unit.path = rerouted
+			unit.blocked_ticks = 0
+			return true  # move_progress сохраняется: сначала доходим текущий шаг, затем новый путь
+		# Если от следующей клетки маршрут не строится — запасной старый путь от текущей.
 	var res: Dictionary = Pathfinder.find_path_result(sector, unit.cell, goal, opts)
 	if not bool(res.get("found", false)):
 		return false

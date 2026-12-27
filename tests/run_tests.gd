@@ -11,6 +11,10 @@ const TestStartSetupScript = preload("res://tests/test_start_setup.gd")
 const TestFootprintScript = preload("res://tests/test_footprint.gd")
 const TestNetworkLocalScript = preload("res://tests/test_network_local.gd")
 const TestCombatPairsScript = preload("res://tests/test_combat_pairs.gd")
+const TestAutoSquadScript = preload("res://tests/test_auto_squad.gd")
+const TestWizardUiScript = preload("res://tests/test_wizard_ui.gd")
+const TestFogScript = preload("res://tests/test_fog.gd")
+const TestFatigueScript = preload("res://tests/test_fatigue.gd")
 
 
 func _initialize() -> void:
@@ -18,6 +22,8 @@ func _initialize() -> void:
 	var ok: bool = TestCore.run_all()
 	print("=== Planet Colony: тесты этапа 3 (фракции, настройки, лобби, экраны) ===")
 	ok = TestUi.run_all(root) and ok
+	print("=== Planet Colony: тесты мастера новой игры (пресеты, вкладки, аватары) ===")
+	ok = await TestWizardUiScript.run_all(self) and ok
 	print("=== Planet Colony: тесты этапа 5 (вертикальный срез) ===")
 	ok = TestStage5.run_all() and ok
 	print("=== Planet Colony: тесты этапа 6 (глобальная карта, query_actions, виды) ===")
@@ -54,6 +60,12 @@ func _initialize() -> void:
 	ok = TestFootprintScript.run_all() and ok
 	print("=== Planet Colony: v16 лимиты 10/200, отряды, парные дуэли, кубики, резисты, технологии ===")
 	ok = TestCombatPairsScript.run_all() and ok
+	print("=== Planet Colony: v17 автосбор отряда за 5 с, фикс отбрасывания при приказе, ASSIGN_BUILD (ядро) ===")
+	ok = TestAutoSquadScript.run_all() and ok
+	print("=== Planet Colony: v17 туман войны (видимость радиус 4, память, сектора, save/load) ===")
+	ok = TestFogScript.run_all() and ok
+	print("=== Planet Colony: v17 сон без обязательных 6 часов и усталость (sleep_debt) ===")
+	ok = TestFatigueScript.run_all() and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
 	print("=== Planet Colony: тесты сети (сериализация команд, import_remote, лобби, мини-lockstep) ===")

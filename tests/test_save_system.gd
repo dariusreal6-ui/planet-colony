@@ -89,7 +89,12 @@ static func _rich_session() -> GameSession:
 	w.start_research(1, "forestry")
 	w.start_research(1, "foraging")
 	w.set_research_progress(1, "forestry", 7.5)
-	w.explored[1] = {1: true, 2: true}
+	# v17: не перезаписываем explored целиком — стартовый сектор уже разведан колонией;
+	# добавляем ещё два сектора (для проверки глобальной карты/сейва).
+	if not w.explored.has(1):
+		w.explored[1] = {}
+	(w.explored[1] as Dictionary)[1] = true
+	(w.explored[1] as Dictionary)[2] = true
 	w.loot_cooldowns[7] = 999
 	w.alliances[1] = {2: true}
 	w.clock.set_speed(2.0)

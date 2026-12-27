@@ -1,8 +1,9 @@
 extends Control
-## Мастер новой игры v14 (2 шага, 1280×720):
+## Мастер новой игры v17 (2 шага, 1280×720):
 ##  Шаг 1 — имя сохранения, seed, размер глобальной карты (14 / 64 / своё 14..64),
-##           настройки генерации мира (WorldGenSettings: ресурсные гексы, запас, типы,
-##           лес) + проверка имени/перезаписи/валидности.
+##           настройки генерации мира (WorldGenSettings: ресурсные гексы, типы и два
+##           пресета — «Запас ресурсов в гексе» и «Леса», включающий частоту и кучность);
+##           вкладки шагов кликабельны и сохраняют введённые параметры и выбор.
 ##  Шаг 2 — выбор колонистов (6 кандидатов ColonistRoster.generate): карточки с портретом,
 ##           именем/возрастом, происхождением, бонусами (зелёные) и дебаффами (красные),
 ##           навыками; выбор ровно 3; распределение свободных очков (+/−, не больше пула,
@@ -25,6 +26,19 @@ const SKILL_SHORT: Dictionary = {
 }
 const MAP_MIN: int = 14
 const MAP_MAX: int = 64
+## Пресеты «Запас ресурсов в гексе» (доля от cell_max): канонический маппинг в WorldGenSettings.
+const RESOURCE_PRESETS: Array[Dictionary] = [
+	{"id": "minimum", "title": "Минимальное", "min": 0.20, "max": 0.55, "percent": "20–55 % от максимума"},
+	{"id": "standard", "title": "Стандартное", "min": 0.45, "max": 1.00, "percent": "45–100 % от максимума"},
+	{"id": "maximum", "title": "Максимальное", "min": 0.75, "max": 1.00, "percent": "75–100 % от максимума"},
+]
+## Пресеты «Леса»: частота и кучность одним выбором.
+const FOREST_PRESETS: Array[Dictionary] = [
+	{"id": "rare", "title": "Редко", "frequency": 0.50, "cluster": 0.25, "detail": "частота 0.50 · кучность 0.25"},
+	{"id": "standard", "title": "Стандарт", "frequency": 1.00, "cluster": 0.55, "detail": "частота 1.00 · кучность 0.55"},
+	{"id": "abundant", "title": "Много", "frequency": 1.75, "cluster": 0.85, "detail": "частота 1.75 · кучность 0.85"},
+]
+static var _gold_arrow_tex: Texture2D = null
 
 var data: GameData = null
 var _settings: WorldGenSettings = null
@@ -38,10 +52,13 @@ var _name_status: Label = null
 var _seed_spin: SpinBox = null
 var _hexes: SpinBox = null
 var _types: SpinBox = null
-var _amount_min: SpinBox = null
-var _amount_max: SpinBox = null
-var _forest_freq: SpinBox = null
-var _forest_cluster: SpinBox = null
+## Пресеты вместо ползунков: «Запас ресурсов в гексе» и «Леса» (частота + кучность).
+var _resource_preset: OptionButton = null
+var _forest_preset: OptionButton = null
+var _resource_preset_id: String = "standard"
+var _forest_preset_id: String = "standard"
+var _resource_preset_info: Label = null
+var _forest_preset_info: Label = null
 var _map_small: Button = null
 var _map_large: Button = null
 var _map_custom: Button = null
@@ -54,7 +71,10 @@ var _step2_root: VBoxContainer = null
 var _step_pills: Array[Button] = []
 
 # Шаг 2.
+## Зерно подбора кандидатов (world_seed; «Перегенерировать» увеличивает его на 1).
 var _roster_seed: int = 0
+## Зерно мира, для которого собран текущий ростер: смена seed на шаге 1 → пересборка.
+var _roster_source_seed: int = -1
 var _candidates: Array[Dictionary] = []
 var _selected: Array[String] = []
 var _alloc: Dictionary = {}  # id -> {skill: points}
@@ -77,6 +97,7 @@ func setup(p_data: GameData, current: WorldGenSettings = null) -> void:
 	_roster_script = load(ROSTER_PATH) as GDScript if ResourceLoader.exists(ROSTER_PATH) else null
 	_save_script = load(SAVE_SYSTEM_PATH) as GDScript if ResourceLoader.exists(SAVE_SYSTEM_PATH) else null
 	_roster_seed = int(_settings.world_seed)
+	_roster_source_seed = int(_settings.world_seed)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build()
@@ -121,8 +142,10 @@ func _build() -> void:
 		pill.custom_minimum_size = Vector2(184, 32)
 		pill.add_theme_font_size_override("font_size", 12)
 		pill.toggle_mode = true
+		pill.tooltip_text = ("Шаг 1 · Мир и сохранение: имя, зерно, карта и пресеты" if i == 0 else "Шаг 2 · Колонисты: выбор тройки и очки навыков")
 		HudFx.tab_button(pill, 12)
 		HudFx.wire_button(pill)
+		pill.pressed.connect(_on_step_pill_pressed.bind(i + 1))
 		head.add_child(pill)
 		_step_pills.append(pill)
 	var close_x: Button = Button.new()
@@ -283,8 +306,18 @@ func _build_step1(parent: VBoxContainer) -> void:
 	var lquote: Label = UiTheme.tagline("«Кто держит слово — держит и землю»", 13, Color("#c8b58c"))
 	lquote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lc.add_child(lquote)
-	_map_mode = "small"
-	_map_value = 14
+	# Размер карты из переданных настроек (повторная игра/возврат): 14 → маленькая,
+	# 64 → большая, 14..64 → «своё значение»; legacy 7 показываем как 14 (не скрыто).
+	var start_sectors: int = int(_settings.sector_count) if _settings != null else MAP_MIN
+	if start_sectors == 64:
+		_map_mode = "large"
+		_map_value = 64
+	elif start_sectors > MAP_MIN and start_sectors < MAP_MAX:
+		_map_mode = "custom"
+		_map_value = start_sectors
+	else:
+		_map_mode = "small"
+		_map_value = MAP_MIN
 	_update_map_buttons()
 
 	# Правая колонка: параметры генерации.
@@ -305,11 +338,37 @@ func _build_step1(parent: VBoxContainer) -> void:
 	rc.add_child(grid)
 	_hexes = _grid_spin(grid, "Ресурсных гексов на сектор (0–12)", _settings.resource_hexes_per_sector, 0.0, 12.0, 1.0, 0, "Сколько гексов с ресурсами (руда/лес/ягоды) стараться разместить в каждом секторе, кроме столицы.")
 	_types = _grid_spin(grid, "Макс. типов ресурсов на сектор (1–4)", _settings.max_resource_types_per_sector, 1.0, 4.0, 1.0, 0, "Ограничение разнообразия ресурсных типов в одном секторе. Рекомендуется 2.")
-	_amount_min = _grid_spin(grid, "Мин. запас гекса (доля 0.05–1)", _settings.resource_amount_min, 0.05, 1.0, 0.05, 2, "Минимальный запас ресурса в гексе как доля от cell_max.")
-	_amount_max = _grid_spin(grid, "Макс. запас гекса (доля 0.05–1)", _settings.resource_amount_max, 0.05, 1.0, 0.05, 2, "Максимальный запас ресурса в гексе как доля от cell_max; не меньше минимума.")
-	_forest_freq = _grid_spin(grid, "Частота лесов (0–2)", _settings.forest_frequency, 0.0, 2.0, 0.1, 1, "1.0 — базовая плотность леса; 0 — без лесов; 2 — густые леса.")
-	_forest_cluster = _grid_spin(grid, "Кучность леса (0–1)", _settings.forest_cluster, 0.0, 1.0, 0.05, 2, "0 — рассеянные деревья; 1 — плотные массивы.")
-	var note: Label = UiTheme.label("Мир строится детерминированно из seed. Ресурсы конечны; лес проходим, но замедляет движение. Настройки можно изменить позже только новой игрой.", 11, HudFx.C_DIM)
+	# Пресеты вместо ползунков: запас ресурсов в гексе и леса (частота + кучность).
+	var presets: Dictionary = _preset_from_settings(_settings)
+	_resource_preset_id = String(presets.get("resource", "standard"))
+	_forest_preset_id = String(presets.get("forest", "standard"))
+	var res_lbl: Label = UiTheme.label("Запас ресурсов в гексе", 12, HudFx.C_TEXT)
+	res_lbl.tooltip_text = "Запас ресурса в гексе — доля от максимума. Минимальное: 0.20–0.55; Стандартное: 0.45–1.00; Максимальное: 0.75–1.00."
+	res_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	res_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	grid.add_child(res_lbl)
+	_resource_preset = _preset_option(RESOURCE_PRESETS, _resource_preset_id, "Запас ресурсов в гексе: Минимальное — 0.20–0.55, Стандартное — 0.45–1.00, Максимальное — 0.75–1.00 (доля от максимума).")
+	_resource_preset.item_selected.connect(_on_resource_preset_selected)
+	grid.add_child(_resource_preset)
+	var forest_lbl: Label = UiTheme.label("Леса (частота и кучность)", 12, HudFx.C_TEXT)
+	forest_lbl.tooltip_text = "Один выбор задаёт и частоту леса, и кучность. Редко: частота 0.5, кучность 0.25; Стандарт: 1.0 / 0.55; Много: 1.75 / 0.85."
+	forest_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	forest_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	grid.add_child(forest_lbl)
+	_forest_preset = _preset_option(FOREST_PRESETS, _forest_preset_id, "Леса: Редко — частота 0.5, кучность 0.25; Стандарт — 1.0 / 0.55; Много — 1.75 / 0.85.")
+	_forest_preset.item_selected.connect(_on_forest_preset_selected)
+	grid.add_child(_forest_preset)
+	var preset_hint: Label = UiTheme.label("Пресеты задают фиксированные значения; «Леса» включают и кучность.", 11, Color("#b9a67c"))
+	preset_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rc.add_child(preset_hint)
+	_resource_preset_info = UiTheme.label("", 11, Color("#c9bca0"))
+	_resource_preset_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rc.add_child(_resource_preset_info)
+	_forest_preset_info = UiTheme.label("", 11, Color("#c9bca0"))
+	_forest_preset_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rc.add_child(_forest_preset_info)
+	_refresh_preset_hints()
+	var note: Label = UiTheme.label("Мир строится детерминированно из зерна. Ресурсы конечны; лес проходим, но замедляет движение. Настройки можно изменить позже только новой игрой.", 11, HudFx.C_DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(0, 0)
 	rc.add_child(note)
@@ -383,6 +442,133 @@ func _update_map_buttons() -> void:
 			_map_value = 64
 
 
+# ---------------------------------------------------------------- Пресеты (шаг 1)
+
+func _preset_index(presets: Array[Dictionary], preset_id: String) -> int:
+	for i: int in range(presets.size()):
+		if String(presets[i].get("id", "")) == preset_id:
+			return i
+	return 0
+
+
+## Тёмный выпадающий список пресета с золотой стрелкой (OptionButton в теме UiTheme).
+func _preset_option(presets: Array[Dictionary], selected_id: String, tip: String) -> OptionButton:
+	var opt: OptionButton = OptionButton.new()
+	opt.focus_mode = Control.FOCUS_ALL
+	opt.custom_minimum_size = Vector2(0, 32)
+	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt.add_theme_font_size_override("font_size", 13)
+	opt.add_theme_icon_override("arrow", _gold_arrow_icon())
+	opt.add_theme_constant_override("arrow_margin", 10)
+	opt.tooltip_text = tip
+	for p: Dictionary in presets:
+		opt.add_item(String(p.get("title", "")))
+	opt.select(_preset_index(presets, selected_id))
+	return opt
+
+
+static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab: Vector2 = b - a
+	var t: float = clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+
+## Золотая стрелка-шеврон для выпадающих списков (рисуется кодом, кэшируется).
+static func _gold_arrow_icon() -> Texture2D:
+	if _gold_arrow_tex != null:
+		return _gold_arrow_tex
+	var img: Image = Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	var gold: Color = Color("#e3c37a")
+	for y: int in range(16):
+		for x: int in range(16):
+			var p: Vector2 = Vector2(float(x) + 0.5, float(y) + 0.5)
+			var d: float = minf(_seg_dist(p, Vector2(3.5, 5.5), Vector2(8.0, 10.0)), _seg_dist(p, Vector2(8.0, 10.0), Vector2(12.5, 5.5)))
+			var a: float = clampf(1.55 - d, 0.0, 1.0)
+			if a > 0.0:
+				img.set_pixel(x, y, Color(gold.r, gold.g, gold.b, a))
+	_gold_arrow_tex = ImageTexture.create_from_image(img)
+	return _gold_arrow_tex
+
+
+## Ближайший пресет к произвольным значениям WorldGenSettings (для загрузки/возврата
+## из сохранения): dropdown показывает ближайший вариант, скрытых изменений нет.
+func _preset_from_settings(s: WorldGenSettings) -> Dictionary:
+	var mn: float = 0.45
+	var mx: float = 1.0
+	var ff: float = 1.0
+	var fc: float = 0.55
+	if s != null:
+		mn = s.resource_amount_min
+		mx = s.resource_amount_max
+		ff = s.forest_frequency
+		fc = s.forest_cluster
+	var res_id: String = "standard"
+	var best_r: float = INF
+	for p: Dictionary in RESOURCE_PRESETS:
+		var d: float = absf(mn - float(p["min"])) + absf(mx - float(p["max"]))
+		# При равенстве предпочитаем «Стандартное» (предсказуемый дефолт).
+		if d < best_r - 1e-6 or (absf(d - best_r) <= 1e-6 and String(p["id"]) == "standard"):
+			best_r = d
+			res_id = String(p["id"])
+	var forest_id: String = "standard"
+	var best_f: float = INF
+	for p2: Dictionary in FOREST_PRESETS:
+		var d2: float = absf(ff - float(p2["frequency"])) + absf(fc - float(p2["cluster"]))
+		if d2 < best_f - 1e-6 or (absf(d2 - best_f) <= 1e-6 and String(p2["id"]) == "standard"):
+			best_f = d2
+			forest_id = String(p2["id"])
+	return {"resource": res_id, "forest": forest_id}
+
+
+func _resource_preset_values(preset_id: String) -> Dictionary:
+	for p: Dictionary in RESOURCE_PRESETS:
+		if String(p.get("id", "")) == preset_id:
+			return p
+	return RESOURCE_PRESETS[1]
+
+
+func _forest_preset_values(preset_id: String) -> Dictionary:
+	for p: Dictionary in FOREST_PRESETS:
+		if String(p.get("id", "")) == preset_id:
+			return p
+	return FOREST_PRESETS[1]
+
+
+func _current_resource_preset_id() -> String:
+	if _resource_preset != null and _resource_preset.selected >= 0 and _resource_preset.selected < RESOURCE_PRESETS.size():
+		return String(RESOURCE_PRESETS[_resource_preset.selected].get("id", "standard"))
+	return _resource_preset_id
+
+
+func _current_forest_preset_id() -> String:
+	if _forest_preset != null and _forest_preset.selected >= 0 and _forest_preset.selected < FOREST_PRESETS.size():
+		return String(FOREST_PRESETS[_forest_preset.selected].get("id", "standard"))
+	return _forest_preset_id
+
+
+func _on_resource_preset_selected(index: int) -> void:
+	if index < 0 or index >= RESOURCE_PRESETS.size():
+		return
+	_resource_preset_id = String(RESOURCE_PRESETS[index].get("id", "standard"))
+	_refresh_preset_hints()
+
+
+func _on_forest_preset_selected(index: int) -> void:
+	if index < 0 or index >= FOREST_PRESETS.size():
+		return
+	_forest_preset_id = String(FOREST_PRESETS[index].get("id", "standard"))
+	_refresh_preset_hints()
+
+
+func _refresh_preset_hints() -> void:
+	if _resource_preset_info != null:
+		var rp: Dictionary = _resource_preset_values(_current_resource_preset_id())
+		_resource_preset_info.text = "Запас в гексе: %s" % String(rp.get("percent", ""))
+	if _forest_preset_info != null:
+		var fp: Dictionary = _forest_preset_values(_current_forest_preset_id())
+		_forest_preset_info.text = "Леса: %s" % String(fp.get("detail", ""))
+
+
 func _default_save_name() -> String:
 	var taken: Dictionary = {}
 	for s: Dictionary in _existing_saves():
@@ -445,13 +631,16 @@ func _refresh_name_status() -> void:
 
 func _read_settings() -> WorldGenSettings:
 	var s: WorldGenSettings = _settings if _settings != null else WorldGenSettings.defaults()
-	s.world_seed = maxi(0, int(_seed_spin.value))
-	s.resource_hexes_per_sector = int(_hexes.value)
-	s.max_resource_types_per_sector = int(_types.value)
-	s.resource_amount_min = _amount_min.value
-	s.resource_amount_max = _amount_max.value
-	s.forest_frequency = _forest_freq.value
-	s.forest_cluster = _forest_cluster.value
+	s.world_seed = maxi(0, int(_seed_spin.value)) if _seed_spin != null else s.world_seed
+	s.resource_hexes_per_sector = int(_hexes.value) if _hexes != null else s.resource_hexes_per_sector
+	s.max_resource_types_per_sector = int(_types.value) if _types != null else s.max_resource_types_per_sector
+	# Пресеты: единый источник значений (варианты фиксированы, не ползунки).
+	var rp: Dictionary = _resource_preset_values(_current_resource_preset_id())
+	s.resource_amount_min = float(rp.get("min", 0.45))
+	s.resource_amount_max = float(rp.get("max", 1.0))
+	var fp: Dictionary = _forest_preset_values(_current_forest_preset_id())
+	s.forest_frequency = float(fp.get("frequency", 1.0))
+	s.forest_cluster = float(fp.get("cluster", 0.55))
 	# Размер глобальной карты: 14 / 64 / своё (14..64). 7 — только legacy-тесты.
 	s.sector_count = clampi(_map_value, MAP_MIN, MAP_MAX)
 	s.clamp_values()
@@ -465,8 +654,6 @@ func _validate_step1() -> String:
 	if raw.length() > 40:
 		return "Название сохранения слишком длинное (максимум 40 символов)."
 	var s: WorldGenSettings = _read_settings()
-	if _amount_max.value < _amount_min.value:
-		return "Максимальный запас гекса не может быть меньше минимального."
 	var errs: Array[String] = s.validate()
 	# sector_count: допустимо 14..64 (7 — только legacy-тесты, не новая игра).
 	if not errs.is_empty() and str(errs).find("sector_count") >= 0:
@@ -476,13 +663,13 @@ func _validate_step1() -> String:
 	return ""
 
 
+## «Далее»: валидирует шаг 1 (имя/параметры) и переходит на шаг 2.
+## Кандидаты пересобираются только если ростер ещё не собран или изменился seed.
 func _on_next_pressed() -> void:
 	_error1.text = _validate_step1()
 	if _error1.text != "":
 		return
 	_settings = _read_settings()
-	_roster_seed = int(_settings.world_seed)
-	_reroll_roster(true)
 	_goto_step(2)
 
 
@@ -490,16 +677,59 @@ func _on_cancel_pressed() -> void:
 	cancelled.emit()
 
 
+## Клик по вкладке-шагу: переключает шаг БЕЗ валидации имени; параметры и выбор
+## сохраняются. Кандидаты пересобираются только при смене seed мира.
+func _on_step_pill_pressed(step: int) -> void:
+	if step < 1 or step > 2:
+		return
+	# Клик по активной вкладке безопасен: просто перерисовываем текущий шаг.
+	_goto_step(step)
+
+
 func _goto_step(step: int) -> void:
+	step = clampi(step, 1, 2)
 	_step = step
 	_step1_root.visible = step == 1
 	_step2_root.visible = step == 2
 	for i: int in range(_step_pills.size()):
 		_step_pills[i].button_pressed = (i + 1) == step
 	if step == 2:
+		# Фиксируем введённые на шаге 1 параметры (без проверки имени: её делает
+		# только «Далее»/«Начать игру»). Это не сбрасывает выбор и очки.
+		_settings = _read_settings()
+		var reseeded: bool = _sync_roster_with_seed()
 		_rebuild_cards()
+		if reseeded:
+			_step2_hint.text = "Зерно изменилось — кандидаты подобраны заново, выбор сброшен"
+			_step2_hint.add_theme_color_override("font_color", UiTheme.ACCENT_HOT)
 	else:
 		_refresh_name_status()
+
+
+## Синхронизирует ростер с текущим зерном мира. Возвращает true, если кандидаты
+## были пересобраны из-за смены seed (выбор и очки при этом сбрасываются).
+## Простое переключение вкладок 2→1→2 (seed не менялся) ростер и выбор сохраняет;
+## «Перегенерировать» меняет только _roster_seed, а не _roster_source_seed.
+func _sync_roster_with_seed(world_seed: int = -1) -> bool:
+	var ws: int = world_seed
+	if ws < 0:
+		ws = maxi(0, int(_seed_spin.value)) if _seed_spin != null else int(_settings.world_seed)
+	if _candidates.is_empty():
+		_roster_source_seed = ws
+		_roster_seed = ws
+		_selected.clear()
+		_alloc.clear()
+		_candidates = _generate_candidates(_roster_seed)
+		return false
+	if ws != _roster_source_seed:
+		_roster_source_seed = ws
+		_roster_seed = ws
+		_selected.clear()
+		_alloc.clear()
+		_error2.text = ""
+		_candidates = _generate_candidates(_roster_seed)
+		return true
+	return false
 
 
 # ---------------------------------------------------------------- Шаг 2
@@ -565,11 +795,16 @@ func _build_step2(parent: VBoxContainer) -> void:
 
 func _reroll_roster(first: bool = false) -> void:
 	if not first:
+		# «Перегенерировать»: новый seed подбора, но seed мира не меняется —
+		# при переключении вкладок этот ростер сохранится.
 		_roster_seed = int(_roster_seed + 1) % 2000000000
 	elif _candidates.is_empty():
-		_roster_seed = int(_roster_seed) % 2000000000
+		var ws: int = maxi(0, int(_seed_spin.value)) if _seed_spin != null else int(_settings.world_seed)
+		_roster_seed = ws % 2000000000
+		_roster_source_seed = ws
 	_selected.clear()
 	_alloc.clear()
+	_error2.text = ""
 	_candidates = _generate_candidates(_roster_seed)
 	if _step == 2:
 		_rebuild_cards()
@@ -696,12 +931,15 @@ func _build_card(index: int, c: Dictionary) -> void:
 	col.add_child(hb)
 	var ph: Control = Control.new()
 	ph.custom_minimum_size = Vector2(54, 60)
+	# Жёсткий клип контейнера аватара + вписанный масштаб: портрет-камея целиком
+	# внутри 54×60, с одинаковыми полями со всех сторон (не выходит за рамку карточки).
+	ph.clip_contents = true
 	ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(ph)
 	var portrait: Control = ColonistPortrait.new()
 	portrait.custom_minimum_size = Vector2(78, 88)
-	portrait.scale = Vector2(0.66, 0.66)
-	portrait.position = Vector2(1.0, 1.5)
+	portrait.scale = Vector2(0.64, 0.64)
+	portrait.position = Vector2(2.05, 1.85)
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ph.add_child(portrait)
 	portrait.call("set_unit", _make_temp_unit(c, index))
@@ -1061,6 +1299,13 @@ func _build_setup_from_fallback(sel: Dictionary) -> Dictionary:
 
 
 func _on_start_pressed() -> void:
+	# Вкладки можно переключать без заполнения имени — тогда ошибка шага 1
+	# показывается только здесь, при попытке начать игру.
+	var err1: String = _validate_step1()
+	_error1.text = err1
+	if err1 != "":
+		_error2.text = err1
+		return
 	var err: String = _validate_selection_text()
 	if err != "":
 		_error2.text = err

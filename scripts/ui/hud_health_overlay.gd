@@ -76,6 +76,9 @@ func _draw() -> void:
 			continue
 		if not u.is_colonist() or u.is_dead():
 			continue
+		# v17: туман войны — не показывать полоски/HP юнитов вне обзора.
+		if world.has_method("is_cell_visible") and not bool(world.call("is_cell_visible", 1, screen.sector_id, u.cell)):
+			continue
 		var p: Vector2 = screen._view3d.unit_screen_pos(int(u.id))
 		if p.x < -900000.0:
 			continue

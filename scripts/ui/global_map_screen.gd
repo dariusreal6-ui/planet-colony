@@ -361,12 +361,14 @@ func _refresh_list() -> void:
 		var known: bool = w.is_sector_known(LOCAL_PLAYER, sec.id)
 		var colony: Colony = w.colony_in_sector(sec.id)
 		var parts: Array[String] = ["%d." % (sec.id + 1)]
-		parts.append(String(data.biome_entry(sec.biome).get("title", sec.biome)))
-		if colony != null:
-			var fid: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
-			parts.append("%s — %s" % [String(data.faction_title(fid)), colony.name if colony.name != "" else "поселение"])
-		elif not known:
-			parts.append("не разведан")
+		# v17: неразведанный сектор — без биома/колонии/подписей.
+		if not known:
+			parts.append("Неизвестно")
+		else:
+			parts.append(String(data.biome_entry(sec.biome).get("title", sec.biome)))
+			if colony != null:
+				var fid: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
+				parts.append("%s — %s" % [String(data.faction_title(fid)), colony.name if colony.name != "" else "поселение"])
 		var b: Button = Button.new()
 		b.text = "  ".join(parts)
 		b.focus_mode = Control.FOCUS_NONE
@@ -451,18 +453,19 @@ func _draw_map() -> void:
 		var pts: PackedVector2Array = HexGrid.polygon(center, s)
 		var outline: PackedVector2Array = _hex_outline(pts)
 
-		# --- Заливка гекса: биомный цвет + детерминированные пятна ---
-		gs.draw_colored_polygon(pts, _hex_fill(sec, world_seed))
-
-		# --- Затемнение неразведанного (туман) ---
-		if not known:
-			gs.draw_colored_polygon(pts, Color(0.043, 0.035, 0.027, 0.62))
+		# --- v17: разведанный гекс — биомный цвет; неразведанный — тёмный туман без
+		# биома/владельца/поселения/подписей. ---
+		if known:
+			gs.draw_colored_polygon(pts, _hex_fill(sec, world_seed))
+		else:
+			gs.draw_colored_polygon(pts, Color("#0b0907"))
+			gs.draw_polyline(outline, Color("#2e261c"), 1.5, true)
 
 		# --- Граница фракции владельца (цвет из factions.json) ---
-		if sec.owner != 0:
+		if known and sec.owner != 0:
 			var fid: String = VisualAssets.faction_for_owner(w, sec.owner, faction_id)
 			gs.draw_polyline(outline, data.faction_color(fid), bw, true)
-		gs.draw_polyline(outline, Color(UiTheme.PANEL_BORDER, 0.55), 1.0, true)
+			gs.draw_polyline(outline, Color(UiTheme.PANEL_BORDER, 0.55), 1.0, true)
 
 		# --- Поселение: тень + маркер + имя ---
 		var colony: Colony = w.colony_in_sector(sec.id)
@@ -482,8 +485,10 @@ func _draw_map() -> void:
 		# --- Подписи сектора: номер по центру гекса (раньше стоял в углу
 		# габаритного квадрата и «выпадал» из шестиугольника) ---
 		var num_text: String = ("★ %d" % (sec.id + 1)) if sec.is_capital else "%d" % (sec.id + 1)
+		if not known:
+			num_text = "?"
 		gs.draw_string(font, Vector2(center.x - 100.0, center.y - maxf(20.0, s * 0.45)),
-			num_text, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 15, Color(1, 1, 1, 0.85))
+			num_text, HORIZONTAL_ALIGNMENT_CENTER, 200.0, 15, Color(1, 1, 1, 0.85) if known else Color("#7d735f"))
 		if sec.id == _selected_sector:
 			gs.draw_polyline(_hex_outline(HexGrid.polygon(center, s + 2.0)), Color.WHITE, 2.5, true)
 		if sec.id == _hover_sector:
@@ -500,15 +505,17 @@ func _draw_hover_tip(gs: Control, planet: Planet, view: Rect2) -> void:
 		return
 	var w: WorldState = session.world
 	var lines: PackedStringArray = PackedStringArray()
-	lines.append("Сектор %d — %s" % [sec.id + 1, String(data.biome_entry(sec.biome).get("title", sec.biome))])
 	if not w.is_sector_known(LOCAL_PLAYER, sec.id):
-		lines.append("не разведан")
-	var colony: Colony = w.colony_in_sector(sec.id)
-	if colony != null:
-		var fid: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
-		lines.append("%s: %s (население %d)" % [String(data.faction_title(fid)),
-			colony.name if colony.name != "" else "поселение", colony.population])
-	if w.is_sector_known(LOCAL_PLAYER, sec.id):
+		# v17: туман — никаких данных о биоме/владельце/населении.
+		lines.append("Сектор %d — Неизвестно" % [sec.id + 1])
+		lines.append("Не разведан: нужен обзор или разведка")
+	else:
+		lines.append("Сектор %d — %s" % [sec.id + 1, String(data.biome_entry(sec.biome).get("title", sec.biome))])
+		var colony: Colony = w.colony_in_sector(sec.id)
+		if colony != null:
+			var fid: String = VisualAssets.faction_for_owner(w, colony.owner, faction_id)
+			lines.append("%s: %s (население %d)" % [String(data.faction_title(fid)),
+				colony.name if colony.name != "" else "поселение", colony.population])
 		var summary: Dictionary = sector_summary(w, sec.id)
 		lines.append("Колонистов: %d   •   построек: %d (готово %d)" % [int(summary["units"]), int(summary["buildings"]), int(summary["complete"])])
 	var font: Font = ThemeDB.fallback_font

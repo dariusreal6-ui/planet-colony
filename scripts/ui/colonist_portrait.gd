@@ -22,12 +22,22 @@ const DEFAULT_CLOTHES: Array[Color] = [Color("#463a2d"), Color("#3f4a43"), Color
 const INK: Color = Color("#120d09")
 const BRASS: Color = Color("#c8a35a")
 const BRASS_HOT: Color = Color("#e3c37a")
+## Масштаб фигуры внутри арочной камеи (78×88): с запасом ~2 px до обода и без
+## выхода плеч/волос за нижнюю и верхнюю дугу. Рамка-обод рисуется поверх.
+const PORTRAIT_FIT: float = 0.76
 
 var unit: Unit = null
 var _time: float = 0.0
 var _next_blink: float = 3.4
 var _blink_until: float = -1.0
 var _redraw_acc: float = 0.0
+
+
+func _init() -> void:
+	# Жёсткая обрезка по прямоугольнику портрета: ни волосы, ни плечи, ни печать
+	# не выходят за 78×88 даже при масштабировании в карточках/HUD.
+	clip_contents = true
+	custom_minimum_size = Vector2(78, 88)
 
 
 func _ready() -> void:
@@ -106,15 +116,22 @@ func _draw_cameo(empty: bool = false) -> void:
 		var dir: Vector2 = Vector2(cos(ang), sin(ang))
 		draw_line(Vector2(39.0, 45.0) + dir * 25.0, Vector2(39.0, 45.0) + dir * 35.0, Color(BRASS, 0.12), 1.0, true)
 	# Двойной латунный обод.
-	pts.append(pts[0])
-	draw_polyline(pts, Color(BRASS, 0.82), 1.8, true)
+	_draw_cameo_rim(pts, 1.0)
+
+
+## Обод камеи рисуется ПОВЕРХ портрета: даже антиалиасинговая кромка фигуры/волос
+## не выходит визуально за золотую рамку. Кронштейн — часть «кадра» аватара.
+func _draw_cameo_rim(pts: PackedVector2Array, alpha_mul: float = 1.0) -> void:
+	var rim: PackedVector2Array = pts.duplicate()
+	rim.append(rim[0])
+	draw_polyline(rim, Color(BRASS, 0.86 * alpha_mul), 1.9, true)
 	var inner: PackedVector2Array = _arch_points(39.0, 5.0, 66.0, 78.0)
 	inner.append(inner[0])
-	draw_polyline(inner, Color(BRASS, 0.34), 1.0, true)
+	draw_polyline(inner, Color(BRASS, 0.36 * alpha_mul), 1.0, true)
 	# Заклёпки на ободе.
 	for p: Vector2 in [Vector2(6.5, 40.0), Vector2(71.5, 40.0), Vector2(39.0, 3.4)]:
-		draw_circle(p, 1.8, Color(BRASS_HOT, 0.9))
-		draw_circle(p + Vector2(-0.5, -0.5), 0.7, Color(1.0, 0.95, 0.8, 0.7))
+		draw_circle(p, 1.8, Color(BRASS_HOT, 0.9 * alpha_mul))
+		draw_circle(p + Vector2(-0.5, -0.5), 0.7, Color(1.0, 0.95, 0.8, 0.7 * alpha_mul))
 
 
 func _traits() -> Dictionary:
@@ -152,16 +169,21 @@ func _draw() -> void:
 	var t: Dictionary = _traits()
 	if unit == null:
 		_draw_cameo(true)
-		# Пустой слот: деликатный силуэт в камее.
+		# Пустой слот: деликатный силуэт в камее — тем же вписанным масштабом,
+		# чтобы плечи не выползали за нижнюю дугу рамки.
+		draw_set_transform(Vector2(39.0 * (1.0 - PORTRAIT_FIT), -1.0), 0.0, Vector2(PORTRAIT_FIT, PORTRAIT_FIT))
 		var dim: Color = Color(0.74, 0.63, 0.44, 0.30)
 		_ellipse(Vector2(39, 37), 17, 20, dim)
 		_ellipse(Vector2(39, 82), 26, 17, dim)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_draw_cameo_rim(_arch_points(39.0, 3.0, 70.0, 82.0))
 		return
 	_draw_cameo(false)
 	var sway: float = sin(_time * 1.35) * 0.7
 	var breath: float = sin(_time * 1.7) * 0.8
-	# Рисуем в собственной системе 78×110, но вписываем в клип 78×88 целиком.
-	var fit: float = 0.82
+	# Рисуем в собственной системе 78×110, но вписываем в клип 78×88 и в арку-камею
+	# с запасом: фигура, волосы и плечи не выходят за латунный обод.
+	var fit: float = PORTRAIT_FIT
 	draw_set_transform(Vector2(39.0 * (1.0 - fit) + sway, -1.0 + breath * 0.3), 0.0, Vector2(fit, fit))
 	var skin: Color = t["skin"] as Color
 	var hair: Color = t["hair"] as Color
@@ -312,22 +334,24 @@ func _draw() -> void:
 	if unit.id % 7 == 3:
 		draw_line(Vector2(cx + 13.0, 43.0), Vector2(cx + 16.0, 49.0), Color(0.5, 0.28, 0.22, 0.55), 1.2, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Обод камеи поверх фигуры: рамка всегда целая, волосы/плечи её не перекрывают.
+	_draw_cameo_rim(_arch_points(39.0, 3.0, 70.0, 82.0))
 
-	# Восковая печать пола в нижнем правом углу (внутри портрета).
+	# Восковая печать пола — ВНУТРИ рамки-камеи (не выходит за латунный обод).
 	var female_badge: bool = unit.gender == "female" or (unit.gender == "" and unit.id % 2 == 0)
-	var bc: Vector2 = Vector2(65.5, 73.5)
+	var bc: Vector2 = Vector2(62.0, 71.5)
 	var seal: Color = Color("#7a2a21") if female_badge else Color("#3a3022")
-	draw_circle(bc, 10.2, Color(0.04, 0.03, 0.02, 0.95))
-	draw_circle(bc, 9.0, seal)
-	draw_arc(bc, 9.0, 0.0, TAU, 24, Color(BRASS_HOT, 0.85), 1.4, true)
-	draw_arc(bc, 6.2, 0.0, TAU, 20, Color(BRASS, 0.35), 0.9, true)
+	draw_circle(bc, 9.0, Color(0.04, 0.03, 0.02, 0.95))
+	draw_circle(bc, 7.9, seal)
+	draw_arc(bc, 7.9, 0.0, TAU, 24, Color(BRASS_HOT, 0.88), 1.4, true)
+	draw_arc(bc, 5.4, 0.0, TAU, 20, Color(BRASS, 0.35), 0.9, true)
 	var ink_glyph: Color = Color("#f2e4c4")
 	if female_badge:
-		draw_arc(bc + Vector2(0.0, -1.6), 3.0, 0.0, TAU, 20, ink_glyph, 1.5, true)
-		draw_line(bc + Vector2(0.0, 1.4), bc + Vector2(0.0, 5.0), ink_glyph, 1.5, true)
-		draw_line(bc + Vector2(-2.2, 3.7), bc + Vector2(2.2, 3.7), ink_glyph, 1.5, true)
+		draw_arc(bc + Vector2(0.0, -1.4), 2.6, 0.0, TAU, 20, ink_glyph, 1.4, true)
+		draw_line(bc + Vector2(0.0, 1.2), bc + Vector2(0.0, 4.4), ink_glyph, 1.4, true)
+		draw_line(bc + Vector2(-1.9, 3.2), bc + Vector2(1.9, 3.2), ink_glyph, 1.4, true)
 	else:
-		draw_arc(bc + Vector2(-1.4, 1.4), 2.8, 0.0, TAU, 20, ink_glyph, 1.5, true)
-		draw_line(bc + Vector2(0.9, -0.9), bc + Vector2(4.4, -4.4), ink_glyph, 1.6, true)
-		draw_line(bc + Vector2(1.6, -4.4), bc + Vector2(4.4, -4.4), ink_glyph, 1.6, true)
-		draw_line(bc + Vector2(4.4, -4.4), bc + Vector2(4.4, -1.6), ink_glyph, 1.6, true)
+		draw_arc(bc + Vector2(-1.2, 1.2), 2.5, 0.0, TAU, 20, ink_glyph, 1.4, true)
+		draw_line(bc + Vector2(0.8, -0.8), bc + Vector2(3.9, -3.9), ink_glyph, 1.5, true)
+		draw_line(bc + Vector2(1.4, -3.9), bc + Vector2(3.9, -3.9), ink_glyph, 1.5, true)
+		draw_line(bc + Vector2(3.9, -3.9), bc + Vector2(3.9, -1.4), ink_glyph, 1.5, true)

@@ -462,6 +462,7 @@ static func _test_tailoring_and_equipment() -> bool:
 	t.near(col.stock_of("planks"), 2.0, 1e-6, "одежда списала 1 доску")
 	t.check(float(tailor.storage.get("leather_clothes", 0.0)) >= 1.0 - 1e-6, "выпуск одежды учтён в storage мастерской")
 	smith.satiety = 1.0
+	smith.sleep_debt = 0.0
 	var after_clothes: Dictionary = smith.stats(data)
 	t.near(float(after_clothes.get("armor", 0.0)), 2.0, 1e-6, "кожаная одежда даёт +2 брони (0 -> 2)")
 	t.near(float(after_clothes.get("work_speed", 0.0)), 1.05, 1e-5, "кожаная одежда даёт +5% к скорости работы (1.0 -> 1.05)")
@@ -478,6 +479,7 @@ static func _test_tailoring_and_equipment() -> bool:
 	t.near(col.stock_of("leather_gloves"), 0.0, 1e-6, "перчатки списаны со склада (автоэкипировка)")
 	t.near(col.stock_of("leather"), 4.0, 1e-6, "перчатки списали 1 кожу")
 	smith.satiety = 1.0
+	smith.sleep_debt = 0.0
 	var after_gloves: Dictionary = smith.stats(data)
 	t.near(float(after_gloves.get("work_speed", 0.0)), 1.15, 1e-5, "одежда + перчатки: скорость работы 1.0 -> 1.15")
 	t.near(float(after_gloves.get("armor", 0.0)), 2.0, 1e-6, "броня осталась +2")

@@ -23,6 +23,8 @@ const NetRefHelper = preload("res://scripts/net/net_ref.gd")
 ## Не зависит от кадров отрисовки, поэтому детерминирован при одинаковом входе.
 
 const WildlifeSystemScript = preload("res://scripts/systems/wildlife_system.gd")
+## v17: автосбор отряда (5 с стоянки). Preload — чтобы класс был доступен и без кэша class_name.
+const SquadSystemScript = preload("res://scripts/systems/squad_system.gd")
 
 var world: WorldState = null
 var data: GameData = null
@@ -43,6 +45,8 @@ var skills: SkillsSystem = null
 var combat: CombatSystem = null
 var production: ProductionSystem = null
 var research: ResearchSystem = null
+## v17: система автосбора отряда (последняя в списке; см. scripts/systems/squad_system.gd).
+var squad_system = null
 
 var _pending_ticks: float = 0.0
 
@@ -68,6 +72,7 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 	production = ProductionSystem.new(p_data)
 	research = ResearchSystem.new(p_data)
 	colonies = ColonySystem.new(p_data)
+	squad_system = SquadSystemScript.new()
 	systems.append(regen)
 	systems.append(movement)
 	systems.append(needs)
@@ -80,6 +85,8 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 	systems.append(production)
 	systems.append(research)
 	systems.append(colonies)
+	# v17: автосбор отряда — после всех систем, чтобы видеть итоговые приказы/флаги тика.
+	systems.append(squad_system)
 
 
 ## Один логический тик. dt фиксирован (1.0 / tick_rate), но передаётся явно.
@@ -97,6 +104,23 @@ func step(dt: float) -> void:
 	# Шаги 1..10: системы в фиксированном порядке.
 	for sys: SimSystem in systems:
 		sys.tick(world, dt)
+	# v17: шаг 10б — туман войны: пересчёт текущей видимости всех игроков после движения.
+	# Детерминированно; visible_by/explored_by входят в state_hash и сейв.
+	var vis_pids: Array[int] = []
+	for pid: int in world.player_ids:
+		if not vis_pids.has(pid):
+			vis_pids.append(pid)
+	for ckey: Variant in world.colonies.keys():
+		var col: Colony = world.colonies[ckey] as Colony
+		if col != null and not vis_pids.has(col.owner):
+			vis_pids.append(col.owner)
+	for ukey: Variant in world.units.keys():
+		var vu: Unit = world.units[ukey] as Unit
+		if vu != null and not vis_pids.has(vu.owner):
+			vis_pids.append(vu.owner)
+	vis_pids.sort()
+	for pid2: int in vis_pids:
+		world.update_visibility(pid2, data)
 	# Шаг 11: хеш состояния по расписанию.
 	_maybe_hash()
 	if net != null:

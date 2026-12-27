@@ -405,6 +405,25 @@ func schedule_hours_per_day() -> int:
 	return maxi(1, int(schedule.get("hours_per_day", 24)))
 
 
+## v17: усталость (schedule.fatigue): скорость накопления/восстановления за игровой час
+## и сила штрафов. Значения по умолчанию — если ключа нет в data/schedule.json.
+func fatigue_cfg(key: String, default_value: float) -> float:
+	var f: Dictionary = schedule.get("fatigue", {}) as Dictionary
+	return float(f.get(key, default_value))
+
+
+## v17: радиусы обзора (config.visibility): unit_radius / colony_radius / building_radius.
+func visibility_cfg(key: String, default_value: int = 4) -> int:
+	var v: Dictionary = config.get("visibility", {}) as Dictionary
+	return maxi(0, int(v.get(key, default_value)))
+
+
+## v17: сколько игровых часов проходит за dt секунд (ticks_per_day * tick_dt = сутки).
+func game_hours_per_second() -> float:
+	var day_seconds: float = float(ticks_per_day()) / float(maxi(1, tick_rate()))
+	return 24.0 / maxf(day_seconds, 0.001)
+
+
 ## Виды дня в порядке day_kind_order: ["weekday", "weekend"].
 func day_kind_ids() -> Array[String]:
 	var out: Array[String] = []

@@ -35,7 +35,7 @@ static func _test_data() -> bool:
 		t.check(String(e.get("color_key", "")) != "", "у блока %s указан color_key из visual.json" % b)
 
 	# --- Минимум сна ---
-	t.check(data.min_sleep_hours_per_day() > 0, "min_sleep_hours_per_day > 0")
+	t.equal(data.min_sleep_hours_per_day(), 0, "v17: min_sleep_hours_per_day == 0 (обязательный минимум сна отключён)")
 	t.equal(data.schedule_hours_per_day(), 24, "в сутках 24 часа")
 
 	# --- Шаблоны: будний день и выходной, по 24 часа, все блоки из списка ---
@@ -277,6 +277,7 @@ static func _test_set_schedule() -> bool:
 
 	# --- Отказ: сон ниже минимума ---
 	var min_sleep: int = data.min_sleep_hours_per_day()
+	t.equal(min_sleep, 0, "v17: min_sleep_hours_per_day == 0 (обязательный минимум сна отключён)")
 	# Сбрасываем расписание в шаблон, чтобы не зависеть от предыдущих правок.
 	u.schedule = Unit.default_schedule(data)
 	var sleep_total: int = u.sleep_hours(Unit.DAY_KIND_WEEKDAY)
@@ -295,19 +296,9 @@ static func _test_set_schedule() -> bool:
 			changed += 1
 		else:
 			break
-	t.check(changed > 0, "снижение сна до минимума разрешено (%d часов)" % changed)
-	t.equal(u.sleep_hours(Unit.DAY_KIND_WEEKDAY), min_sleep, "осталось ровно min_sleep_hours_per_day часов сна")
-	# Ещё одна замена сна на работу -> отказ.
-	var sleep_hour: int = -1
-	for h2: int in range(24):
-		if u.schedule_block_at(Unit.DAY_KIND_WEEKDAY, h2) == Unit.BLOCK_SLEEP:
-			sleep_hour = h2
-			break
-	t.check(sleep_hour >= 0, "нашли час сна для проверки отказа")
-	var below: Dictionary = cmds.execute(Command.make_set_schedule(1, u.id, Unit.DAY_KIND_WEEKDAY, sleep_hour, Unit.BLOCK_WORK))
-	t.check(not bool(below.get("ok", true)), "замена последнего часа сна на работу отклонена")
-	t.check(String(below.get("reason", "")).begins_with("sleep_below_min"), "причина sleep_below_min: ... (получено: " + String(below.get("reason", "")) + ")")
-	t.equal(u.sleep_hours(Unit.DAY_KIND_WEEKDAY), min_sleep, "число часов сна не изменилось после отказа")
+	t.check(changed > 0, "снижение сна разрешено (%d часов)" % changed)
+	t.equal(u.sleep_hours(Unit.DAY_KIND_WEEKDAY), 0, "v17: 0 часов сна в буднем дне допустимо (минимум отключён)")
+	t.equal(u.sleep_hours(Unit.DAY_KIND_WEEKDAY), min_sleep, "осталось ровно min_sleep_hours_per_day (0) часов сна")
 
 	# --- Выходной: минимум сна применяется и к нему ---
 	u.schedule = Unit.default_schedule(data)

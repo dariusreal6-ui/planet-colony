@@ -7,7 +7,14 @@
     "free": {"title": "Свободное время", "color_key": "warm_light", "color": [255, 196, 110]}
   },
   "block_order": ["sleep", "work", "rest", "free"],
-  "min_sleep_hours_per_day": 6,
+  "min_sleep_hours_per_day": 0,
+  "fatigue": {
+    "awake_per_hour": 0.05,
+    "sleep_per_hour": 0.14,
+    "rest_per_hour": 0.07,
+    "work_speed_penalty": 0.35,
+    "joy_penalty": 30.0
+  },
   "day_kind_order": ["weekday", "weekend"],
   "weekend_weekday_index": 6,
   "day_kinds": {

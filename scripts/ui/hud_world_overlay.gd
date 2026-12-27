@@ -13,6 +13,8 @@ var _time: float = 0.0
 var _acc: float = 0.0
 var _font_cache: Font = null
 var _last_zoom: float = -1.0
+var _last_cam_sig: String = ""
+var _cam_boost_until: float = 0.0
 
 
 func _ready() -> void:
@@ -24,19 +26,22 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	_acc += delta
-	# Камера изменила зум — перерисовать один раз, даже если полосы стали невидимы.
+	# v17: застывшие маркеры при повороте/панораме/смене сектора. Отслеживаем полную
+	# сигнатуру камеры (азимут, наклон, зум, позиция, сектор) и бустим перерисовку до
+	# 30 Гц на 0.15 с после изменения — метки едут вместе с миром, но без 60 Гц.
 	if screen != null and screen._view3d != null:
-		var z: float = float(screen._view3d._zoom)
-		if absf(z - _last_zoom) > 0.01:
-			_last_zoom = z
-			queue_redraw()
+		var sig: String = _camera_sig()
+		if sig != _last_cam_sig:
+			_last_cam_sig = sig
+			_cam_boost_until = _time + 0.15
 	# Пульс обводки/рамка drag — 30 Гц; статичные полосы прогресса — 15 Гц (плавности
 	# достаточно, а нагрузка на 2D-перерисовку вдвое ниже).
 	# v16: контур выбранного здания статичен (без пульсации) → 15 Гц; 30 Гц нужны
 	# только для рамки drag и следования превью за курсором. Тяжёлых перерисовок нет.
 	var interval: float = 1.0 / 30.0
 	var preview_active: bool = screen != null and (String(screen._target_mode).begins_with("build_") or String(screen._target_mode) == "move_building")
-	if screen == null or (not screen._dragging and not preview_active):
+	var cam_moving: bool = _cam_boost_until > _time
+	if screen == null or (not screen._dragging and not preview_active and not cam_moving):
 		interval = 1.0 / 15.0
 	if _acc < interval:
 		return
@@ -49,6 +54,26 @@ func _settings() -> GameSettings:
 	if screen != null and screen.settings != null:
 		return screen.settings as GameSettings
 	return null
+
+
+## Сигнатура камеры/сектора: любое изменение → маркеры должны перерисоваться.
+func _camera_sig() -> String:
+	if screen == null or screen._view3d == null:
+		return ""
+	var v3 = screen._view3d
+	var cm: Variant = v3.get("_cam")
+	var cpos: Vector3 = (cm as Camera3D).position if cm is Camera3D else Vector3.ZERO
+	return "%s|%s|%s|%s|%s|%s" % [str(v3.get("_az")), str(v3.get("_elev")), str(v3.get("_zoom")), str(cpos), str(v3.get("_built_sid")), str(screen.sector_id)]
+
+
+## Видна ли клетка текущему игроку (туман войны economy-dev). Без API — всё видно.
+func _cell_visible(cell: Vector2i) -> bool:
+	if screen == null or screen.session == null:
+		return false
+	var w: WorldState = screen.session.world
+	if w.has_method("is_cell_visible"):
+		return bool(w.call("is_cell_visible", 1, screen.sector_id, cell))
+	return true
 
 
 func progress_enabled() -> bool:
@@ -82,12 +107,30 @@ func _needs_draw() -> bool:
 	var tm: String = String(screen._target_mode)
 	if (tm.begins_with("build_") or tm == "move_building") and screen._hover_cell.x >= 0:
 		return true
+	# v17: дикая природа (кусты/норы/зайцы) — ДО проверки progress/reveal: иначе при
+	# выключенных полосах/дальнем зуме маркеры не перерисовывались при повороте камеры.
+	# Только видимые клетки (туман войны).
+	var sector: Sector = world.get_sector(screen.sector_id)
+	if sector != null:
+		for c: SectorCell in sector.cells:
+			if c != null and c.resource == "berries" and _cell_visible(Vector2i(c.x, c.y)):
+				return true
+	for dn: Dictionary in world.dens_in_sector(screen.sector_id):
+		var dc_v: Variant = dn.get("cell", Vector2i(-1, -1))
+		if dc_v is Vector2i and _cell_visible(dc_v as Vector2i):
+			return true
+	for an: Dictionary in world.animals_in_sector(screen.sector_id):
+		var ac_v: Variant = an.get("cell", Vector2i(-1, -1))
+		if ac_v is Vector2i and _cell_visible(ac_v as Vector2i):
+			return true
 	# Полосы прогресса: только если включены в настройках и камера достаточно близко.
 	if not progress_enabled() or reveal_alpha() <= 0.01:
 		return false
 	for key: Variant in world.buildings.keys():
 		var b: Building = world.buildings[key] as Building
 		if b == null or b.sector_id != screen.sector_id:
+			continue
+		if not _cell_visible(b.cell):
 			continue
 		if not b.complete:
 			return true
@@ -97,14 +140,6 @@ func _needs_draw() -> bool:
 			return true
 		if b.recipe_id != "" and b.recipe_progress > 0.0:
 			return true
-	# Дикая природа (кусты/норы/зайцы) видна всегда — перерисовываем оверлей, пока она есть.
-	var sector: Sector = world.get_sector(screen.sector_id)
-	if sector != null:
-		for c: SectorCell in sector.cells:
-			if c.resource == "berries":
-				return true
-	if not world.dens_in_sector(screen.sector_id).is_empty() or not world.animals_in_sector(screen.sector_id).is_empty():
-		return true
 	return false
 
 
@@ -131,10 +166,12 @@ func _draw() -> void:
 	# 1) Полосы прогресса над зданиями.
 	if progress_on:
 		for key: Variant in world.buildings.keys():
-			var b: Building = world.buildings[key] as Building
-			if b == null or b.sector_id != screen.sector_id:
-				continue
-			_draw_building_progress(v3, world, b, zscale, alpha)
+				var b: Building = world.buildings[key] as Building
+				if b == null or b.sector_id != screen.sector_id:
+					continue
+				if not _cell_visible(b.cell):
+					continue
+				_draw_building_progress(v3, world, b, zscale, alpha)
 # 2) Обводка выбранного здания.
 	if screen._selected_building_id != 0:
 		var sel_b: Building = world.get_building(screen._selected_building_id)
@@ -147,12 +184,21 @@ func _draw() -> void:
 		_draw_drag_rect()
 
 
-func _progress_of(b: Building) -> Dictionary:
+func _progress_of(world: WorldState, b: Building) -> Dictionary:
 	# {"frac": float, "color": Color, "color2": Color} или пустой словарь.
 	# color/color2 — градиент заливки: стройка голубая, добыча/производство зелёные.
 	if not b.complete:
 		var need_c: float = maxf(b.work_required, 0.001)
-		var frac_c: float = clampf(b.work_done / need_c, 0.0, 1.0)
+		# v17: реальный прогресс стройки хранится в CONSTRUCT-задаче (building.work_done
+		# ядро выставляет только при завершении) — иначе полоса стояла на 0% до конца.
+		var done_c: float = b.work_done
+		if world != null:
+			for key: Variant in world.work_tasks.keys():
+				var tw: WorkTask = world.work_tasks[key] as WorkTask
+				if tw != null and tw.kind == WorkTask.CONSTRUCT and tw.building == b:
+					done_c = maxf(done_c, tw.work_done)
+					break
+		var frac_c: float = clampf(done_c / need_c, 0.0, 1.0)
 		return {"frac": frac_c, "color": Color("#c8a35a"), "color2": Color("#d9c08a")}
 	if b.exhausted:
 		return {}
@@ -175,7 +221,7 @@ func _grad_color(c1: Color, c2: Color, t: float, alpha: float) -> Color:
 
 
 func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float, alpha: float) -> void:
-	var info: Dictionary = _progress_of(b)
+	var info: Dictionary = _progress_of(world, b)
 	if info.is_empty():
 		return
 	var rect: Rect2 = v3.building_screen_rect(world, b)
@@ -357,6 +403,8 @@ func _draw_wildlife(v3, world: WorldState, zscale: float) -> void:
 	for c: SectorCell in sector.cells:
 		if c == null or c.resource != "berries":
 			continue
+		if not _cell_visible(Vector2i(c.x, c.y)):
+			continue
 		var pts: PackedVector2Array = v3.cell_hex_screen(world, sid, Vector2i(c.x, c.y))
 		if pts.size() < 6:
 			continue
@@ -369,6 +417,8 @@ func _draw_wildlife(v3, world: WorldState, zscale: float) -> void:
 	# 2) Норы зайцев.
 	for den: Dictionary in world.dens_in_sector(sid):
 		var dc: Vector2i = den.get("cell", Vector2i(-1, -1)) as Vector2i
+		if not _cell_visible(dc):
+			continue
 		var dpts: PackedVector2Array = v3.cell_hex_screen(world, sid, dc)
 		if dpts.size() < 6:
 			continue
@@ -382,6 +432,8 @@ func _draw_wildlife(v3, world: WorldState, zscale: float) -> void:
 		if float(animal.get("hp", 0.0)) <= 0.0:
 			continue
 		var ac: Vector2i = animal.get("cell", Vector2i(-1, -1)) as Vector2i
+		if not _cell_visible(ac):
+			continue
 		var apts: PackedVector2Array = v3.cell_hex_screen(world, sid, ac)
 		if apts.size() < 6:
 			continue
@@ -411,7 +463,7 @@ func _draw_wild_tag(pos: Vector2, text: String, col: Color, zscale: float) -> vo
 	if box.position.y < 30.0 or box.position.y > size.y - 6.0 or box.end.x < 0.0 or box.position.x > size.x:
 		return
 	draw_rect(box, Color(0.043, 0.035, 0.027, 0.76))
-	draw_rect(box, Color(1.0, 1.0, 1.0, 0.13), false, 1.0)
+	draw_rect(box, Color(Color("#c8a35a"), 0.34), false, 1.0)
 	draw_string(font, Vector2(box.position.x + 5.0, box.position.y + 12.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
@@ -421,8 +473,8 @@ func _draw_berry_bush(center: Vector2, r: float, amount: float, max_amount: floa
 	draw_circle(center + Vector2(0.0, r * 0.82), r * 0.86, Color(0.01, 0.02, 0.02, 0.28))
 	if depleted:
 		# Истощённый куст: бурые ветки без ягод.
-		var twig: Color = Color("#8a6a4d")
-		var dark: Color = Color("#5c4632")
+		var twig: Color = Color("#6e5238")
+		var dark: Color = Color("#3f3022")
 		draw_line(center + Vector2(0.0, r * 0.75), center + Vector2(0.0, -r * 0.55), dark, maxf(2.2, r * 0.24), true)
 		draw_line(center + Vector2(0.0, r * 0.2), center + Vector2(-r * 0.75, -r * 0.45), twig, maxf(1.8, r * 0.18), true)
 		draw_line(center + Vector2(0.0, r * 0.05), center + Vector2(r * 0.72, -r * 0.5), twig, maxf(1.8, r * 0.18), true)
@@ -431,11 +483,11 @@ func _draw_berry_bush(center: Vector2, r: float, amount: float, max_amount: floa
 		return
 	# Крона: несколько перекрывающихся кругов + тёмная обводка для читаемости на любом фоне.
 	for off: Vector2 in [Vector2(-r * 0.62, r * 0.05), Vector2(r * 0.62, r * 0.05), Vector2(0.0, -r * 0.45), Vector2(0.0, r * 0.35)]:
-		draw_circle(center + off, r * 0.84 + 1.2, Color(0.18, 0.21, 0.12, 0.9))
+		draw_circle(center + off, r * 0.84 + 1.2, Color(0.09, 0.11, 0.06, 0.95))
 	for off2: Vector2 in [Vector2(-r * 0.58, r * 0.08), Vector2(r * 0.58, r * 0.08), Vector2(0.0, -r * 0.42), Vector2(0.0, r * 0.32)]:
-		draw_circle(center + off2, r * 0.8, Color("#4a5632"))
+		draw_circle(center + off2, r * 0.8, Color("#2f3520"))
 	for off3: Vector2 in [Vector2(-r * 0.35, -r * 0.25), Vector2(r * 0.3, -r * 0.32), Vector2(-r * 0.1, r * 0.2)]:
-		draw_circle(center + off3, r * 0.42, Color("#6e7d49"))
+		draw_circle(center + off3, r * 0.42, Color("#444b2a"))
 	# Ягоды: чем больше запас, тем больше гроздей (от 2 до 7).
 	var frac: float = clampf(amount / maxf(max_amount, 1.0), 0.0, 1.0)
 	var count: int = clampi(2 + int(round(frac * 5.0)), 2, 7)
@@ -443,22 +495,22 @@ func _draw_berry_bush(center: Vector2, r: float, amount: float, max_amount: floa
 	for i: int in range(count):
 		var p: Vector2 = center + seeds[i] * r
 		draw_circle(p, r * 0.3 + 1.2, Color("#3a1f1a"))
-		draw_circle(p, r * 0.28, Color("#a8392f"))
-		draw_circle(p + Vector2(-r * 0.08, -r * 0.09), r * 0.1, Color("#d8b09a"))
+		draw_circle(p, r * 0.28, Color("#7e2a24"))
+		draw_circle(p + Vector2(-r * 0.08, -r * 0.09), r * 0.1, Color("#b8755a"))
 
 
 func _draw_den(center: Vector2, r: float, den: Dictionary, world: WorldState, sid: int) -> void:
 	# Тень и земляной холмик.
 	draw_circle(center + Vector2(0.0, r * 0.6), r * 1.25, Color(0.01, 0.02, 0.02, 0.3))
-	draw_circle(center, r * 1.18 + 1.5, Color("#2a1b11"))
-	draw_circle(center, r * 1.16, Color("#7b5a3d"))
-	draw_circle(center + Vector2(-r * 0.28, -r * 0.32), r * 0.72, Color("#95704d"))
+	draw_circle(center, r * 1.18 + 1.5, Color("#1c130d"))
+	draw_circle(center, r * 1.16, Color("#5a4230"))
+	draw_circle(center + Vector2(-r * 0.28, -r * 0.32), r * 0.72, Color("#6e5238"))
 	# Тёмный вход норы (смещён вниз, чтобы читался как лаз).
-	draw_circle(center + Vector2(0.0, r * 0.24), r * 0.68, Color("#2b1b12"))
+	draw_circle(center + Vector2(0.0, r * 0.24), r * 0.68, Color("#1a120d"))
 	draw_circle(center + Vector2(0.0, r * 0.36), r * 0.48, Color("#120c08"))
 	# Травинки по краю.
 	for dx: float in [-1.05, -0.75, 0.78, 1.05]:
-		draw_line(center + Vector2(dx * r, r * 0.45), center + Vector2(dx * r * 1.2, r * 0.05), Color("#8a9a5c"), maxf(1.4, r * 0.14), true)
+		draw_line(center + Vector2(dx * r, r * 0.45), center + Vector2(dx * r * 1.2, r * 0.05), Color("#5e6b3f"), maxf(1.4, r * 0.14), true)
 	# Индикатор кулдауна выпуска: маленькая точка (зелёная — заяц скоро, серая — лимит).
 	var hare_cfg: Dictionary = GameData.get_instance().wildlife.get("hare", {}) as Dictionary
 	var max_h: int = int(hare_cfg.get("max_per_sector", 5))
@@ -469,8 +521,8 @@ func _draw_den(center: Vector2, r: float, den: Dictionary, world: WorldState, si
 
 
 func _draw_hare(center: Vector2, r: float, hp: float, max_hp: float, fleeing: bool) -> void:
-	var body: Color = Color("#efe3c8") if not fleeing else Color("#e6d2ac")
-	var outline: Color = Color("#3b2a1b")
+	var body: Color = Color("#7a5e43") if not fleeing else Color("#8a6a48")
+	var outline: Color = Color("#1c1510")
 	draw_circle(center + Vector2(0.0, r * 0.95), r * 0.94, Color(0.01, 0.02, 0.02, 0.3))
 	# Уши (два вытянутых уха с розовой серединой).
 	for ex: float in [-0.35, 0.35]:
@@ -478,17 +530,17 @@ func _draw_hare(center: Vector2, r: float, hp: float, max_hp: float, fleeing: bo
 		var tip: Vector2 = center + Vector2((ex + (0.08 if ex > 0.0 else -0.08)) * r, -r * 1.65)
 		draw_line(base, tip, outline, maxf(4.0, r * 0.8), true)
 		draw_line(base, tip, body, maxf(2.4, r * 0.52), true)
-		draw_line(base + Vector2(0.0, -r * 0.12), tip + Vector2(0.0, r * 0.12), Color("#d6b5a0"), maxf(1.2, r * 0.24), true)
+		draw_line(base + Vector2(0.0, -r * 0.12), tip + Vector2(0.0, r * 0.12), Color("#6e4f3c"), maxf(1.2, r * 0.24), true)
 	# Тело, голова, хвост.
 	draw_circle(center + Vector2(0.0, r * 0.2), r * 0.92 + 1.6, outline)
 	draw_circle(center + Vector2(0.0, r * 0.2), r * 0.9, body)
 	draw_circle(center + Vector2(r * 0.62, -r * 0.12), r * 0.56 + 1.5, outline)
 	draw_circle(center + Vector2(r * 0.62, -r * 0.12), r * 0.54, body)
 	draw_circle(center + Vector2(-r * 0.84, r * 0.42), r * 0.34 + 1.2, outline)
-	draw_circle(center + Vector2(-r * 0.84, r * 0.42), r * 0.32, Color("#f6eedf"))
+	draw_circle(center + Vector2(-r * 0.84, r * 0.42), r * 0.32, Color("#9a8b70"))
 	# Глаз и носик.
 	draw_circle(center + Vector2(r * 0.82, -r * 0.2), maxf(1.2, r * 0.15), Color("#1c1510"))
-	draw_circle(center + Vector2(r * 1.08, r * 0.02), maxf(1.0, r * 0.1), Color("#c99a86"))
+	draw_circle(center + Vector2(r * 1.08, r * 0.02), maxf(1.0, r * 0.1), Color("#2a1b12"))
 	# Мини-полоска HP, если заяц ранен.
 	if hp < max_hp - 1e-6:
 		var bw: float = maxf(22.0, r * 3.2)

@@ -583,6 +583,7 @@ func _rebuild_colonists(units: Array[Unit]) -> void:
 		hb.add_theme_constant_override("separation", 8)
 		row_panel.add_child(hb)
 		var ph: Control = Control.new()
+		ph.clip_contents = true
 		ph.custom_minimum_size = Vector2(42, 46)
 		ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(ph)

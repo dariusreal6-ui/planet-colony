@@ -130,6 +130,7 @@ var _colonist_hp_label: Label = null
 var _colonist_hunger_bar: Control = null
 var _colonist_joy_bar: Control = null
 var _colonist_joy_label: Label = null
+var _colonist_fatigue_label: Label = null
 var _colonist_portrait: Control = null
 var _colonist_scroll: ScrollContainer = null
 var _view3d: ColonyView3D = null
@@ -184,6 +185,15 @@ var _resource_colors: Dictionary = {}
 
 ## Камера: смещение и масштаб (этап 4 — закладки камеры F2..F8).
 var _cam_pan: Vector2 = Vector2.ZERO
+## v17: 3D-панорама (смещение цели камеры в мировых XZ) и ПКМ-драг.
+var _pan3d: Vector2 = Vector2.ZERO
+var _pan_built_sid: int = -1
+var _rmb_down: bool = false
+var _rmb_dragging: bool = false
+var _rmb_start: Vector2 = Vector2.ZERO
+var _rmb_last: Vector2 = Vector2.ZERO
+var _sector_switch_guard_until: int = 0
+var _known_squads: Dictionary = {}
 var _zoom: float = 1.0
 
 ## Сетка приказов в углу экрана.
@@ -748,6 +758,9 @@ func _building_cells(b: Building) -> Array[Vector2i]:
 func _building_at_cell(cell: Vector2i) -> Building:
 	if session == null or cell.x < 0:
 		return null
+	# v17: скрытые туманом здания нельзя выбирать/кликать до обнаружения.
+	if not _cell_visible(cell):
+		return null
 	var sec: Sector = session.world.get_sector(sector_id)
 	if sec == null:
 		return null
@@ -1150,6 +1163,14 @@ func _build_colonist_panel() -> Control:
 	_colonist_joy_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_colonist_joy_bar.tooltip_text = "Радость: 100% — счастлив, 1% — несчастлив"
 	meters.add_child(_colonist_joy_bar)
+
+	# v17: усталость/недосып (sleep_debt 0..1): «Усталость: N% · −X% скорость работы, −Y настроение».
+	_colonist_fatigue_label = UiTheme.label("Усталость: —", 12, HudFx.C_DIM)
+	_colonist_fatigue_label.custom_minimum_size = Vector2(COLONIST_INNER_W, 0)
+	_colonist_fatigue_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_colonist_fatigue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_colonist_fatigue_label.tooltip_text = "Усталость растёт без сна и снижает скорость работы и настроение. Сон восстанавливает (8 ч сна с максимума до нуля). 0 ч сна допустимо, но копится усталость."
+	meters.add_child(_colonist_fatigue_label)
 
 	# Совместимость: старая полоса сытости остаётся (тест проверяет её value),
 	# но скрыта — в интерфейсе теперь коричневая полоса голода.
@@ -1806,6 +1827,7 @@ func _process(delta: float) -> void:
 	_update_build_preview()
 	_view3d.set_selected_building(session.world, _selected_building_id)
 	_sync_ground_highlight()
+	_apply_view_pan()
 	if Input.is_key_pressed(KEY_LEFT):
 		_view3d.rotate_yaw(-0.03)
 	elif Input.is_key_pressed(KEY_RIGHT):
@@ -1903,10 +1925,171 @@ func _pan_camera(delta: float) -> void:
 	var want: Vector2 = dir * speed
 	_cam_vel = _cam_vel.lerp(want, clampf(smooth * delta, 0.0, 1.0))
 	if _cam_vel.length() > 0.5:
-		_cam_pan += _cam_vel * delta
-		_clamp_pan()
+		if _view3d != null:
+			# v17: стрелки панорамят 3D-камеру (и могут увести в соседний сектор).
+			_pan_camera_by_pixels(_cam_vel * delta)
+		else:
+			_cam_pan += _cam_vel * delta
+			_clamp_pan()
 	else:
 		_cam_vel = Vector2.ZERO
+
+
+# ---------------------------------------------------------------- v17: ПКМ-панорама и переходы секторов
+
+## Максимальное смещение цели камеры от центра острова (мир. единицы).
+func _pan_limit() -> float:
+	if _view3d == null:
+		return 0.0
+	# Ограничиваем разумным радиусом обзора (не даём камере уйти далеко в пустоту).
+	return clampf(float(_view3d.get("_island_radius")) * 0.72, 2.0, 24.0)
+
+
+## Применить смещение _pan3d к ортографической камере (позиция + look_at).
+## Проекции/пикинг/2D-оверлей lighting считают через _cam, поэтому следуют за pan.
+func _apply_view_pan() -> void:
+	if _view3d == null or session == null:
+		return
+	var cam_v: Variant = _view3d.get("_cam")
+	if not (cam_v is Camera3D):
+		return
+	var built_sid: int = int(_view3d.get("_built_sid"))
+	if built_sid != sector_id:
+		return
+	if _pan_built_sid != built_sid:
+		# Сектор сменился другим путём (порталы/закладка/цикл) — pan сбрасываем.
+		_pan_built_sid = built_sid
+		_pan3d = Vector2.ZERO
+	var az: float = float(_view3d.get("_az"))
+	var elev: float = float(_view3d.get("_elev"))
+	var cam: Camera3D = cam_v as Camera3D
+	var base: Vector3 = Vector3(sin(az), 0.0, cos(az)) * (cos(elev) * 60.0) + Vector3(0.0, sin(elev) * 60.0, 0.0)
+	cam.position = base + Vector3(_pan3d.x, 0.0, _pan3d.y)
+	cam.look_at(Vector3(_pan3d.x, 0.6, _pan3d.y))
+
+
+## Сдвинуть цель камеры на delta_px пикселей (grab: карта следует за курсором).
+func _pan_camera_by_pixels(delta_px: Vector2) -> void:
+	if _view3d == null or session == null:
+		return
+	var z: float = maxf(float(_view3d.get("_zoom")), 1.0)
+	var vh: float = _grid.size.y if _grid != null and _grid.size.y > 1.0 else 720.0
+	var wpp: float = z / maxf(vh, 1.0)  # мировых единиц на пиксель
+	var az: float = float(_view3d.get("_az"))
+	var right: Vector2 = Vector2(cos(az), -sin(az))
+	var upg: Vector2 = Vector2(-sin(az), -cos(az))
+	_pan3d += (-right * delta_px.x + upg * delta_px.y) * wpp
+	_apply_pan_limits()
+
+
+## У края: если pan вышел за лимит — перейти в соседний сектор по доминирующей оси.
+func _apply_pan_limits() -> void:
+	if session == null or _view3d == null:
+		return
+	var lim: float = _pan_limit()
+	if absf(_pan3d.x) <= lim and absf(_pan3d.y) <= lim:
+		return
+	if Time.get_ticks_msec() < _sector_switch_guard_until:
+		_pan3d.x = clampf(_pan3d.x, -lim, lim)
+		_pan3d.y = clampf(_pan3d.y, -lim, lim)
+		return
+	var east: bool = absf(_pan3d.x) >= absf(_pan3d.y)
+	var dirv: Vector2i = Vector2i(1 if _pan3d.x > 0.0 else -1, 0) if east else Vector2i(0, 1 if _pan3d.y > 0.0 else -1)
+	var nid: int = _neighbor_in_direction(dirv)
+	if nid < 0:
+		_pan3d.x = clampf(_pan3d.x, -lim, lim)
+		_pan3d.y = clampf(_pan3d.y, -lim, lim)
+		return
+	_switch_sector_by_pan(nid, dirv, _pan3d.x, _pan3d.y)
+
+
+## Сосед в направлении панорамы: по sector.neighbors и grid_pos (столбцы×строки);
+## запасной вариант — совпадение grid_pos с целевой клеткой таблицы.
+func _neighbor_in_direction(dirv: Vector2i) -> int:
+	var sec: Sector = session.world.get_sector(sector_id)
+	if sec == null:
+		return -1
+	var best: int = -1
+	var best_score: float = -1e9
+	for nid_v: Variant in sec.neighbors:
+		var nid: int = int(nid_v)
+		var ns: Sector = session.world.get_sector(nid)
+		if ns == null:
+			continue
+		var d: Vector2i = ns.grid_pos - sec.grid_pos
+		# wrap-планеты: если сосед «через край», берём минимальную по модулю дельту.
+		var cols: int = maxi(1, int(session.world.planet.columns))
+		var rows: int = maxi(1, int(session.world.planet.rows))
+		if cols > 2 and absi(d.x) > cols / 2:
+			d.x = -signi(d.x) * (cols - absi(d.x))
+		if rows > 2 and absi(d.y) > rows / 2:
+			d.y = -signi(d.y) * (rows - absi(d.y))
+		var score: float = (float(d.x) * float(dirv.x) + float(d.y) * float(dirv.y)) if (dirv.x != 0) else (float(d.y) * float(dirv.y) + float(d.x) * float(dirv.x) * 0.0)
+		if dirv.x != 0:
+			score = float(d.x) * float(dirv.x) + float(d.y) * 0.05
+		else:
+			score = float(d.y) * float(dirv.y) + float(d.x) * 0.05
+		if score > best_score:
+			best_score = score
+			best = nid
+	if best >= 0 and best_score > 0.0:
+		return best
+	var target: Vector2i = sec.grid_pos + dirv
+	for s: Sector in session.world.planet.sectors:
+		if s != null and s.grid_pos == target:
+			return int(s.id)
+	return -1
+
+
+## Перейти в соседний сектор при панораме: камера появляется у противоположного края
+## (по оси перехода), другое смещение сохраняется; выделение/режимы/оверлеи — сброс.
+func _switch_sector_by_pan(nid: int, dirv: Vector2i, over_x: float, over_y: float) -> void:
+	var ns: Sector = session.world.get_sector(nid)
+	if ns == null:
+		return
+	var lim: float = _pan_limit()
+	# Другая ось — с запасом от края (иначе после смены сектора она сразу же
+	# пересекает ортогональную границу и камера «прыгает» по диагонали).
+	var other: float = clampf(over_y if dirv.x != 0 else over_x, -lim * 0.45, lim * 0.45)
+	# Новая позиция — у противоположного края, но не вплотную к границе (0.85),
+	# чтобы продолжение того же drag не переключило сектор обратно/по другой оси.
+	if dirv.x != 0:
+		_pan3d = Vector2(-float(dirv.x) * lim * 0.85, other)
+	else:
+		_pan3d = Vector2(other, -float(dirv.y) * lim * 0.85)
+	_set_target_mode("")
+	selection.clear()
+	_selected = Vector2i(-1, -1)
+	_selected_building_id = 0
+	_moving_building_id = 0
+	_pending_demolish_id = 0
+	_building_notice_text = ""
+	_building_notice_until = 0
+	_dragging = false
+	_hover_cell = Vector2i(-1, -1)
+	_hide_tile_tooltip()
+	_cam_pan = Vector2.ZERO
+	_cam_vel = Vector2.ZERO
+	sector_id = nid
+	_pan_built_sid = nid
+	_sector_switch_guard_until = Time.get_ticks_msec() + 260
+	if _view3d != null:
+		_view3d.clear_build_preview()
+		_view3d.rebuild(session, sector_id, data)
+		_view3d.set_selected_building(session.world, 0)
+	_ground_hl_key = ""
+	_apply_view_pan()
+	_update_hud()
+	_refresh_card_info()
+	_refresh_colonist_panel()
+	_refresh_building_actions()
+	_sync_building_menu()
+	_sync_ground_highlight()
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
+	if _health_overlay != null:
+		_health_overlay.queue_redraw()
+	_toast("Сектор %d" % (sector_id + 1))
 
 
 ## Не дать увести сектор за пределы экрана.
@@ -1926,6 +2109,7 @@ func _clamp_pan() -> void:
 
 func _update_hud() -> void:
 	_refresh_health_overlay_visibility()
+	_sync_auto_squads()
 	if _hud_label == null or session == null:
 		return
 	var w: WorldState = session.world
@@ -2026,6 +2210,7 @@ func _refresh_card_info() -> void:
 		return
 	if selection.is_empty():
 		_info_label.text = "Ничего не выбрано"
+		_info_label.tooltip_text = ""
 		return
 	# v16: выделен полный отряд → «Отряд №N · M/10 · HP hp/max».
 	var sq_sel: Variant = _selected_squad()
@@ -2036,6 +2221,7 @@ func _refresh_card_info() -> void:
 		var hp_max: int = int(round(float(hp_info.get("max_hp", 0.0))))
 		var combat_badge: String = "  •  бой" if _squad_in_combat(sq_sel) else ""
 		_info_label.text = "Отряд №%d · %d/%d · HP %d/%d%s" % [int(sq_sel.get("id")), mids.size(), 10, hp_cur, hp_max, combat_badge]
+		_info_label.tooltip_text = "Отряд: клик по участнику выбирает весь отряд; Ctrl+ЛКМ — один юнит; Shift — добавить/убрать. ПКМ: по врагу — атака, по земле — идти, по своему зданию — назначение."
 		return
 	var titles: Array[String] = []
 	for uid: int in selection.selected:
@@ -2058,6 +2244,30 @@ func _refresh_card_info() -> void:
 			group_badge = "  •  группа %d" % int(digit_v)
 			break
 	_info_label.text = "Выбрано: %d — %s%s%s" % [selection.count(), ", ".join(titles), sub, group_badge]
+	# v17: подсказка об автосборе/ручном сборе для 2..10 в одной клетке.
+	if _selection_group_cell().x >= 0:
+		_info_label.tooltip_text = "2–10 своих юнитов в одной клетке: ПКМ по своей клетке — собрать отряд сразу; постоять 5 с без приказа — отряд сформируется автоматически."
+	else:
+		_info_label.tooltip_text = ""
+
+
+## v17: усталость (sleep_debt 0..1) и её штрафы из Unit.fatigue_* (economy-dev).
+func _fatigue_pct(u: Unit) -> int:
+	if u == null or not _has_prop(u, "sleep_debt"):
+		return 0
+	return clampi(roundi(float(u.get("sleep_debt")) * 100.0), 0, 100)
+
+
+func _fatigue_speed_pct(u: Unit) -> int:
+	if u == null or not u.has_method("fatigue_work_mult"):
+		return 0
+	return clampi(roundi((1.0 - float(u.call("fatigue_work_mult", data))) * 100.0), 0, 100)
+
+
+func _fatigue_joy_pen(u: Unit) -> int:
+	if u == null or not u.has_method("fatigue_joy_penalty"):
+		return 0
+	return clampi(roundi(float(u.call("fatigue_joy_penalty", data))), 0, 100)
 
 
 # ---------------------------------------------------------------- Панель колониста (этап 2)
@@ -2099,6 +2309,9 @@ func _refresh_colonist_panel() -> void:
 			_colonist_joy_label.add_theme_color_override("font_color", Color("#c8a35a"))
 		if _colonist_joy_bar != null:
 			_colonist_joy_bar.value = 0.0
+		if _colonist_fatigue_label != null:
+			_colonist_fatigue_label.text = "Усталость: —"
+			_colonist_fatigue_label.add_theme_color_override("font_color", HudFx.C_DIM)
 		if _colonist_portrait != null:
 			_colonist_portrait.set_unit(null)
 		if _colonist_hp_bar != null:
@@ -2154,6 +2367,16 @@ func _refresh_colonist_panel() -> void:
 		_colonist_joy_label.add_theme_color_override("font_color", Color("#c8a35a"))
 	if _colonist_joy_bar != null:
 		_colonist_joy_bar.value = clampf(float(joy_value) / 100.0, 0.0, 1.0)
+	if _colonist_fatigue_label != null:
+		var f_pct: int = _fatigue_pct(u)
+		var f_spd: int = _fatigue_speed_pct(u)
+		var f_joy: int = _fatigue_joy_pen(u)
+		if f_pct <= 0:
+			_colonist_fatigue_label.text = "Усталость: 0%  ·  отдохнул"
+			_colonist_fatigue_label.add_theme_color_override("font_color", Color("#8a9a5c"))
+		else:
+			_colonist_fatigue_label.text = "Усталость: %d%%%s" % [f_pct, ("  ·  −%d%% скорость работы, −%d к настроению" % [f_spd, f_joy]) if (f_spd > 0 or f_joy > 0) else ""]
+			_colonist_fatigue_label.add_theme_color_override("font_color", Color("#d99a4e") if f_pct > 50 else Color("#c8a35a"))
 	_colonist_schedule.text = schedule_text(u)
 	var reason: String = _colonist_reason_text(u)
 	_colonist_reason.text = reason
@@ -2224,8 +2447,9 @@ func _refresh_schedule_editor(u: Unit) -> void:
 		elif not editable:
 			_schedule_hint.text = "Расписание чужого колониста доступно только для просмотра."
 		else:
-			_schedule_hint.text = "Клик по часу ставит блок «%s» сразу во все дни недели. Сон — не меньше %d ч в сутки." % [
-				data.schedule_block_title(_schedule_brush), data.min_sleep_hours_per_day()]
+			# v17: обязательного минимума сна нет (0 ч можно); без сна растёт усталость.
+			_schedule_hint.text = "Клик по часу ставит блок «%s» сразу во все дни недели. Сон не обязателен (можно 0 ч), но без сна растёт усталость: −скорость работы и настроение." % [
+				data.schedule_block_title(_schedule_brush)]
 
 
 ## Маленькая ячейка timetable-сетки: без отступов, с рамкой и скруглением.
@@ -2360,7 +2584,7 @@ func _edit_failure_text(reason: String) -> String:
 	if reason == "not_owner":
 		return "это чужой колонист."
 	if reason.begins_with("sleep_below_min"):
-		return "сон должен быть не меньше %d ч в сутки." % data.min_sleep_hours_per_day()
+		return "слишком мало сна по текущим правилам (сон можно ставить и 0 ч, но растёт усталость)."
 	if reason.begins_with("skill_too_low"):
 		return "навык ещё слишком низкий для этой работы."
 	if reason.begins_with("bad_priority"):
@@ -3327,6 +3551,11 @@ func _tile_lines_for(cell: Vector2i) -> Array[String]:
 	var c: SectorCell = sec.cell_at_vec(cell)
 	if c == null:
 		return lines
+	# v17: туман войны — скрытая клетка не раскрывает рельеф/ресурсы/юнитов/здания.
+	if not _cell_visible(cell):
+		if _cell_explored(cell):
+			return ["Туман войны: разведано ранее", "Сейчас вне радиуса обзора (4 гекса)"]
+		return ["Туман войны: нет обзора"]
 	var terrain_title: String = String(data.terrain_entry(c.terrain).get("title", c.terrain))
 	var biome_title: String = String(data.biome_entry(sec.biome).get("title", sec.biome))
 	var head: String = terrain_title
@@ -3379,6 +3608,14 @@ func _tile_lines_for(cell: Vector2i) -> Array[String]:
 		# Лимит 200 на клетку: показываем заполненность (работает и для 200 юнитов).
 		var cap_u: int = session.world.max_units_per_cell(data)
 		lines.append("В клетке: %d / %d" % [c.unit_ids.size(), cap_u])
+		# v17: усталость первого своего колониста в клетке (sleep_debt).
+		for uid_f: int in c.unit_ids:
+			var uf: Unit = session.world.units.get(uid_f, null) as Unit
+			if uf != null and uf.owner == LOCAL_PLAYER and uf.is_colonist() and not uf.is_dead():
+				var fp_t: int = _fatigue_pct(uf)
+				if fp_t > 0:
+					lines.append("Усталость: %d%% (−%d%% скорость работы, −%d настроение)" % [fp_t, _fatigue_speed_pct(uf), _fatigue_joy_pen(uf)])
+				break
 	lines.append(pass_txt)
 	return lines
 
@@ -3601,11 +3838,38 @@ func _on_grid_input(event: InputEvent) -> void:
 				_press_cell = _screen_to_cell(mb.position)
 			else:
 				_finish_left_press(mb.position, mb.shift_pressed, mb.ctrl_pressed)
-		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_smart_right_click(_screen_to_cell(mb.position))
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			# v17: ПКМ-драг = панорама (в т.ч. через край сектора); короткий клик без
+			# движения — прежний умный приказ (_smart_right_click на отпускании).
+			if mb.pressed:
+				_rmb_down = true
+				_rmb_dragging = false
+				_rmb_start = mb.position
+				_rmb_last = mb.position
+				_hide_tile_tooltip()
+			else:
+				var was_drag: bool = _rmb_dragging
+				_rmb_down = false
+				_rmb_dragging = false
+				if not was_drag:
+					_smart_right_click(_screen_to_cell(mb.position))
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		_hover_pos = mm.position
+		# v17: ПКМ-панорамирование: начинаем только после порога 7 px; при отпускании
+		# после drag приказ НЕ отдаётся. Захват карты: тянем вправо — камера идёт влево.
+		if _rmb_down and (mm.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0:
+			var rel: Vector2 = mm.position - _rmb_last
+			_rmb_last = mm.position
+			if not _rmb_dragging and _rmb_start.distance_to(mm.position) > 7.0:
+				_rmb_dragging = true
+				_hide_tile_tooltip()
+			if _rmb_dragging:
+				_pan_camera_by_pixels(rel)
+				_hover_cell = Vector2i(-1, -1)
+				if _dragging and _world_overlay != null:
+					_world_overlay.queue_redraw()
+				return
 		var prev_hover: Vector2i = _hover_cell
 		_hover_cell = _screen_to_cell(mm.position)
 		# v15: превью footprint стройки/переноса следует за курсором — перерисовать
@@ -3620,9 +3884,11 @@ func _on_grid_input(event: InputEvent) -> void:
 			if _dragging and _world_overlay != null:
 				_world_overlay.queue_redraw()
 		elif (mm.button_mask & MOUSE_BUTTON_MASK_MIDDLE) != 0:
-			_cam_pan += mm.relative
-		if _grid != null:
-			_grid.queue_redraw()
+			# СКМ: панорама 3D-камеры (как и раньше — тянем карту; орбита на СКМ-драг
+			# остаётся в GameCameraInput/камере, если включена).
+			_pan_camera_by_pixels(mm.relative)
+			if _grid != null:
+				_grid.queue_redraw()
 		if _dragging:
 			_hide_tile_tooltip()
 		else:
@@ -3877,6 +4143,9 @@ func _squad_in_combat(sq: Variant) -> bool:
 func _enemy_unit_at(cell: Vector2i) -> Unit:
 	if session == null or cell.x < 0:
 		return null
+	# v17: врагов в тумане нельзя наводить/атаковать (нет утечки).
+	if not _cell_visible(cell):
+		return null
 	var sec: Sector = session.world.get_sector(sector_id)
 	if sec == null:
 		return null
@@ -3907,6 +4176,39 @@ func _enqueue_squad_cmd(factory: String, args: Array) -> bool:
 func _toast(text_value: String) -> void:
 	if view_host != null and view_host.has_method("show_toast"):
 		view_host.show_toast(text_value, true, 2.6)
+
+
+# ---------------------------------------------------------------- v17: туман войны (economy-dev)
+
+## Видна ли клетка игроку сейчас (радиус 4 от своих юнитов/колоний/зданий).
+## Без API (до мержа) — всё видно, чтобы UI не ломался.
+func _cell_visible(cell: Vector2i) -> bool:
+	if session == null or cell.x < 0:
+		return false
+	var w: WorldState = session.world
+	if w.has_method("is_cell_visible"):
+		return bool(w.call("is_cell_visible", LOCAL_PLAYER, sector_id, cell))
+	return true
+
+
+func _cell_explored(cell: Vector2i) -> bool:
+	if session == null or cell.x < 0:
+		return false
+	var w: WorldState = session.world
+	if w.has_method("is_cell_explored"):
+		return bool(w.call("is_cell_explored", LOCAL_PLAYER, sector_id, cell))
+	return true
+
+
+func _sector_known(sid: int) -> bool:
+	if session == null:
+		return false
+	var w: WorldState = session.world
+	if w.has_method("is_sector_known"):
+		return bool(w.call("is_sector_known", LOCAL_PLAYER, sid))
+	if w.has_method("sector_explored"):
+		return bool(w.call("sector_explored", LOCAL_PLAYER, sid))
+	return true
 
 
 ## Нужна ли общая полоса HP: выбран полный отряд или есть свой отряд в бою в секторе.
@@ -3958,6 +4260,70 @@ func _try_form_squad(cell: Vector2i) -> bool:
 	return true
 
 
+## Общая клетка 2..10 выбранных своих живых юнитов (для подсказки об автосборе); иначе (-1,-1).
+func _selection_group_cell() -> Vector2i:
+	if session == null or selection == null:
+		return Vector2i(-1, -1)
+	var n: int = selection.count()
+	if n < 2 or n > 10:
+		return Vector2i(-1, -1)
+	var first: Unit = session.world.units.get(selection.selected[0], null) as Unit
+	if first == null or first.owner != LOCAL_PLAYER or first.sector_id != sector_id or first.is_dead():
+		return Vector2i(-1, -1)
+	var cell0: Vector2i = first.cell
+	for uid: int in selection.selected:
+		var u: Unit = session.world.units.get(uid, null) as Unit
+		if u == null or u.owner != LOCAL_PLAYER or u.is_dead() or u.sector_id != sector_id or u.cell != cell0:
+			return Vector2i(-1, -1)
+	return cell0
+
+
+## v17: автосбор combat-dev (5 с = 50 тиков) — ловим свежий `world.last_auto_squad`,
+## показываем toast и (если выделение пусто/уже содержит участников) выбираем отряд.
+func _sync_auto_squads() -> void:
+	if session == null or selection == null or session.world == null:
+		return
+	var raw: Variant = session.world.get("squads")
+	if not (raw is Dictionary):
+		return
+	var squads_d: Dictionary = raw as Dictionary
+	var last_v: Variant = session.world.get("last_auto_squad")
+	var last_d: Dictionary = last_v as Dictionary if last_v is Dictionary else {}
+	var last_id: int = int(last_d.get("squad_id", 0))
+	var last_tick: int = int(last_d.get("tick", -1))
+	for k: Variant in squads_d.keys():
+		var sq: Variant = squads_d[k]
+		if sq == null:
+			continue
+		var sid: int = int(sq.get("id"))
+		if _known_squads.has(sid):
+			continue
+		_known_squads[sid] = true
+		if int(sq.get("owner")) != LOCAL_PLAYER or int(sq.get("sector_id")) != sector_id:
+			continue
+		# Тост/автовыбор — только для свежего события автосбора (не для сейва/ручного FORM).
+		if sid != last_id or last_tick != session.world.tick:
+			continue
+		var mids: Array[int] = _squad_living_ids(sq)
+		if mids.is_empty():
+			continue
+		var subset: bool = true
+		for uid: int in mids:
+			if not selection.has_unit(uid):
+				subset = false
+				break
+		if selection.is_empty() or subset:
+			selection.select_units(mids)
+			_refresh_card_info()
+			_refresh_colonist_panel()
+			_refresh_building_actions()
+			_refresh_health_overlay_visibility()
+			if _world_overlay != null:
+				_world_overlay.queue_redraw()
+			_sync_building_menu()
+		_toast("Отряд №%d сформирован" % sid)
+
+
 ## ПКМ по клетке: умное действие для выделенных — добыча по ресурсу, иначе движение.
 func _smart_right_click(cell: Vector2i) -> void:
 	if cell.x < 0 or selection.is_empty():
@@ -3968,33 +4334,17 @@ func _smart_right_click(cell: Vector2i) -> void:
 	var c: SectorCell = sector.cell_at_vec(cell)
 	if c == null:
 		return
-	# v16: 2..10 выбранных в ОДНОЙ клетке (ПКМ по своей клетке) → собрать отряд.
+	# v17: приоритет ПКМ — СНАЧАЛА своё здание (стройка/рецепт), ресурс/охота/враг,
+	# и только ПОТОМ автосбор отряда на свободной клетке. Иначе 2..10 выбранных,
+	# стоящие на стройплощадке, собирались в отряд вместо ASSIGN_BUILD.
+	var visible_cell: bool = _cell_visible(cell)
 	var sel_sq: Variant = _selected_squad()
-	if sel_sq == null and _try_form_squad(cell):
-		return
-	# Выбран полный отряд: ПКМ по врагу → SQUAD_ATTACK; иначе обычные назначения
-	# (здание/ресурс/охота) для всех участников, а по земле — SQUAD_MOVE.
-	if sel_sq != null:
-		var enemy: Unit = _enemy_unit_at(cell)
-		if enemy != null:
-			if _enqueue_squad_cmd("make_squad_attack", [LOCAL_PLAYER, int(sel_sq.get("id")), int(enemy.id), Vector2i(-1, -1)]):
-				_toast("Отряд №%d атакует" % int(sel_sq.get("id")))
-			return
-		var animal_hit: bool = not session.world.animals_at(sector_id, cell).is_empty() and session.world.has_tech("hunting", LOCAL_PLAYER)
-		var own_b: Building = null
-		if c.occupant_kind == "building":
-			own_b = session.world.get_building(c.occupant_id)
-			if own_b != null:
-				var oc: Colony = session.world.get_colony(own_b.colony_id)
-				if oc == null or oc.owner != LOCAL_PLAYER:
-					own_b = null
-		if not animal_hit and own_b == null and c.resource == "":
-			# Чистая земля → отряд идёт целиком (строй/назначения не теряются).
-			if _enqueue_squad_cmd("make_squad_move", [LOCAL_PLAYER, int(sel_sq.get("id")), cell, false]):
-				_toast("Отряд №%d идёт" % int(sel_sq.get("id")))
-			return
-	# Этап D: ПКМ по своему зданию — осмысленный приказ, а не движение в занятую клетку.
-	if c.occupant_kind == "building":
+	var enemy: Unit = _enemy_unit_at(cell)
+	var animal_hit: bool = visible_cell and not session.world.animals_at(sector_id, cell).is_empty() and session.world.has_tech("hunting", LOCAL_PLAYER)
+	var has_building: bool = visible_cell and c.occupant_kind == "building"
+	# 1) Своё здание: недостроенное — ASSIGN_BUILD всем выбранным (в т.ч. отряду);
+	# готовое производственное — SET_RECIPE; прочее готовое — обычное движение/назначение.
+	if has_building:
 		var b: Building = session.world.get_building(c.occupant_id)
 		if b != null:
 			var owner_colony: Colony = session.world.get_colony(b.colony_id)
@@ -4002,21 +4352,39 @@ func _smart_right_click(cell: Vector2i) -> void:
 				return
 			if not b.complete:
 				session.commands.enqueue(Command.make_assign_build(LOCAL_PLAYER, selection.selected, b.id))
+				_toast("Назначены на стройку: %s" % String(data.building_entry(b.type_id).get("title", "здание")))
 				return
 			var rid: String = b.recipe_id
 			if rid == "":
 				rid = String(data.building_entry(b.type_id).get("default_recipe", ""))
 			if rid != "":
-				# Готовое производственное здание: выбранные работники начинают текущий рецепт.
 				session.commands.enqueue(Command.make_set_recipe(LOCAL_PLAYER, b.id, rid, selection.selected))
+				_toast("На работу: %s" % String(data.building_entry(b.type_id).get("title", "здание")))
 				return
-	# ПКМ по зайцу (после технологии «Охота») — ручная охота; иначе добыча/движение.
-	if not session.world.animals_at(sector_id, cell).is_empty() and session.world.has_tech("hunting", LOCAL_PLAYER):
+			# Готовый склад/ратуша/дом без рецепта — не автосбор; идём дальше (движение).
+	# 2) Видимый враг: для полного отряда — SQUAD_ATTACK.
+	if enemy != null and sel_sq != null:
+		if _enqueue_squad_cmd("make_squad_attack", [LOCAL_PLAYER, int(sel_sq.get("id")), int(enemy.id), Vector2i(-1, -1)]):
+			_toast("Отряд №%d атакует" % int(sel_sq.get("id")))
+		return
+	# 3) Видимая дичь/ресурс — существующие охота/добыча для всех выбранных.
+	if animal_hit:
 		_issue_hunt(cell, false)
-	elif c.resource != "":
+		return
+	if visible_cell and c.resource != "":
 		_issue_gather(cell, false)
-	else:
-		_issue_move(selection.selected, cell, "move", false)
+		return
+	# 4) Полный отряд по земле → SQUAD_MOVE.
+	if sel_sq != null:
+		if _enqueue_squad_cmd("make_squad_move", [LOCAL_PLAYER, int(sel_sq.get("id")), cell, false]):
+			_toast("Отряд №%d идёт" % int(sel_sq.get("id")))
+		return
+	# 5) Автосбор 2..10 только на свободной земле/своей клетке без здания, ресурса,
+	# дичи и врага; ПКМ по стройке/готовому зданию/ресурсу сюда не доходит.
+	if not has_building and not animal_hit and c.resource == "" and enemy == null:
+		if _try_form_squad(cell):
+			return
+	_issue_move(selection.selected, cell, "move", false)
 
 
 # ---------------------------------------------------------------- Приказы

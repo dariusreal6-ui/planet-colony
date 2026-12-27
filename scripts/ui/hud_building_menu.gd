@@ -989,6 +989,7 @@ func _rebuild_slots(b: Building, count: int) -> void:
 		role_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot_col.add_child(role_lbl)
 		var holder: Control = Control.new()
+		holder.clip_contents = true
 		holder.custom_minimum_size = Vector2(40, 46)
 		holder.size = Vector2(40, 46)
 		holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

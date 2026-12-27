@@ -22,6 +22,12 @@ var next_squad_id: int = 1
 ## v16: активные парные дуэли: id -> Dictionary (см. CombatSystem). Входят в state_hash и сейв.
 var duels: Dictionary = {}
 var next_duel_id: int = 1
+## v17: автосбор отряда. Сколько тиков подряд (при 10 тик/с) юниты должны простоять
+## без дела в одной клетке, чтобы автоматически собраться в отряд: 5 с = 50 тиков.
+const AUTO_SQUAD_TICKS: int = 50
+## Событие последнего автосбора (наблюдаемость для HUD/логов; НЕ входит в state_hash и сейв):
+## {squad_id, tick, sector_id, cell:[x,y], owner, member_ids:[...]}. Пусто до первого автосбора.
+var last_auto_squad: Dictionary = {}
 ## Дикая природа: животные id -> {id, species, sector_id, cell: Vector2i, den_id,
 ## state, hp, max_hp, timer, hop_timer}. Норы живут в Sector.dens (генерируются с картой).
 var animals: Dictionary = {}
@@ -220,6 +226,9 @@ func create_colony(owner: int, sector_id: int, cell: Vector2i) -> Colony:
 	sp.stock = c.stock  # один и тот же Dictionary
 	stockpiles[sp.id] = sp
 	c.stockpile_id = sp.id
+	# v17: колония разведывает свой сектор и светит радиус 4 вокруг себя.
+	mark_explored(owner, sector_id)
+	update_visibility(owner)
 	return c
 
 
@@ -587,6 +596,160 @@ func mark_explored(player_id: int, sector_id: int) -> void:
 	(explored[player_id] as Dictionary)[sector_id] = true
 
 
+# ---------------------------------------------------------------- v17: туман войны / видимость
+
+static var _visibility_ring_cache: Dictionary = {}
+
+
+## Axial-офсеты в пределах hex-расстояния radius (включая 0,0). Кэшируется.
+func _visibility_ring(radius: int) -> Array[Vector2i]:
+	if _visibility_ring_cache.has(radius):
+		return _visibility_ring_cache[radius] as Array[Vector2i]
+	var out: Array[Vector2i] = []
+	for dq: int in range(-radius, radius + 1):
+		for dr: int in range(-radius, radius + 1):
+			if maxi(absi(dq), maxi(absi(dr), absi(dq + dr))) <= radius:
+				out.append(Vector2i(dq, dr))
+	_visibility_ring_cache[radius] = out
+	return out
+
+
+func _mark_visible_radius(sector: Sector, center: Vector2i, radius: int, player_id: int) -> void:
+	if sector == null or radius < 0:
+		return
+	var c_ax: Vector2i = HexGrid.offset_to_axial(center.x, center.y)
+	for off: Vector2i in _visibility_ring(radius):
+		var pos: Vector2i = HexGrid.axial_to_offset(c_ax + off)
+		var c: SectorCell = sector.cell_at_vec(pos)
+		if c == null:
+			continue
+		if not c.visible_by.has(player_id):
+			c.visible_by.append(player_id)
+		if not c.explored_by.has(player_id):
+			c.explored_by.append(player_id)
+
+
+## v17: пересчитать ТЕКУЩУЮ видимость игрока по всем секторам.
+## Источники обзора (радиусы из config.visibility, по умолчанию 4 гекса по hex distance):
+##  - все живые юниты владельца;
+##  - колонии владельца (центр; лагерь виден, даже если все ушли);
+##  - здания колоний владельца (центр).
+## Клетки, попавшие в обзор, помечаются explored_by (память) и explored[player][sector].
+## Чужие владельцы клетки игроку не подсвечивают. Детерминировано, без RNG.
+func update_visibility(player_id: int, data: GameData = null) -> void:
+	if planet == null:
+		return
+	var d: GameData = data if data != null else GameData.get_instance()
+	var unit_radius: int = d.visibility_cfg("unit_radius", 4) if d != null else 4
+	var colony_radius: int = d.visibility_cfg("colony_radius", 4) if d != null else 4
+	var building_radius: int = d.visibility_cfg("building_radius", 4) if d != null else 4
+	# Снимаем прошлую текущую видимость этого игрока во всех секторах (память explored_by остаётся).
+	for s: Sector in planet.sectors:
+		for c: SectorCell in s.cells:
+			var idx: int = c.visible_by.find(player_id)
+			if idx >= 0:
+				c.visible_by.remove_at(idx)
+	var touched: Dictionary = {}
+	var uids: Array = units.keys()
+	uids.sort()
+	for key: Variant in uids:
+		var u: Unit = units[key] as Unit
+		if u == null or u.owner != player_id or u.is_dead():
+			continue
+		var us: Sector = get_sector(u.sector_id)
+		if us == null:
+			continue
+		_mark_visible_radius(us, u.cell, unit_radius, player_id)
+		touched[us.id] = true
+	var cids: Array = colonies.keys()
+	cids.sort()
+	for key2: Variant in cids:
+		var col: Colony = colonies[key2] as Colony
+		if col == null or col.owner != player_id:
+			continue
+		var cs: Sector = get_sector(col.sector_id)
+		if cs == null:
+			continue
+		_mark_visible_radius(cs, col.cell, colony_radius, player_id)
+		touched[cs.id] = true
+	var bids: Array = buildings.keys()
+	bids.sort()
+	for key3: Variant in bids:
+		var b: Building = buildings[key3] as Building
+		if b == null:
+			continue
+		var bc: Colony = get_colony(b.colony_id)
+		if bc == null or bc.owner != player_id:
+			continue
+		var bs: Sector = get_sector(b.sector_id)
+		if bs == null:
+			continue
+		_mark_visible_radius(bs, b.cell, building_radius, player_id)
+		touched[bs.id] = true
+	for sid: Variant in touched.keys():
+		mark_explored(player_id, int(sid))
+
+
+## v17: видна ли клетка игроку СЕЙЧАС (текущая видимость, visible_by).
+func is_cell_visible(player_id: int, sector_id: int, cell: Vector2i) -> bool:
+	var s: Sector = get_sector(sector_id)
+	if s == null:
+		return false
+	var c: SectorCell = s.cell_at_vec(cell)
+	return c != null and c.visible_by.has(player_id)
+
+
+## v17: разведана ли клетка игроком (память explored_by или текущая видимость).
+func is_cell_explored(player_id: int, sector_id: int, cell: Vector2i) -> bool:
+	var s: Sector = get_sector(sector_id)
+	if s == null:
+		return false
+	var c: SectorCell = s.cell_at_vec(cell)
+	if c == null:
+		return false
+	return c.explored_by.has(player_id) or c.visible_by.has(player_id)
+
+
+## v17: словарь видимых клеток игрока в секторе: {Vector2i: true}.
+func visible_cells(player_id: int, sector_id: int) -> Dictionary:
+	var out: Dictionary = {}
+	var s: Sector = get_sector(sector_id)
+	if s == null:
+		return out
+	for c: SectorCell in s.cells:
+		if c.visible_by.has(player_id):
+			out[Vector2i(c.x, c.y)] = true
+	return out
+
+
+## v17: разведан ли сектор игроком (для глобальной карты). Свой сектор — всегда да.
+func sector_explored(player_id: int, sector_id: int) -> bool:
+	return is_sector_known(player_id, sector_id)
+
+
+## v17: нормализовать видимость всех игроков (юниты/колонии/здания — источники).
+## Вызывается перед state_hash/сохранением, чтобы состояние было согласованным даже
+## после прямых мутаций units/buildings/colonies без тика симуляции.
+func normalize_visibility(data: GameData = null) -> void:
+	if planet == null:
+		return
+	var pids: Array[int] = []
+	for pid: int in player_ids:
+		if not pids.has(pid):
+			pids.append(pid)
+	for ckey: Variant in colonies.keys():
+		var col: Colony = colonies[ckey] as Colony
+		if col != null and not pids.has(col.owner):
+			pids.append(col.owner)
+	for ukey: Variant in units.keys():
+		var vu: Unit = units[ukey] as Unit
+		if vu != null and not pids.has(vu.owner):
+			pids.append(vu.owner)
+	pids.sort()
+	for pid2: int in pids:
+		update_visibility(pid2, data)
+
+
 ## Активен ли кулдаун грабежа у поселения на текущем тике.
 func loot_blocked(colony_id: int) -> bool:
 	return tick < int(loot_cooldowns.get(colony_id, -1))
@@ -679,6 +842,8 @@ func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = nul
 		u.satiety = float(data.needs_cfg("satiety").get("start", 1.0))
 	units[u.id] = u
 	c_pre.add_unit(u.id, max_units_per_cell(data))
+	# v17: спавн сразу обновляет текущую видимость владельца (радиус 4).
+	update_visibility(owner)
 	return u
 
 
@@ -800,6 +965,8 @@ func remove_unit(unit: Unit, drop_items: bool = true) -> void:
 					c.dropped_items.append(item_id)
 	unit.equipment = {"weapon": "", "armour": "", "tool": "", "headwear": "", "footwear": ""}
 	units.erase(unit.id)
+	# v17: ушедший юнит больше не светит (видимость пересчитывается).
+	update_visibility(unit.owner)
 
 
 func units_of(owner: int) -> Array[Unit]:
@@ -950,6 +1117,9 @@ func form_squad(owner_id: int, unit_ids: Array, squad_name: String = "") -> Squa
 		var u: Unit = units.get(uid1, null) as Unit
 		if u != null:
 			u.squad_id = s.id
+			# v17: участник отряда не копит таймер автосбора; после роспуска нужны новые 5 с.
+			u.idle_ticks = 0
+			u.idle_cell = u.cell
 	squads[s.id] = s
 	return s
 
@@ -967,6 +1137,9 @@ func detach_from_squad(unit_or_id: Variant) -> void:
 	if sid == 0:
 		return
 	u.squad_id = 0
+	# v17: вышедший из отряда (или распущенного) начинает 5-секундный отсчёт заново.
+	u.idle_ticks = 0
+	u.idle_cell = u.cell
 	var s: Squad = squads.get(sid, null) as Squad
 	if s == null:
 		return
@@ -991,6 +1164,8 @@ func _dissolve_squad(s: Squad) -> void:
 		var m: Unit = units.get(int(raw), null) as Unit
 		if m != null and m.squad_id == s.id:
 			m.squad_id = 0
+			m.idle_ticks = 0
+			m.idle_cell = m.cell
 	s.member_ids.clear()
 	s.leader_id = 0
 	squads.erase(s.id)
@@ -1083,6 +1258,115 @@ func _refresh_squad_order(s: Squad) -> void:
 		s.order_kind = ""
 		s.target_unit_id = 0
 		s.order_cell = Vector2i(-1, -1)
+
+
+# ---------------------------------------------------------------- v17: автосбор отряда (5 секунд стоянки)
+
+func auto_squad_ticks() -> int:
+	return AUTO_SQUAD_TICKS
+
+
+## Подходит ли юнит для автосбора: жив, не в отряде, не движется, не в бою, без патруля/
+## очереди приказов и с приказом ORDER_NONE или ORDER_HOLD (не спит/не работает).
+func auto_squad_eligible(u: Unit) -> bool:
+	if u == null or u.is_dead() or u.squad_id != 0 or u.in_combat:
+		return false
+	if u.owner <= 0:
+		return false
+	if u.is_moving():
+		return false
+	if not u.patrol_points.is_empty() or not u.order_queue.is_empty():
+		return false
+	if u.order_kind != Unit.ORDER_NONE and u.order_kind != Unit.ORDER_HOLD:
+		return false
+	return true
+
+
+## Есть ли в клетке (sector_id, cell) хотя бы один живой участник какого-либо отряда.
+## Пока в клетке стоит отряд, автосбор новых отрядов там не срабатывает (не дублируем/не смешиваем).
+func cell_has_squad(sector_id: int, cell: Vector2i) -> bool:
+	var ids: Array = squads.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var s: Squad = squads.get(key, null) as Squad
+		if s == null or s.sector_id != sector_id:
+			continue
+		for raw: Variant in s.member_ids:
+			var m: Unit = units.get(int(raw), null) as Unit
+			if m != null and not m.is_dead() and m.squad_id == s.id and m.sector_id == sector_id and m.cell == cell:
+				return true
+	return false
+
+
+## Один шаг таймера автосбора (вызывается SquadSystem в конце тика, после всех систем).
+## 1) обновляет idle_ticks/idle_cell каждого юнита; 2) в клетках, где нет отряда, при
+## наличии 2..10 подходящих юнитов одного владельца, КАЖДЫЙ из которых простоял >= 50 тиков,
+## создаёт отряд (лидер — минимальный id, первые 10 по id). Возвращает id созданных отрядов.
+func auto_squad_tick() -> Array[int]:
+	var formed: Array[int] = []
+	var groups: Dictionary = {}
+	var uids: Array = units.keys()
+	uids.sort()
+	for key: Variant in uids:
+		var u: Unit = units.get(key, null) as Unit
+		if u == null or u.is_dead():
+			continue
+		if not auto_squad_eligible(u):
+			u.idle_ticks = 0
+			continue
+		if u.idle_cell != u.cell:
+			u.idle_cell = u.cell
+			u.idle_ticks = 0
+		u.idle_ticks += 1
+		var gkey: String = "%d|%d|%d|%d" % [u.sector_id, u.cell.x, u.cell.y, u.owner]
+		var g: Dictionary = groups.get(gkey, {}) as Dictionary
+		if g.is_empty():
+			g = {"sector_id": u.sector_id, "cell": u.cell, "owner": u.owner, "ids": []}
+			groups[gkey] = g
+		(g["ids"] as Array).append(u.id)
+	var gkeys: Array = groups.keys()
+	gkeys.sort()
+	for gk: Variant in gkeys:
+		var grp: Dictionary = groups[gk] as Dictionary
+		var all_ids: Array = grp["ids"] as Array  # уже по возрастанию id (units.keys() отсортированы)
+		if all_ids.size() < 2:
+			continue
+		var sector_id: int = int(grp["sector_id"])
+		var cell: Vector2i = grp["cell"] as Vector2i
+		var owner: int = int(grp["owner"])
+		if cell_has_squad(sector_id, cell):
+			continue
+		var chosen: Array[int] = []
+		for raw: Variant in all_ids:
+			if chosen.size() >= 10:
+				break
+			chosen.append(int(raw))
+		if chosen.size() < 2:
+			continue
+		var ready: bool = true
+		for uid2: int in chosen:
+			var cu: Unit = units.get(uid2, null) as Unit
+			if cu == null or cu.idle_ticks < AUTO_SQUAD_TICKS:
+				ready = false
+				break
+		if not ready:
+			continue
+		var s: Squad = form_squad(owner, chosen, "")
+		s.auto_formed = true
+		# Сброс таймеров у всех кандидатов клетки (включая не вошедших в первые 10).
+		for raw2: Variant in all_ids:
+			var cu2: Unit = units.get(int(raw2), null) as Unit
+			if cu2 != null:
+				cu2.idle_ticks = 0
+				cu2.idle_cell = cu2.cell
+		refresh_all_squad_orders()
+		last_auto_squad = {
+			"squad_id": s.id, "tick": tick, "sector_id": sector_id,
+			"cell": [cell.x, cell.y], "owner": owner,
+			"member_ids": Array(s.member_ids),
+		}
+		formed.append(s.id)
+	return formed
 
 
 ## v16: отступление из боя (STOP / новый MOVE / TRAVEL): убрать юнитов из ростеров дуэлей.
@@ -1331,15 +1615,15 @@ func player_state_hash(player_id: int) -> int:
 		var xp: Dictionary = {}
 		for k: Variant in u.skill_xp.keys():
 			xp[String(k)] = float(u.skill_xp[k])
-		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d squad=%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d carry=%s:%d/%d travel=%d:%d hides=%d cd=%.4f" % [
+		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d squad=%d idle=%d:%d:%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d carry=%s:%d/%d travel=%d:%d hides=%d cd=%.4f debt=%.4f" % [
 			u.id, u.sector_id, u.cell.x, u.cell.y, u.owner, u.hp, u.satiety,
 			canonical(sk), canonical(xp), canonical(u.equipment), u.order_kind,
 			"%d:%d" % [u.order_cell.x, u.order_cell.y], 1 if u.in_combat else 0,
-			u.squad_id,
+			u.squad_id, u.idle_ticks, u.idle_cell.x, u.idle_cell.y,
 			u.order_job, u.order_skill,
 			"%s|%s|%d" % [u.name, u.gender, u.age], canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities),
 			1 if u.auto_order else 0, u.carry_type, u.carry_amount, u.carry_capacity, u.travel_target_sector, u.travel_target_cell.x,
-			u.hunt_hides_pending, u.hunt_cooldown])
+			u.hunt_hides_pending, u.hunt_cooldown, u.sleep_debt])
 		lines.append("u_origin %d origin=%s traits=%s tp=%d" % [
 			u.id, u.origin_id, ",".join(PackedStringArray(u.traits)), u.trait_points])
 	# v16: отряды игрока (порядок участников важен для ротации в бою).
@@ -1352,9 +1636,10 @@ func player_state_hash(player_id: int) -> int:
 		var mem_parts: PackedStringArray = PackedStringArray()
 		for raw_mid: Variant in s.member_ids:
 			mem_parts.append(str(int(raw_mid)))
-		lines.append("squad %d owner=%d sector=%d leader=%d cell=%d:%d members=%s name=%s order=%s at=%d:%d target=%d in_combat=%d" % [
+		lines.append("squad %d owner=%d sector=%d leader=%d cell=%d:%d members=%s name=%s order=%s at=%d:%d target=%d in_combat=%d auto=%d" % [
 			s.id, s.owner, s.sector_id, s.leader_id, s.cell.x, s.cell.y, ",".join(mem_parts), s.name,
-			s.order_kind, s.order_cell.x, s.order_cell.y, s.target_unit_id, 1 if s.in_combat else 0])
+			s.order_kind, s.order_cell.x, s.order_cell.y, s.target_unit_id, 1 if s.in_combat else 0,
+			1 if s.auto_formed else 0])
 	for sp: Stockpile in stockpiles_of(player_id):
 		lines.append("stockpile %d colony=%d %s" % [sp.id, sp.colony_id, canonical(sp.stock)])
 	for key: Variant in colonies.keys():
@@ -1384,6 +1669,8 @@ func player_state_hash(player_id: int) -> int:
 ## экипировка, здоровье), склады/колонии/здания/технологии по player_id, очередь команд.
 func state_hash() -> int:
 	var lines: Array[String] = []
+	# v17: видимость/память нормализуются перед хешированием (детерминированно от состояния).
+	normalize_visibility()
 	lines.append("seed=%d" % (planet.seed_value if planet != null else 0))
 	lines.append("tick=%d" % tick)
 	lines.append("clock=%s" % canonical({"speed": clock.speed, "paused": clock.paused}))
@@ -1415,10 +1702,11 @@ func state_hash() -> int:
 	uids.sort()
 	for key: Variant in uids:
 		var u: Unit = units[key]
-		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f joy=%.4f type=%s squad=%d in_combat=%d carry=%s:%d hides=%d hunt_cd=%.4f" % [
+		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f joy=%.4f type=%s squad=%d in_combat=%d idle=%d:%d:%d carry=%s:%d hides=%d hunt_cd=%.4f debt=%.4f" % [
 			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.joy, u.type_id,
 			u.squad_id, 1 if u.in_combat else 0,
-			u.carry_type, u.carry_amount, u.hunt_hides_pending, u.hunt_cooldown])
+			u.idle_ticks, u.idle_cell.x, u.idle_cell.y,
+			u.carry_type, u.carry_amount, u.hunt_hides_pending, u.hunt_cooldown, u.sleep_debt])
 		lines.append("unit_extra %d prof=%s|%s|%d sched=%s week=%s prio=%s" % [
 			u.id, u.name, u.gender, u.age, canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities)])
 		lines.append("unit_origin %d origin=%s traits=%s tp=%d" % [
@@ -1433,9 +1721,10 @@ func state_hash() -> int:
 		var mem_parts: PackedStringArray = PackedStringArray()
 		for raw_mid: Variant in s.member_ids:
 			mem_parts.append(str(int(raw_mid)))
-		lines.append("squad %d owner=%d sector=%d leader=%d cell=%d:%d members=%s name=%s order=%s at=%d:%d target=%d in_combat=%d" % [
+		lines.append("squad %d owner=%d sector=%d leader=%d cell=%d:%d members=%s name=%s order=%s at=%d:%d target=%d in_combat=%d auto=%d" % [
 			s.id, s.owner, s.sector_id, s.leader_id, s.cell.x, s.cell.y, ",".join(mem_parts), s.name,
-			s.order_kind, s.order_cell.x, s.order_cell.y, s.target_unit_id, 1 if s.in_combat else 0])
+			s.order_kind, s.order_cell.x, s.order_cell.y, s.target_unit_id, 1 if s.in_combat else 0,
+			1 if s.auto_formed else 0])
 	var duel_keys: Array = duels.keys()
 	duel_keys.sort()
 	for key: Variant in duel_keys:
@@ -1469,6 +1758,25 @@ func state_hash() -> int:
 			if bool((explored[key] as Dictionary)[sid]):
 				parts.append(str(int(sid)))
 		lines.append("explored %d %s" % [int(key), ",".join(parts)])
+	# v17: туман войны — текущая видимость и память клеток (входят в state_hash).
+	if planet != null:
+		var vis_sectors: Array[Sector] = planet.sectors.duplicate()
+		vis_sectors.sort_custom(func(a: Sector, b: Sector) -> bool: return a.id < b.id)
+		for vs: Sector in vis_sectors:
+			for vc: SectorCell in vs.cells:
+				if vc.visible_by.is_empty() and vc.explored_by.is_empty():
+					continue
+				var vids: Array = vc.visible_by.duplicate()
+				vids.sort()
+				var eids: Array = vc.explored_by.duplicate()
+				eids.sort()
+				var vp: PackedStringArray = PackedStringArray()
+				for vi: Variant in vids:
+					vp.append(str(int(vi)))
+				var ep: PackedStringArray = PackedStringArray()
+				for ei: Variant in eids:
+					ep.append(str(int(ei)))
+				lines.append("vis %d %d:%d v=%s e=%s" % [vs.id, vc.x, vc.y, ",".join(vp), ",".join(ep)])
 	var cd_ids: Array = loot_cooldowns.keys()
 	cd_ids.sort()
 	for key: Variant in cd_ids:

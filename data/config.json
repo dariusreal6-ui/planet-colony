@@ -33,6 +33,11 @@
     "max_units_per_cell": 10,
     "max_units_per_sector": 200
   },
+  "visibility": {
+    "unit_radius": 4,
+    "colony_radius": 4,
+    "building_radius": 4
+  },
   "generation": {
     "water_level": 0.26,
     "hill_level": 0.56,

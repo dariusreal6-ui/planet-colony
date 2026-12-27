@@ -450,6 +450,7 @@ static func _test_wood_axe_and_pickaxe_cycle() -> bool:
 	t.check(float(workshop.storage.get("wood_axe", 0.0)) >= 1.0 - 1e-6, "выпуск топора учтён в storage мастерской")
 	t.near(worker.woodcut_mult(data), 1.25, 1e-9, "wood_axe даёт woodcut_mult 1.25")
 	worker.satiety = 1.0
+	worker.sleep_debt = 0.0
 	t.near(float(worker.stats(data).get("work_speed", 0.0)), 1.0, 1e-6, "топор не меняет общий work_speed (только рубка)")
 	t.near(float(worker.stats(data).get("armor", 0.0)), 0.0, 1e-6, "топор не даёт брони")
 
@@ -477,6 +478,7 @@ static func _test_wood_axe_and_pickaxe_cycle() -> bool:
 	t.equal(worker.item_in_slot("tool"), "pickaxe", "кирка в слоте tool")
 	t.near(col.stock_of("pickaxe"), 0.0, 1e-6, "надетая кирка списана со склада")
 	worker.satiety = 1.0
+	worker.sleep_debt = 0.0
 	t.near(float(worker.stats(data).get("work_speed", 0.0)), 1.15, 1e-6, "кирка: work_speed 1.0 -> 1.15 (+15%)")
 	t.near(worker.woodcut_mult(data), 1.0, 1e-9, "без топора woodcut_mult = 1.0")
 	return t.finish()
@@ -515,6 +517,7 @@ static func _test_boots_and_helmets() -> bool:
 	t.near(c1.stock_of("leather"), 8.0, 1e-6, "сапоги списали 2 кожи")
 	t.near(c1.stock_of("planks"), 9.0, 1e-6, "сапоги списали 1 доску")
 	shoemaker.satiety = 1.0
+	shoemaker.sleep_debt = 0.0
 	t.near(float(shoemaker.stats(data).get("armor", 0.0)), 1.0, 1e-6, "сапоги дают +1 брони")
 	t.near(float(shoemaker.stats(data).get("work_speed", 0.0)), 1.10, 1e-5, "сапоги дают +10% к скорости работы (1.0 -> 1.10)")
 
@@ -556,6 +559,7 @@ static func _test_boots_and_helmets() -> bool:
 	t.near(c2.stock_of("planks"), 5.0, 1e-6, "шахтёрский шлем списал 1 доску")
 	t.near(c2.stock_of("iron_ingot"), 6.0, 1e-6, "шахтёрский шлем не требует слитков")
 	smith.satiety = 1.0
+	smith.sleep_debt = 0.0
 	t.near(float(smith.stats(data).get("armor", 0.0)), 1.0, 1e-6, "шахтёрский шлем: +1 брони")
 	t.near(float(smith.stats(data).get("work_speed", 0.0)), 1.05, 1e-5, "шахтёрский шлем: +5% к работе (1.0 -> 1.05)")
 
@@ -579,6 +583,7 @@ static func _test_boots_and_helmets() -> bool:
 	t.equal(smith.item_in_slot("headwear"), "iron_helmet", "железный шлем в слоте headwear")
 	t.near(c2.stock_of("iron_helmet"), 0.0, 1e-6, "надетый железный шлем списан со склада")
 	smith.satiety = 1.0
+	smith.sleep_debt = 0.0
 	t.near(float(smith.stats(data).get("armor", 0.0)), 2.0, 1e-6, "железный шлем: броня 2 (вместо 1 у шахтёрского)")
 	t.near(float(smith.stats(data).get("work_speed", 0.0)), 1.0, 1e-6, "железный шлем не даёт work_speed")
 	return t.finish()

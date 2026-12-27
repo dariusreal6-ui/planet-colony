@@ -35,39 +35,39 @@ const RES_LABEL_FRONT_OFFSET: float = 0.49
 
 ## Тона хвои для трёх ярусов деревьев (нижний тёмный → светлая макушка).
 const TREE_TONES: Array = [
-	{"dark": Color("1f4529"), "mid": Color("295a31"), "top": Color("3b7339")},
-	{"dark": Color("21492a"), "mid": Color("2d6031"), "top": Color("40793b")},
-	{"dark": Color("1d4127"), "mid": Color("275432"), "top": Color("356d38")},
-]
-const ROCK_TONES: Array[Color] = [Color("7f8088"), Color("74767d")]
+	{"dark": Color("111f17"), "mid": Color("192b1e"), "top": Color("263a28")},
+	{"dark": Color("14231a"), "mid": Color("1d3022"), "top": Color("2a3f2b")},
+	{"dark": Color("0f1e18"), "mid": Color("172920"), "top": Color("223629")},
+	]
+const ROCK_TONES: Array[Color] = [Color("54585e"), Color("484c52")]
 ## Явные визуальные образы рудных гексов: порода + цветные кристаллы/вкрапления +
 ## подпись, чтобы железо/металлы/уголь нельзя было спутать с обычной землёй.
 static var RESOURCE_LOOKS: Dictionary = {
 	"iron": {
-		"title": "Железо", "label_title": "Железо", "rock": Color("68605d"),
-		"gem": Color("b9562f"), "gem_hi": Color("e88a58"),
-		"label": Color("ffc49c"), "label_outline": Color("28130b"),
-		"gems": 4, "tall": 0.92, "rough": 0.42, "metal": 0.35,
+		"title": "Железо", "label_title": "Железо", "rock": Color("40332d"),
+		"gem": Color("6e3926"), "gem_hi": Color("a85a38"),
+		"label": Color("ead8b6"), "label_outline": Color("1a130d"),
+		"gems": 4, "tall": 0.92, "rough": 0.38, "metal": 0.52,
 	},
 	"metal": {
 		# На плите — короткое «Металл»: длинное «Металлы» не влезало в безопасную
 		# ширину гекса; HUD/подсказки по-прежнему используют title «Металлы».
-		"title": "Металлы", "label_title": "Металл", "rock": Color("7a756c"),
-		"gem": Color("e6b23a"), "gem_hi": Color("ffe284"),
-		"label": Color("ffe58a"), "label_outline": Color("2a1c05"),
-		"gems": 3, "tall": 1.12, "rough": 0.3, "metal": 0.6,
+		"title": "Металлы", "label_title": "Металл", "rock": Color("4a463d"),
+		"gem": Color("8f7a3f"), "gem_hi": Color("c4ab62"),
+		"label": Color("ead9b0"), "label_outline": Color("1a130d"),
+		"gems": 3, "tall": 1.12, "rough": 0.28, "metal": 0.72,
 	},
 	"coal": {
-		"title": "Уголь", "label_title": "Уголь", "rock": Color("3b3a3d"),
-		"gem": Color("15171c"), "gem_hi": Color("4d5563"),
-		"label": Color("d6ddec"), "label_outline": Color("05080e"),
-		"gems": 5, "tall": 0.72, "rough": 0.26, "metal": 0.3,
+		"title": "Уголь", "label_title": "Уголь", "rock": Color("222326"),
+		"gem": Color("0d0e11"), "gem_hi": Color("3b4048"),
+		"label": Color("d8d1c0"), "label_outline": Color("080605"),
+		"gems": 5, "tall": 0.72, "rough": 0.22, "metal": 0.42,
 	},
 	"gold": {
-		"title": "Золото", "label_title": "Золото", "rock": Color("6e6652"),
-		"gem": Color("f0c63c"), "gem_hi": Color("fff0a0"),
-		"label": Color("ffe98a"), "label_outline": Color("2c2208"),
-		"gems": 4, "tall": 0.95, "rough": 0.24, "metal": 0.72,
+		"title": "Золото", "label_title": "Золото", "rock": Color("463d2c"),
+		"gem": Color("a47c30"), "gem_hi": Color("d9b35a"),
+		"label": Color("ecd49a"), "label_outline": Color("1a130d"),
+		"gems": 4, "tall": 0.95, "rough": 0.22, "metal": 0.78,
 	},
 }
 
@@ -105,6 +105,17 @@ var _ground_hl: MeshInstance3D = null
 var _ground_hl_key: String = ""
 var _ground_hl_kind: String = ""
 var _ground_hl_mat: StandardMaterial3D = null
+## v17: 3D-туман войны — один ArrayMesh на видимые сектора (плотный для
+## неразведанных, полупрозрачный для разведанных-не-видимых). Пересборка только
+## при смене видимости/сектора; видимые клетки не закрываются.
+var _fog_mesh: MeshInstance3D = null
+var _fog_mat: StandardMaterial3D = null
+var _fog_key: String = ""
+var _fog_states: Dictionary = {}     # "sid:x:y" -> 0 hidden / 1 explored-memory / 2 visible
+var _fog_summary: Dictionary = {}
+var _fog_dirty: bool = false
+var _fog_enabled: bool = true
+var _fog_last_ms: int = 0
 var _building_ring: MeshInstance3D = null
 ## Этап R: плавающие подписи прогресса 1–100% над зданиями (building_id -> Label3D).
 var _progress_labels: Dictionary = {}
@@ -304,6 +315,20 @@ func _ready() -> void:
 	_ground_hl_mat.disable_fog = true
 	_ground_hl_mat.render_priority = 2
 	_ground_hl.material_override = _ground_hl_mat
+	_fog_mesh = MeshInstance3D.new()
+	_fog_mesh.name = "FogOfWar"
+	_fog_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fog_mesh.visible = false
+	add_child(_fog_mesh)
+	_fog_mat = StandardMaterial3D.new()
+	_fog_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_fog_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_fog_mat.vertex_color_use_as_albedo = true
+	_fog_mat.vertex_color_is_srgb = true
+	_fog_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_fog_mat.disable_fog = true
+	_fog_mat.render_priority = 0
+	_fog_mesh.material_override = _fog_mat
 	_ensure_cursor_and_input()
 
 
@@ -398,6 +423,14 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_den_nodes.clear()
 	_footprint_info.clear()
 	clear_ground_highlight()
+	_fog_key = ""
+	_fog_states.clear()
+	_fog_summary.clear()
+	_fog_last_ms = 0
+	_fog_dirty = false
+	if _fog_mesh != null:
+		_fog_mesh.visible = false
+		_fog_mesh.mesh = null
 	var n_island: int = 0
 	var acc: Vector3 = Vector3.ZERO
 	for y: int in range(sector.height):
@@ -453,8 +486,10 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_place_camera()
 	if _atmosphere != null:
 		_atmosphere.set_world(_mid, _island_radius, _land_tiles)
+	_sync_fog(session.world, sid)
 	_struct_sig = Vector3i(-1, -1, -1)
 	_sync_structures(session.world, sid)
+	_apply_fog_visibility(session.world)
 
 func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData, cell_sid: int = -1) -> void:
 	var h: float = _column_h_at(x, y, c, data)
@@ -530,7 +565,7 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 		var tone: int = int(floor(v * 3.0)) % TREE_TONES.size()
 		var trunk := MeshInstance3D.new()
 		trunk.mesh = _res_tree_trunk()
-		trunk.material_override = _res_mat("trunk", Color("5b4226"), 0.95)
+		trunk.material_override = _res_mat("trunk", Color("3d2c1c"), 0.95)
 		trunk.position.y = 0.15
 		g.add_child(trunk)
 		var tone_d: Dictionary = TREE_TONES[tone] as Dictionary
@@ -576,14 +611,14 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 		if c.terrain.find("hill") >= 0 or c.terrain.find("mountain") >= 0:
 			var snow := MeshInstance3D.new()
 			snow.mesh = _res_snow_mesh()
-			snow.material_override = _res_mat("snow", Color("eef2f6"), 0.8)
+			snow.material_override = _res_mat("snow", Color("aeb6b9"), 0.8)
 			snow.position = Vector3(0.0, 0.4, 0.0)
 			g.add_child(snow)
 	else:
 		# Прочие ресурсы — золотая жила (октаэдр-стиль: приплюснутый золотой кристалл).
 		var nugget := MeshInstance3D.new()
 		nugget.mesh = _res_gold_mesh()
-		nugget.material_override = _res_mat("gold", Color("d9a43c"), 0.35, 0.55)
+		nugget.material_override = _res_mat("gold", Color("bd933a"), 0.4, 0.6)
 		nugget.position.y = 0.16
 		g.add_child(nugget)
 	g.position = Vector3(w.x, top_y, w.z)
@@ -669,11 +704,11 @@ func _sync_resource_visuals(world: WorldState) -> void:
 	for wk: String in _wood_vis.keys():
 		var wg: Node3D = (_wood_vis[wk] as Dictionary).get("group") as Node3D
 		if wg != null and is_instance_valid(wg):
-			wg.visible = not _building_cells.has(wk)
+			wg.visible = not _building_cells.has(wk) and _fog_allows_resource(wk)
 	for bk: String in _berry_vis.keys():
 		var bg2: Node3D = (_berry_vis[bk] as Dictionary).get("group") as Node3D
 		if bg2 != null and is_instance_valid(bg2):
-			bg2.visible = not _building_cells.has(bk)
+			bg2.visible = not _building_cells.has(bk) and _fog_allows_resource(bk)
 
 
 ## Нора: low-poly холмик с тёмным входом; вход повёрнут к камере.
@@ -730,7 +765,11 @@ func _sync_wildlife(world: WorldState, sid: int, delta: float) -> void:
 			var hop: float = absf(sin(t * (6.0 if fleeing else 3.3) + float(aid) * 1.7))
 			node.position = Vector3(curp.x, ty + PlanetTiles.CAP_TOP_OFFSET + 0.015 + hop * (0.10 if fleeing else 0.055), curp.y)
 			node.rotation = Vector3(-0.10 * hop, _az + 0.35 + float(aid) * 0.7, 0.0)
-			node.scale = Vector3(0.9, 0.9, 0.9)
+			node.scale = Vector3(1.12, 1.12, 1.12)
+			node.set_meta("fog_sid", vsid)
+			node.set_meta("fog_cell", acell)
+			# Зайцы — только на видимых клетках (в памяти/неразведанном скрыты).
+			node.visible = _fog_cell_now_visible(vsid, acell)
 	var dead: Array = []
 	for id: Variant in _animal_nodes.keys():
 		if not seen.has(id):
@@ -929,6 +968,226 @@ func _orient_resource_labels() -> void:
 ## Актуальная видимость надписей: настройка + не занята ли клетка рудником
 ## (occupant_kind == "building"/"unit") + не истощён ли ресурс. Вызывается из
 ## _sync_structures (каждый кадр, но это лишь 40–50 Label3D) и из сеттера.
+## ---------------------------------------------------------------- v17: 3D-туман войны
+## Публичный API для HUD/тестов/harness.
+func set_fog_visible(flag: bool) -> void:
+	_fog_enabled = flag
+	_fog_key = ""
+	_fog_dirty = true
+	_fog_last_ms = 0
+
+
+## Принудительно пересчитать туман (после ручного update_visibility/телепорта в harness).
+func refresh_fog() -> void:
+	_fog_key = ""
+	_fog_last_ms = 0
+
+
+func get_fog_summary() -> Dictionary:
+	var out: Dictionary = _fog_summary.duplicate()
+	out["enabled"] = _fog_enabled
+	out["fog_mesh"] = _fog_mesh != null and _fog_mesh.visible
+	out["fog_surface"] = _fog_mesh.mesh != null if _fog_mesh != null else false
+	out["sector_id"] = _built_sid
+	return out
+
+
+func get_fog_state(cell: Vector2i) -> int:
+	return int(_fog_states.get("%d:%d:%d" % [_built_sid, cell.x, cell.y], 2))
+
+
+func _fog_allows_resource(key: String) -> bool:
+	if not _fog_enabled:
+		return true
+	return int(_fog_states.get(key, 2)) == 2
+
+
+func _fog_cell_now_visible(p_sid: int, cell: Vector2i) -> bool:
+	if not _fog_enabled:
+		return true
+	return int(_fog_states.get("%d:%d:%d" % [p_sid, cell.x, cell.y], 2)) == 2
+
+
+## Пересчитать видимость текущего сектора и соседей (клеточно), собрать один
+## ArrayMesh-туман (плотный для неразведанных, полупрозрачный для памяти).
+## Дёшево: не чаще ~20 Гц и только при изменении сигнатуры видимости.
+func _sync_fog(world: WorldState, sid: int) -> void:
+	if _fog_mesh == null or world == null or _pick_sector == null:
+		return
+	var now: int = Time.get_ticks_msec()
+	# Скан видимости — не чаще ~8 Гц: при 1355 клетках чаще дорого, а задержка
+	# 0.12 c визуально незаметна. Меш пересобирается только при смене сигнатуры.
+	if _fog_key != "" and now - _fog_last_ms < 120:
+		return
+	_fog_last_ms = now
+	var sec: Sector = world.get_sector(sid)
+	if sec == null:
+		return
+	var lp: int = 1
+	# Свои юниты/колонии/здания видны всегда (страховка поверх API видимости).
+	var own: Dictionary = {}
+	var cids: Array = world.colonies.keys()
+	for cid: Variant in cids:
+		var col: Colony = world.colonies[cid] as Colony
+		if col == null or col.owner != lp:
+			continue
+		own["%d:%d:%d" % [col.sector_id, col.cell.x, col.cell.y]] = true
+		for b: Building in col.buildings:
+			for bc: Vector2i in b.footprint_cells():
+				own["%d:%d:%d" % [b.sector_id, bc.x, bc.y]] = true
+	var uids: Array = world.units.keys()
+	for uid: Variant in uids:
+		var u: Unit = world.units[uid] as Unit
+		if u == null or u.owner != lp or u.is_dead():
+			continue
+		own["%d:%d:%d" % [u.sector_id, u.cell.x, u.cell.y]] = true
+		if u.is_moving():
+			var nc: Vector2i = u.next_cell()
+			own["%d:%d:%d" % [u.sector_id, nc.x, nc.y]] = true
+	var sectors: Array[int] = [sid]
+	for nb: int in sec.neighbors:
+		sectors.append(nb)
+	var states: Dictionary = {}
+	var sig: String = ""
+	var vis_cnt: int = 0
+	var mem_cnt: int = 0
+	var hid_cnt: int = 0
+	var total_cur: int = 0
+	for vsid: int in sectors:
+		var vs: Sector = world.get_sector(vsid)
+		if vs == null:
+			continue
+		for y: int in range(vs.height):
+			for x: int in range(vs.width):
+				if not _in_island(vs, x, y):
+					continue
+				var c: SectorCell = vs.cell_at(x, y)
+				if c == null:
+					continue
+				var k: String = "%d:%d:%d" % [vsid, x, y]
+				var st: int = 2
+				# Прямые поля SectorCell (visible_by/explored_by) — без вызовов
+				# is_cell_visible/is_cell_explored на каждую клетку: в разы дешевле.
+				if _fog_enabled and not own.has(k):
+					if c.visible_by.has(lp):
+						st = 2
+					elif c.explored_by.has(lp):
+						st = 1
+					else:
+						st = 0
+				states[k] = st
+				sig += str(st)
+				if vsid == sid:
+					total_cur += 1
+					if st == 2:
+						vis_cnt += 1
+					elif st == 1:
+						mem_cnt += 1
+					else:
+						hid_cnt += 1
+	var new_key: String = "%d|%s|%s" % [sid, str(_fog_enabled), sig]
+	if new_key == _fog_key:
+		return
+	_fog_key = new_key
+	_fog_states = states
+	_fog_summary = {
+		"sector_id": sid, "visible": vis_cnt, "explored": mem_cnt, "hidden": hid_cnt,
+		"total": total_cur, "fog_cells": total_cur - vis_cnt,
+	}
+	_build_fog_mesh(world, states)
+	_fog_dirty = true
+
+
+func _build_fog_mesh(world: WorldState, states: Dictionary) -> void:
+	var n_fog: int = 0
+	for kk: String in states.keys():
+		if int(states[kk]) < 2:
+			n_fog += 1
+	if n_fog == 0:
+		_fog_mesh.mesh = null
+		_fog_mesh.visible = false
+		return
+	var verts: PackedVector3Array = PackedVector3Array()
+	var cols: PackedColorArray = PackedColorArray()
+	var idx: PackedInt32Array = PackedInt32Array()
+	var angs: Array[float] = [PI * 0.5, PI * 5.0 / 6.0, PI * 7.0 / 6.0, PI * 3.0 / 2.0, PI * 11.0 / 6.0, PI / 6.0]
+	var col_dense: Color = Color(0.018, 0.024, 0.030, 0.95)
+	var col_mem: Color = Color(0.040, 0.052, 0.060, 0.60)
+	for kk2: String in states.keys():
+		var st: int = int(states[kk2])
+		if st >= 2:
+			continue
+		var kp: PackedStringArray = kk2.split(":")
+		var vsid: int = int(kp[0])
+		var x: int = int(kp[1])
+		var y: int = int(kp[2])
+		var vs: Sector = world.get_sector(vsid)
+		if vs == null:
+			continue
+		var shift: Vector3 = _sector_shift(world, vsid)
+		var wp: Vector3 = _world_of(float(x), float(y)) - _mid + shift
+		var top_y: float = _column_h(vs, x, y, _built_data) * STEP
+		# Плоскость чуть выше рельефа и травы; объекты на !visible скрыты, поэтому
+		# ничего не торчит сквозь туман. Без свечения/магии — холодный уголь.
+		var py: float = top_y + 0.24
+		var col: Color = col_dense if st == 0 else col_mem
+		var ci: int = verts.size()
+		verts.append(Vector3(wp.x, py, wp.z))
+		cols.append(col)
+		for ai: int in range(6):
+			verts.append(Vector3(wp.x + cos(angs[ai]) * 1.006, py, wp.z + sin(angs[ai]) * 1.006))
+			cols.append(col)
+		for ai2: int in range(6):
+			idx.append(ci)
+			idx.append(ci + 1 + ai2)
+			idx.append(ci + 1 + (ai2 + 1) % 6)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_fog_mesh.mesh = mesh
+	_fog_mesh.visible = true
+
+
+## Применить видимость к 3D-объектам: на невидимых клетках скрываем ресурсы/лес/
+## ягоды/норы/зайцев/вражеские здания/подписи; свои здания/юниты видны всегда.
+func _apply_fog_visibility(world: WorldState) -> void:
+	for rk: String in _res_groups.keys():
+		var rg: Node3D = _res_groups[rk] as Node3D
+		if rg != null and is_instance_valid(rg):
+			rg.visible = not _building_cells.has(rk) and _fog_allows_resource(rk)
+	for dk: String in _den_nodes.keys():
+		var dn: Node3D = _den_nodes[dk] as Node3D
+		if dn != null and is_instance_valid(dn):
+			dn.visible = not _building_cells.has(dk) and _fog_allows_resource(dk)
+	for wk: String in _wood_vis.keys():
+		var wg: Node3D = (_wood_vis[wk] as Dictionary).get("group") as Node3D
+		if wg != null and is_instance_valid(wg):
+			wg.visible = not _building_cells.has(wk) and _fog_allows_resource(wk)
+	for bk: String in _berry_vis.keys():
+		var bg: Node3D = (_berry_vis[bk] as Dictionary).get("group") as Node3D
+		if bg != null and is_instance_valid(bg):
+			bg.visible = not _building_cells.has(bk) and _fog_allows_resource(bk)
+	for aid: Variant in _animal_nodes.keys():
+		var an: Node3D = _animal_nodes[aid] as Node3D
+		if an != null and is_instance_valid(an):
+			var asid: int = int(an.get_meta("fog_sid", _built_sid))
+			var acell: Vector2i = an.get_meta("fog_cell", Vector2i(-1, -1)) as Vector2i
+			an.visible = _fog_cell_now_visible(asid, acell)
+	for ch: Node in _struct_root.get_children():
+		if not ch.has_meta("fog_owner") or not ch.has_meta("model"):
+			continue
+		var ok: bool = int(ch.get_meta("fog_owner")) == 1
+		if not ok:
+			ok = _fog_cell_now_visible(int(ch.get_meta("fog_sid", _built_sid)), ch.get_meta("fog_cell", Vector2i(-1, -1)) as Vector2i)
+		(ch as Node3D).visible = ok
+	_update_progress_labels(world)
+	_refresh_resource_labels(world)
+
+
 func _refresh_resource_labels(world: WorldState = null) -> void:
 	for lbl: Label3D in _resource_labels:
 		if lbl == null or not is_instance_valid(lbl):
@@ -940,7 +1199,7 @@ func _refresh_resource_labels(world: WorldState = null) -> void:
 			if parts.size() == 3:
 				var sec: Sector = world.get_sector(int(parts[0]))
 				var cell: SectorCell = sec.cell_at(int(parts[1]), int(parts[2])) if sec != null else null
-				if cell == null or cell.occupant_kind == "building" or _building_cells.has(key) or cell.resource == "" or cell.amount <= 0.0:
+				if cell == null or cell.occupant_kind == "building" or _building_cells.has(key) or cell.resource == "" or cell.amount <= 0.0 or not _fog_cell_now_visible(int(parts[0]), Vector2i(int(parts[1]), int(parts[2]))):
 					vis = false
 		if lbl.visible != vis:
 			lbl.visible = vis
@@ -1210,15 +1469,15 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 	for rk: String in _res_groups.keys():
 		var rg: Node3D = _res_groups[rk] as Node3D
 		if rg != null and is_instance_valid(rg):
-			var hide_r: bool = _building_cells.has(rk)
-			if rg.visible == hide_r:
-				rg.visible = not hide_r
+			var show_r: bool = not _building_cells.has(rk) and _fog_allows_resource(rk)
+			if rg.visible != show_r:
+				rg.visible = show_r
 	for dk: String in _den_nodes.keys():
 		var dn: Node3D = _den_nodes[dk] as Node3D
 		if dn != null and is_instance_valid(dn):
-			var hide_d: bool = _building_cells.has(dk)
-			if dn.visible == hide_d:
-				dn.visible = not hide_d
+			var show_d: bool = not _building_cells.has(dk) and _fog_allows_resource(dk)
+			if dn.visible != show_d:
+				dn.visible = show_d
 	# Надписи руд исчезают, когда на гексе стоит здание (в т.ч. рудник) или
 	# ресурс истощён; при снятии/восстановлении — возвращаются.
 	_refresh_resource_labels(world)
@@ -1247,6 +1506,11 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 				cells.append(b.cell)
 			var wrap: Node3D = _compose_footprint_building(world, cs, b.sector_id, b.type_id, cells, b.cell, b.complete, b.exhausted, false)
 			_struct_root.add_child(wrap)
+			var b_owner: int = col.owner
+			wrap.set_meta("fog_owner", b_owner)
+			wrap.set_meta("fog_sid", b.sector_id)
+			wrap.set_meta("fog_cell", b.cell)
+			wrap.visible = b_owner == 1 or _fog_cell_now_visible(b.sector_id, b.cell)
 			var bm: Node3D = wrap.get_meta("model", null) as Node3D
 			if bm != null:
 				_collect_struct_fx(bm)
@@ -1265,6 +1529,9 @@ func _sync_structures(world: WorldState, sid: int) -> void:
 			lbl.modulate = Color("ffe28a")
 			lbl.render_priority = 8
 			lbl.position = Vector3(cw.x, base_y + ColonyArt.label_lift(b.type_id) * scf, cw.z)
+			lbl.set_meta("fog_owner", b_owner)
+			lbl.set_meta("fog_sid", b.sector_id)
+			lbl.set_meta("fog_cell", b.cell)
 			_struct_root.add_child(lbl)
 			_progress_labels[b.id] = lbl
 	_update_progress_labels(world)
@@ -1450,6 +1717,9 @@ func _update_progress_labels(world: WorldState) -> void:
 		if b == null:
 			lbl.visible = false
 			continue
+		if int(lbl.get_meta("fog_owner", 1)) != 1 and not _fog_cell_now_visible(int(lbl.get_meta("fog_sid", _built_sid)), lbl.get_meta("fog_cell", Vector2i(-1, -1)) as Vector2i):
+			lbl.visible = false
+			continue
 		if not b.complete:
 			var pct_c: int = clampi(int(round(b.work_done / maxf(b.work_required, 0.001) * 100.0)), 1, 100)
 			lbl.visible = true
@@ -1547,6 +1817,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 	if sector == null:
 		return
 	_pick_sector = sector
+	_sync_fog(world, sid)
 	# Сначала здания/метки (и карта клеток зданий), затем фигурки: колонист,
 	# стоящий в руднике или у ратуши, сразу получает визуальный сдвиг ко входу.
 	_sync_structures(world, sid)
@@ -1593,6 +1864,9 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 			ring_idx += 1
 	_sel_ring.visible = ring_idx > 0
 	_apply_crowd_proxies()
+	if _fog_dirty:
+		_apply_fog_visibility(world)
+		_fog_dirty = false
 
 
 ## Кольцо номер index: первое уже создано в _ready, остальные — его копии для группы.
@@ -1629,33 +1903,46 @@ func _place_unit(node: Node3D, u: Unit, screen, sector: Sector, delta: float) ->
 		var off_b: Vector3 = _unit_cell_offset(u.sector_id, nc)
 		var h1: float = _column_h(us, nc.x, nc.y, _built_data)
 		target = Vector3(lerpf(wa.x + off_a.x, wb.x + off_b.x, frac), lerpf(h0, h1, frac) * STEP, lerpf(wa.z + off_a.z, wb.z + off_b.z, frac))
-	# До 200 колонистов на клетке: детерминированная спираль «золотого угла» в
-	# пределах радиуса 0.64 (внутри апотемы гекса 0.866), а не одно кольцо.
-	# При большой толпе фигурки чуть уменьшаются (до 0.64), чтобы читались
-	# индивидуально; выбор/кольца/HP-полосы HUD используют симуляционные позиции.
+	# v17: стабильный слот юнита в клетке. Для обычной клетки (≤10, лимит v16)
+	# смещение считается ТОЛЬКО из u.id и не зависит от порядка unit_ids/числа
+	# соседей — приказ/вход/выход соседа больше не «отбрасывает» фигурку.
+	# При >10 (только harness/тесты) — прежняя спираль по индексу; при >24
+	# детальные модели скрываются в пользу лёгких «плащей».
 	var here: SectorCell = us.cell_at_vec(u.cell)
+	var n_here: int = here.unit_ids.size() if here != null else 0
 	var crowd_scale: float = 1.0
-	if here != null and here.unit_ids.size() > 1:
-		var n_here: int = here.unit_ids.size()
-		var slot: int = here.unit_ids.find(u.id)
-		if slot < 0:
-			slot = int(absi(u.id)) % n_here
-		var sfrac: float = (float(slot) + 0.5) / float(n_here)
-		var rad: float = 0.64 * sqrt(sfrac)
-		var ang: float = float(slot) * 2.39996323 + float(absi(u.id) % 7) * 0.11
-		target.x += cos(ang) * rad
-		target.z += sin(ang) * rad
-		crowd_scale = lerpf(1.0, 0.70, clampf((float(n_here) - 8.0) / 192.0, 0.0, 1.0))
+	if n_here > 1:
+		if n_here <= 10:
+			var hsh: float = fposmod(sin(float(u.id) * 12.9898 + 4.1414) * 43758.5453, 1.0)
+			var ang0: float = fposmod(float(u.id) * 2.39996323 + hsh * 0.9, TAU)
+			var rad0: float = 0.18 + 0.24 * hsh
+			target.x += cos(ang0) * rad0
+			target.z += sin(ang0) * rad0
+		else:
+			var slot: int = here.unit_ids.find(u.id)
+			if slot < 0:
+				slot = int(absi(u.id)) % n_here
+			var sfrac: float = (float(slot) + 0.5) / float(n_here)
+			var rad: float = 0.64 * sqrt(sfrac)
+			var ang: float = float(slot) * 2.39996323 + float(absi(u.id) % 7) * 0.11
+			target.x += cos(ang) * rad
+			target.z += sin(ang) * rad
+			crowd_scale = lerpf(1.0, 0.70, clampf((float(n_here) - 8.0) / 192.0, 0.0, 1.0))
 	node.scale = Vector3.ONE * crowd_scale
-	var crowded: bool = here != null and here.unit_ids.size() > 24
+	var crowded: bool = n_here > 24
 	var detailed_ok: bool = (not crowded) or _selected_ids.has(u.id)
-	node.visible = detailed_ok
+	var unit_fog_ok: bool = true
+	if world_ref != null and u.owner != 1:
+		unit_fog_ok = _fog_cell_now_visible(u.sector_id, u.cell)
+	node.visible = detailed_ok and unit_fog_ok
 	var key: int = u.id
 	var cur: Vector3 = target
 	if _disp_pos.has(key):
 		cur = (_disp_pos[key] as Vector3).lerp(target, clampf(delta * 7.0, 0.0, 1.0))
 	_disp_pos[key] = cur
 	node.position = cur
+	if not unit_fog_ok:
+		return
 	# Внешность по основной роли/приоритету + экипировке. Пересобираем только при
 	# смене роли/экипировки (обычно один раз), а не каждый кадр.
 	var quick_index: int = -1

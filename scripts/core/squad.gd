@@ -28,6 +28,8 @@ var order_cell: Vector2i = Vector2i(-1, -1)
 var target_unit_id: int = 0
 ## Отряд участвует в дуэли (любой из участников, включая резерв).
 var in_combat: bool = false
+## v17: true — отряд создан автоматическим сбором (5 с стоянки), false — ручной FORM_SQUAD.
+var auto_formed: bool = false
 
 
 func size() -> int:
@@ -52,6 +54,7 @@ func to_dict() -> Dictionary:
 		"order_cell": [order_cell.x, order_cell.y],
 		"target_unit_id": target_unit_id,
 		"in_combat": in_combat,
+		"auto_formed": auto_formed,
 	}
 
 
@@ -73,3 +76,4 @@ func from_dict(d: Dictionary) -> void:
 		order_cell = Vector2i(int(oc[0]), int(oc[1]))
 	target_unit_id = int(d.get("target_unit_id", 0))
 	in_combat = bool(d.get("in_combat", false))
+	auto_formed = bool(d.get("auto_formed", false))

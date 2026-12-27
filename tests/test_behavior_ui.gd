@@ -89,12 +89,11 @@ static func _test_panel_controls(tree: SceneTree) -> bool:
 	t.check(screen._colonist_edit_message.text.find("Сохранено") >= 0, "замена второго часа сна принята")
 	screen._on_schedule_hour_pressed(2)
 	session.step_ticks(data.input_delay())
-	t.equal(u.schedule_block_at(Unit.DAY_KIND_WEEKDAY, 2), Unit.BLOCK_SLEEP, "третий час сна убрать нельзя (6 -> 5 < 6) — расписание прежнее")
-	t.equal(String(session.commands.last_result.get("reason", "")).begins_with("sleep_below_min"), true, "причина отказа — sleep_below_min")
+	# v17: обязательного минимума сна нет — третий час тоже можно заменить работой (6 -> 5).
+	t.equal(u.schedule_block_at(Unit.DAY_KIND_WEEKDAY, 2), Unit.BLOCK_WORK, "третий час сна можно убрать (6 -> 5): минимум сна отключён")
+	t.check(not String(session.commands.last_result.get("reason", "")).begins_with("sleep_below_min"), "reason не sleep_below_min")
 	screen._refresh_colonist_panel()
-	t.check(screen._colonist_edit_message.text.find("Не применено") >= 0, "панель показывает отказ")
-	t.check(screen._colonist_edit_message.text.find("сон должен быть не меньше") >= 0 and screen._colonist_edit_message.text.find("6") >= 0, "отказ объясняет минимум сна (6 ч)")
-	t.near(screen._colonist_edit_message.get_theme_color("font_color").r, UiTheme.WARN.r, 0.01, "отказ выделен предупреждающим цветом")
+	t.check(screen._colonist_edit_message.text.find("Сохранено") >= 0, "замена третьего часа сна принята и подтверждена")
 
 	# --- Работы: приоритет через кнопку ---
 	screen._on_colonist_tab_pressed(GameScreen.COLONIST_MODE_WORK)
