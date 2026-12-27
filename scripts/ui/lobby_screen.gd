@@ -1,5 +1,8 @@
 class_name LobbyScreen
 extends Control
+
+## Локатор автозагрузки Net (preload: работает и там, где autoload-имя/class_name не резолвятся).
+const NetRefHelper = preload("res://scripts/net/net_ref.gd")
 ## Экран лобби кооператива: слоты игроков, выбор фракций, готовность и старт.
 ## Читает LobbyState (модель из scripts/net) и меняет её через методы модели —
 ## LobbyState уже готов к тому, чтобы эта же модель пришла по сети на этапе 7.
@@ -7,6 +10,10 @@ extends Control
 signal back_pressed
 signal start_requested
 signal add_bot_requested
+## Сетевой режим (этап 7): изменения готовности/фракции уходят хосту запросом,
+## а не меняют локальную модель напрямую. В локальном режиме сигналы не используются.
+signal ready_requested(ready: bool)
+signal faction_requested(faction: String)
 
 const SLOT_HEIGHT: int = 56
 
@@ -14,6 +21,8 @@ var lobby: LobbyState = null
 var data: GameData = null
 ## Id локального игрока: только он может менять свою фракцию и готовность.
 var local_player_id: int = 0
+## true — лобби синхронизируется по сети (хост авторитетен, клиент ждёт хоста).
+var network_mode: bool = false
 
 var _title: Label = null
 var _subtitle: Label = null
@@ -22,12 +31,14 @@ var _faction_detail: VBoxContainer = null
 var _start_btn: Button = null
 var _bot_btn: Button = null
 var _error: Label = null
+var _net_status: Label = null
 
 
-func setup(p_lobby: LobbyState, p_data: GameData, p_local_player_id: int) -> void:
+func setup(p_lobby: LobbyState, p_data: GameData, p_local_player_id: int, p_network_mode: bool = false) -> void:
 	lobby = p_lobby
 	data = p_data
 	local_player_id = p_local_player_id
+	network_mode = p_network_mode
 
 
 func _ready() -> void:
@@ -80,6 +91,10 @@ func _ready() -> void:
 	_error = UiTheme.label("", 15, UiTheme.WARN)
 	root.add_child(_error)
 
+	_net_status = UiTheme.label("", 15, UiTheme.ACCENT)
+	_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root.add_child(_net_status)
+
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
 	root.add_child(buttons)
@@ -118,6 +133,12 @@ func refresh() -> void:
 	var host_player: LobbyPlayer = lobby.host()
 	_subtitle.text = "Хост: %s   •   игроков: %d из %d   •   выберите фракцию и нажмите «Готов»" % [
 		host_player.nickname if host_player != null else "—", lobby.count(), LobbyState.MAX_PLAYERS]
+	var net: Node = NetRefHelper.get_net()
+	var net_port: int = int(net.port) if net != null else 7777
+	var is_net_host: bool = network_mode and net != null and bool(net.is_host())
+	var is_net_client: bool = network_mode and not is_net_host
+	if is_net_client and lobby.count() == 0:
+		_subtitle.text = "Подключение к лобби хоста…"
 
 	for p: LobbyPlayer in lobby.players:
 		_slots.add_child(_build_slot(p))
@@ -131,9 +152,38 @@ func refresh() -> void:
 		_slots.add_child(empty)
 
 	_refresh_faction_detail()
-	_start_btn.disabled = not lobby.can_start()
 
-	_error.text = "" if lobby.can_start() or lobby.count() == 0 else "Ждём, пока все игроки подтвердят готовность"
+	# --- Сетевой режим: кнопки и подсказки ---
+	if _bot_btn != null:
+		_bot_btn.visible = not network_mode
+	if _net_status != null:
+		_net_status.visible = network_mode
+		if network_mode:
+			if is_net_host:
+				_net_status.text = "Сеть: вы хост (ENet, порт %d). Игроков: %d. %s" % [
+					net_port, lobby.count(),
+					"Можно начинать." if lobby.count() >= 2 and lobby.can_start() else "Ждём второго игрока и готовность."]
+			else:
+				_net_status.text = "Сеть: вы клиент. Ожидание хоста…" if lobby.count() > 0 else "Сеть: подключение к хосту…"
+		_net_status.add_theme_color_override("font_color", UiTheme.ACCENT if not is_net_client else UiTheme.TEXT_DIM)
+
+	if network_mode:
+		if is_net_host:
+			_start_btn.visible = true
+			_start_btn.disabled = not (lobby.can_start() and lobby.count() >= 2)
+		else:
+			_start_btn.visible = false
+			_start_btn.disabled = true
+	else:
+		_start_btn.visible = true
+		_start_btn.disabled = not lobby.can_start()
+
+	if network_mode and is_net_client:
+		_error.text = "" if lobby.count() > 0 else "Подключение…"
+	elif network_mode and is_net_host and lobby.count() < 2:
+		_error.text = "Ожидание второго игрока: подключите клиента к порту %d" % net_port
+	else:
+		_error.text = "" if lobby.can_start() or lobby.count() == 0 else "Ждём, пока все игроки подтвердят готовность"
 
 
 func _build_slot(p: LobbyPlayer) -> Control:
@@ -193,6 +243,11 @@ func _on_faction_chosen(player_id: int, index: int) -> void:
 	var faction_ids: Array[String] = data.faction_ids()
 	if index < 0 or index >= faction_ids.size():
 		return
+	if network_mode:
+		# Сетевой режим: хост авторитетен — отправляем запрос, ждём новый снапшот.
+		if player_id == local_player_id:
+			faction_requested.emit(faction_ids[index])
+		return
 	lobby.set_faction(player_id, faction_ids[index])
 	refresh()
 
@@ -200,6 +255,10 @@ func _on_faction_chosen(player_id: int, index: int) -> void:
 func _on_ready_toggled(player_id: int) -> void:
 	var p: LobbyPlayer = lobby.get_player(player_id)
 	if p == null:
+		return
+	if network_mode:
+		if player_id == local_player_id:
+			ready_requested.emit(not p.ready)
 		return
 	lobby.set_ready(player_id, not p.ready)
 	refresh()

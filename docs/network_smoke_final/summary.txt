@@ -1,0 +1,85 @@
+Planet Colony — two-process ENet smoke
+port=7777 seed=20261225 end_tick=90 elapsed=11.7s
+host_exit=0 client_exit=0
+host_log=C:\Users\Dariu\AppData\Local\Temp\pc_net_final/host.log
+client_log=C:\Users\Dariu\AppData\Local\Temp\pc_net_final/client.log
+checks=58 failed=0 ok=true
+
+[OK]   оба процесса завершились без таймаута
+[OK]   хост завершился с кодом 0 (получено 0)
+[OK]   клиент завершился с кодом 0 (получено 0)
+[OK]   хост напечатал MP_RESULT
+[OK]   клиент напечатал MP_RESULT
+[OK]   в логе хоста нет SCRIPT ERROR
+[OK]   в логе клиента нет SCRIPT ERROR
+[OK]   нет MP_ERROR
+[OK]   MP_RESULT хоста: role=host
+[OK]   MP_RESULT клиента: role=client
+[OK]   хост: ok=true ()
+[OK]   клиент: ok=true ()
+[OK]   одинаковый seed=20261225 у обоих
+[OK]   в лобби хоста 2 игрока (получено 2)
+[OK]   в лобби клиента 2 игрока (получено 2)
+[OK]   хост: local_player_id=1
+[OK]   клиент: local_player_id=2
+[OK]   лобби: игроки [1,2] у обоих
+[OK]   лобби: id=1 — хост, id=2 — клиент
+[OK]   лобби: одинаковые ники у обоих (["Хост", "Клиент"])
+[OK]   хост принял 4 команды (получено 4)
+[OK]   хост применил 4 команды (получено 4)
+[OK]   клиент получил 4 принятые команды (получено 4)
+[OK]   клиент применил 4 команды (получено 4)
+[OK]   хост отправил 2 свои команды
+[OK]   клиент отправил 2 свои команды
+[OK]   command_trace: по 4 применённые команды у обоих
+[OK]   command_trace идентичен у хоста и клиента (тик/seq/результат)
+[OK]   все 4 команды выполнены успешно (ok=true) на хосте
+[OK]   типы команд: SET_PRIORITY + MOVE + TIME_CONTROL (["set_priority", "time_control", "set_priority", "move"])
+[OK]   состав: 2×set_priority, 1×move, 1×time_control
+[OK]   accepted_trace идентичен у обоих (seq/тики)
+[OK]   accepted_trace: 4 записи
+[OK]   команды клиента (seq 3,4) приняты хостом и разосланы
+[OK]   MOVE клиента применён: moved=1
+[OK]   оба SET_PRIORITY применены (2 шт.)
+[OK]   state_hashes (тики 10..90) идентичны у обоих
+[OK]   не менее 9 контрольных точек state_hash (получено 9)
+[OK]   state_hash совпал на каждом тике 10,20,…,90
+[OK]   финальный state_hash на тике 90 ненулевой
+[OK]   sync_history идентична у обоих
+[OK]   sync_history: не менее 9 успешных сверок (получено 9)
+[OK]   все сверки ok=true, host_hash=client_hash=локальный hash тика
+[OK]   есть сверка на финальном тике 90
+[OK]   last_sync хоста и клиента совпадают по общим полям
+[OK]   last_sync.tick=90 у хоста
+[OK]   last_sync.tick=90 у клиента
+[OK]   sync.ok=true у обоих
+[OK]   mismatches=0 у обоих
+[OK]   last_ok_tick=90 у обоих
+[OK]   last_sync: host_hash == client_hash == 2052642553
+[OK]   commands_processed=4 у обоих
+[OK]   хост: mismatches=0, late_commands=0
+[OK]   клиент: mismatches=0, late_commands=0
+[OK]   в логах нет NET_SYNC_MISMATCH
+[OK]   клиент подтвердил готовность (client_ready) и хост её получил
+[OK]   реальные сетевые RPC: NET_CMD_ACCEPTED у хоста, NET_CMD_IMPORT у клиента
+[OK]   роли в логах не перепутаны (хост/клиент)
+
+state_hash / sync per hash tick:
+  tick 10: host=754275022 client=754275022 OK
+  tick 20: host=21935378 client=21935378 OK
+  tick 30: host=254411565 client=254411565 OK
+  tick 40: host=2459909382 client=2459909382 OK
+  tick 50: host=2605224382 client=2605224382 OK
+  tick 60: host=17751373 client=17751373 OK
+  tick 70: host=2293512991 client=2293512991 OK
+  tick 80: host=3565677798 client=3565677798 OK
+  tick 90: host=2052642553 client=2052642553 OK
+
+commands (host command_trace):
+  seq=1 type=set_priority tick=16 exec_tick=16 ok=true result={"unit_id":1,"value":3,"work_type":"mining"}
+  seq=2 type=time_control tick=16 exec_tick=16 ok=true result={"paused":false,"speed":2}
+  seq=3 type=set_priority tick=22 exec_tick=22 ok=true result={"unit_id":1,"value":2,"work_type":"construction"}
+  seq=4 type=move tick=22 exec_tick=22 ok=true result={"failed":0,"moved":1,"queued":0}
+
+last_sync host:   {"accepted_commands":4,"client_commands_processed":4,"client_hash":2052642553,"client_late_commands":0,"commands_processed":4,"host_hash":2052642553,"last_ok_tick":90,"late_commands":0,"mismatches":0,"ok":true,"tick":90}
+last_sync client: {"accepted_commands":4,"client_hash":2052642553,"commands_processed":4,"host_hash":2052642553,"last_ok_tick":90,"late_commands":0,"mismatches":0,"ok":true,"tick":90}

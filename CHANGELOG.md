@@ -1,4 +1,43 @@
 # CHANGELOG — Planet Colony
+## Не выпущено после v1.0.0 — локальный ENet-кооператив (net-dev)
+
+- **Реальная сеть host=server / client (ENetMultiplayerPeer, порт 7777):** новый autoload
+  `Net` (`scripts/net/net_manager.gd`) + `net_ref.gd`; `host_game(port)` / `join_game(address,port)`,
+  RPC-лобби (хост авторитетен), синхронизация готовности/фракций, «Начать игру» у хоста,
+  «Ожидание хоста…» у клиента, обработка disconnect/ошибок. CoopScreen больше не заглушка:
+  ник/адрес 127.0.0.1/порт, «Создать лобби (хост)»/«Подключиться», статус и ошибки.
+  LobbyScreen показывает синхронизированных игроков (хост + клиент), ready/faction-запросы.
+- **Shared-colony co-op:** хост id=1, клиент id=2 в лобби, в партии оба управляют player_id=1
+  (одна колония) — осознанное упрощение; мастер выбора колонистов в coop пропускается,
+  оба создают одинаковый `GameSession` (seed/WorldGenSettings из start-пакета хоста).
+- **Lockstep через хоста:** `CommandProcessor.enqueue` на клиенте перехватывает команды и шлёт
+  хосту; хост валидирует, ставит `player=1`, `seq`, `execute_tick=accept_tick+4`, кладёт в очередь
+  и рассылает принятую команду; клиент импортирует через `CommandQueue.import_remote` на той же
+  границе тика; хост шлёт `tick_done(T)`, клиент шагает после барьера. Вне сети — старый
+  LocalTransport. `Command.to_dict/from_dict` и `LobbyState.to_dict/from_dict`.
+- **Сверка состояния:** каждые 10 тиков хост рассылает `{tick, state_hash}`; клиент сравнивает,
+  `Net.last_sync`/`sync_history`, `NET_SYNC`/`NET_SYNC_MISMATCH`, Label статуса в игре
+  («Сеть: ХОСТ · тик N · сверка OK @T · команд K · hash H»); при расхождении WARN.
+- **Реальный двухпроцессный прогон (повторён Lead):** `tools/mp_two_process.gd` поднимает
+  `--mp-host --mp-test` и `--mp-join=127.0.0.1 --mp-test`; **MP_SMOKE RESULT: PASS, 58/58 проверок,
+  host/client exit 0, 12.3 c**. 2 игрока в лобби, 4 команды (2 хоста + 2 клиента: SET_PRIORITY
+  mining/construction, TIME_CONTROL speed, MOVE) приняты и применены у обоих; `state_hash`
+  совпал на тиках 10,20,...,90 (tick90=2052642553 в финальном прогоне), `last_sync.ok=true`,
+  mismatches=0, `command_trace` идентичен, SCRIPT ERROR нет. Логи:
+  `docs/network_smoke_final/`, `docs/network_smoke.md`.
+- **GUI в двух окнах (1280×720):** network_host.png (лобби хоста, 2 игрока, «Начать игру»),
+  network_client_lobby.png («Клиент — вы», «Ожидание хоста…»), network_synced.png и
+  network_synced_client.png (игра, статус сети, сверка OK). Исправлены: клиент не обновлял
+  LobbyScreen после снапшота; в сетевой партии окно без фокуса останавливало тик (только при
+  `NetRef.network_game_active()`, в сингле поведение прежнее).
+- **Тесты:** новый `tests/test_network_local.gd` — 5 наборов/115 проверок (Command round-trip,
+  import_remote, LobbyState snapshot, неактивный Net, мини-lockstep state_hash на тиках 1..40).
+  Полный прогон **148 наборов, 3527 проверок, 0 провалов**, smoke exit 0. FPS меню/игры не
+  затронут. Ограничения: shared-colony; нет реконнекта/миграции хоста/late-join/ресинка (только
+  WARN); задержка доставка+4 тика, без предсказания; pause/unpause в сети не проверялись;
+  сохранение сетевой партии между процессами не синхронизируется; состояние между разными
+  запусками может отличаться из-за тика приёма команд, внутри запуска совпадает.
+
 ## Не выпущено после v1.0.0 — новое меню, мастер старта, колонисты, сохранения и синхронизация (v14)
 
 - **Главное меню (агенты lighting-artist + hud-architect):** новый фон из реального игрового

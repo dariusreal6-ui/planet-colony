@@ -65,6 +65,16 @@ func take_exact(tick: int) -> Array[Command]:
 	return out
 
 
+## Импорт команды, принятой хостом по сети (этап 7). execute_tick/issued_tick/seq
+## уже назначены хостом-арбитром и НЕ пересчитываются — иначе разъедется state_hash.
+## Возвращает false для null или команды без тика исполнения.
+func import_remote(cmd: Command) -> bool:
+	if cmd == null or cmd.execute_tick < 0:
+		return false
+	add(cmd)
+	return true
+
+
 func has_pending() -> bool:
 	return count > 0
 

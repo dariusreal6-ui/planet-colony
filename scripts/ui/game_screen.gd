@@ -1,5 +1,8 @@
 class_name GameScreen
 extends Control
+
+## Локатор автозагрузки Net (preload: работает и там, где autoload-имя/class_name не резолвятся).
+const NetRefHelper = preload("res://scripts/net/net_ref.gd")
 ## Игровой экран (этап 4) = вид поселения (ColonyView, этап 6): сектор по WorldState,
 ## HUD с панелью времени (как в HOI), выделение юнитов (рамкой и кликом), контрольные
 ## группы (Ctrl/Shift+1..9), закладки камеры (Ctrl+F2..F8), сетка приказов по иконкам
@@ -1622,7 +1625,9 @@ func _process(delta: float) -> void:
 	if view_host != null and not is_visible_in_tree():
 		return
 	# Окно потеряло фокус (свёрнуто): мир стоит, темп не меняется, кадры не копятся.
-	if not _window_focused:
+	# Исключение (этап 7): сетевая партия на одном ПК — окно хоста/клиента может быть
+	# не в фокусе, но тик по барьеру Net должен идти (иначе второй игрок встанет).
+	if not _window_focused and not NetRefHelper.network_game_active():
 		return
 	_now += delta
 	session.update(delta)

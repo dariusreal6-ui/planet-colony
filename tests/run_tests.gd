@@ -8,6 +8,7 @@ const TestContentScript = preload("res://tests/test_content.gd")
 const TestProgressionScript = preload("res://tests/test_progression.gd")
 const TestStartEconomyScript = preload("res://tests/test_start_economy.gd")
 const TestStartSetupScript = preload("res://tests/test_start_setup.gd")
+const TestNetworkLocalScript = preload("res://tests/test_network_local.gd")
 
 
 func _initialize() -> void:
@@ -49,5 +50,7 @@ func _initialize() -> void:
 	ok = TestStartSetupScript.run_all() and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
+	print("=== Planet Colony: тесты сети (сериализация команд, import_remote, лобби, мини-lockstep) ===")
+	ok = TestNetworkLocalScript.run_all() and ok
 	print("=== Итог: %s ===" % ("ВСЕ ТЕСТЫ ПРОЙДЕНЫ" if ok else "ЕСТЬ ПРОВАЛЫ"))
 	quit(0 if ok else 1)

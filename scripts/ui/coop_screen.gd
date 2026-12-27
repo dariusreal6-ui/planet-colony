@@ -1,18 +1,24 @@
 class_name CoopScreen
 extends Control
-## Меню подключения к кооперативу: создать лобби или подключиться по адресу.
-## Настоящей сети пока нет (этап 7) — экран собирает только ввод (ник, адрес)
-## и отдаёт его наружу сигналами; решения принимает main.gd.
+## Меню подключения к кооперативу: создать ENet-лобби (хост) или подключиться по адресу.
+## Экран собирает ввод (ник, адрес, порт) и отдаёт его наружу сигналами; само соединение
+## и лобби ведёт Net (автозагрузка) через main.gd.
 
 signal back_pressed
 signal host_requested(nickname: String)
 signal join_requested(nickname: String, address: String)
 
+const DEFAULT_PORT: int = 7777
+
 var settings: GameSettings = null
 
 var _nickname: LineEdit = null
 var _address: LineEdit = null
+var _port: LineEdit = null
 var _hint: Label = null
+var _status: Label = null
+var _host_btn: Button = null
+var _join_btn: Button = null
 
 
 func setup(p_settings: GameSettings) -> void:
@@ -55,9 +61,9 @@ func _ready() -> void:
 
 	# --- Хост ---
 	root.add_child(UiTheme.label("Создать игру", 18, UiTheme.ACCENT))
-	var host_btn: Button = UiTheme.button("Создать лобби", 48)
-	host_btn.pressed.connect(_on_host_pressed)
-	root.add_child(host_btn)
+	_host_btn = UiTheme.button("Создать лобби", 48)
+	_host_btn.pressed.connect(_on_host_pressed)
+	root.add_child(_host_btn)
 
 	# --- Подключение ---
 	root.add_child(UiTheme.label("Подключиться к игре", 18, UiTheme.ACCENT))
@@ -71,13 +77,27 @@ func _ready() -> void:
 	_address.placeholder_text = "127.0.0.1"
 	_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	addr_row.add_child(_address)
+	var port_label: Label = UiTheme.label("Порт", 16, UiTheme.TEXT_DIM)
+	port_label.custom_minimum_size = Vector2(50, 0)
+	addr_row.add_child(port_label)
+	_port = LineEdit.new()
+	_port.text = str(DEFAULT_PORT)
+	_port.placeholder_text = str(DEFAULT_PORT)
+	_port.max_length = 5
+	_port.custom_minimum_size = Vector2(90, 0)
+	addr_row.add_child(_port)
 	root.add_child(addr_row)
 
-	var join_btn: Button = UiTheme.button("Подключиться", 48)
-	join_btn.pressed.connect(_on_join_pressed)
-	root.add_child(join_btn)
+	_join_btn = UiTheme.button("Подключиться", 48)
+	_join_btn.pressed.connect(_on_join_pressed)
+	root.add_child(_join_btn)
 
-	_hint = UiTheme.label("Сетевая игра появится позже (этап 7). Пока лобби работает локально: подключение создаёт заглушку второго игрока.", 14, UiTheme.WARN)
+	_status = UiTheme.label("", 14, UiTheme.TEXT_DIM)
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.custom_minimum_size = Vector2(560, 0)
+	root.add_child(_status)
+
+	_hint = UiTheme.label("ENet-сеть: хост открывает порт, клиент подключается по адресу. Оба играют за одну колонию (co-op).", 14, UiTheme.TEXT_DIM)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.custom_minimum_size = Vector2(560, 0)
 	root.add_child(_hint)
@@ -95,13 +115,68 @@ func _current_nickname() -> String:
 	return GameSettings.sanitize_nickname(_nickname.text)
 
 
+## Порт из поля ввода (при некорректном — 0 и сообщение об ошибке).
+func get_port() -> int:
+	if _port == null:
+		return DEFAULT_PORT
+	var txt: String = _port.text.strip_edges()
+	if not txt.is_valid_int():
+		show_error("Порт должен быть числом 1..65535.")
+		return 0
+	var p: int = int(txt)
+	if p < 1 or p > 65535:
+		show_error("Порт должен быть числом 1..65535.")
+		return 0
+	return p
+
+
+## Адрес из поля ввода.
+func get_address() -> String:
+	if _address == null:
+		return "127.0.0.1"
+	var a: String = _address.text.strip_edges()
+	return a if a != "" else "127.0.0.1"
+
+
+## Показать ошибку подключения/создания лобби (вызывается из main.gd).
+func show_error(text: String) -> void:
+	if _hint != null:
+		_hint.text = text
+		_hint.add_theme_color_override("font_color", UiTheme.WARN)
+	set_busy(false)
+
+
+## Показать строку статуса (например, «Подключение…»).
+func show_status(text: String) -> void:
+	if _status != null:
+		_status.text = text
+
+
+## Заблокировать кнопки на время подключения.
+func set_busy(busy: bool) -> void:
+	if _host_btn != null:
+		_host_btn.disabled = busy
+	if _join_btn != null:
+		_join_btn.disabled = busy
+
+
 func _on_host_pressed() -> void:
+	var p: int = get_port()
+	if p <= 0:
+		return
 	var nick: String = _current_nickname()
 	settings.nickname = nick
+	show_status("Создаём лобби на порту %d…" % p)
+	set_busy(true)
 	host_requested.emit(nick)
 
 
 func _on_join_pressed() -> void:
+	var p: int = get_port()
+	if p <= 0:
+		return
 	var nick: String = _current_nickname()
 	settings.nickname = nick
-	join_requested.emit(nick, _address.text.strip_edges())
+	show_status("Подключаемся к %s:%d…" % [get_address(), p])
+	set_busy(true)
+	join_requested.emit(nick, get_address())

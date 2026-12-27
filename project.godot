@@ -14,6 +14,7 @@ config/description="Кооперативная RTS с колониями на о
 [autoload]
 
 GameCursorBoot="*res://scripts/ui/game_cursor_boot.gd"
+Net="*res://scripts/net/net_manager.gd"
 
 [display]
 

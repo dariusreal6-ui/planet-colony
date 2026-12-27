@@ -1,5 +1,8 @@
 class_name Simulation
 extends RefCounted
+
+## Локатор автозагрузки Net (preload: работает и там, где autoload-имя/class_name не резолвятся).
+const NetRefHelper = preload("res://scripts/net/net_ref.gd")
 ## Фиксированный тик симуляции: вызывает системы в строгом порядке (этап 5).
 ##
 ## ПОРЯДОК СИСТЕМ ТИКА (раздел 3 спецификации):
@@ -80,7 +83,14 @@ func _init(p_world: WorldState, p_data: GameData) -> void:
 
 
 ## Один логический тик. dt фиксирован (1.0 / tick_rate), но передаётся явно.
+## Сетевой режим (этап 7): тик может быть заблокирован барьером Net (клиент ждёт
+## tick_done от хоста); перед инкрементом тика клиент импортирует принятые команды.
 func step(dt: float) -> void:
+	var net: Node = NetRefHelper.get_net()
+	if net != null:
+		if not bool(net.can_advance(world.tick)):
+			return
+		net.before_local_tick(world)
 	world.tick += 1
 	# Шаг 0: забрать команды с execute_tick == tick (и опоздавшие), выполнить через CommandProcessor.
 	_process_commands(world.tick)
@@ -89,6 +99,8 @@ func step(dt: float) -> void:
 		sys.tick(world, dt)
 	# Шаг 11: хеш состояния по расписанию.
 	_maybe_hash()
+	if net != null:
+		net.after_local_tick(world.tick)
 
 
 ## Шаг 0 тика: команды из CommandQueue, отсортированные по (player_id, seq).
@@ -98,13 +110,18 @@ func _process_commands(tick: int) -> void:
 	if transport == null or commands == null:
 		return
 	var due: Array[Command] = transport.poll_commands(tick)
+	var net: Node = NetRefHelper.get_net()
 	for c: Command in due:
 		if c == null:
 			continue
 		if c.execute_tick < tick:
 			commands.record_result(c, {"ok": false, "reason": "late_command"})
+			if net != null:
+				net.notify_late_command(c, tick)
 			continue
 		commands.execute(c)
+		if net != null:
+			net.notify_command_executed(c, commands.last_result, tick)
 
 
 ## Шаг 11: если tick % hash_interval == 0 — сохранить state_hash и отправить его транспортом.
@@ -116,6 +133,10 @@ func _maybe_hash() -> void:
 	world.state_hashes[world.tick] = h
 	if transport != null:
 		transport.send_state_hash(world.tick, h)
+	# Этап 7: хост рассылает {tick, state_hash} клиентам; клиент сверяет и шлёт отчёт.
+	var net: Node = NetRefHelper.get_net()
+	if net != null:
+		net.notify_local_hash(world.tick, h)
 
 
 ## Продвинуть симуляцию на накопленное время от кадров отрисовки (accumulator pattern).
@@ -133,7 +154,12 @@ func advance(real_delta: float, speed: float = 1.0, max_ticks_per_frame: int = 5
 	_pending_ticks += real_delta * speed
 	var done: int = 0
 	while _pending_ticks >= tick_dt and done < max_ticks_per_frame:
+		var tick_before: int = world.tick
 		step(tick_dt)
+		if world.tick == tick_before:
+			# Сетевой барьер не пустил тик (клиент ждёт tick_done): не копим долг.
+			_pending_ticks = 0.0
+			break
 		_pending_ticks -= tick_dt
 		done += 1
 		# Пауза (или возврат темпа), применённая на шаге 0 этого тика,
@@ -159,10 +185,13 @@ func _drain_time_commands() -> void:
 	if transport == null or commands == null or transport.queue == null:
 		return
 	var due: Array[Command] = transport.queue.take_type(Command.TIME_CONTROL)
+	var net: Node = NetRefHelper.get_net()
 	for c: Command in due:
 		if c == null:
 			continue
 		commands.execute(c)
+		if net != null:
+			net.notify_command_executed(c, commands.last_result, world.tick)
 
 
 ## Прогнать N тиков сразу (используется в тестах и headless-режиме).

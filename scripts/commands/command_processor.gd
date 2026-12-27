@@ -1,5 +1,8 @@
 class_name CommandProcessor
 extends RefCounted
+
+## Локатор автозагрузки Net (preload: работает и там, где autoload-имя/class_name не резолвятся).
+const NetRefHelper = preload("res://scripts/net/net_ref.gd")
 ## Единый слой обработки команд: валидирует команду и применяет её к состоянию мира.
 ## Отображение и UI не меняют мир напрямую — только через этот класс.
 ##
@@ -39,6 +42,12 @@ func _init(p_world: WorldState, p_data: GameData, p_sim: Simulation) -> void:
 ## issued_tick и seq подставляются здесь, execute_tick — транспортом (issued_tick + input_delay).
 func enqueue(command: Command) -> void:
 	if command == null:
+		return
+	# Этап 7: сетевая партия. Клиент НЕ исполняет команду локально — шлёт хосту-арбитру;
+	# хост назначает seq/execute_tick, кладёт в свою очередь и рассылает всем клиентам.
+	# Вне сети (сингл, тесты, лобби) — прежний путь LocalTransport.
+	var net: Node = NetRefHelper.get_net()
+	if net != null and bool(net.intercept_enqueue(command, world)):
 		return
 	if command.issued_tick < 0:
 		command.issued_tick = world.tick

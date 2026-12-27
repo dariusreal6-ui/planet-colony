@@ -88,3 +88,42 @@ func factions_used() -> Array[String]:
 		if not out.has(p.faction):
 			out.append(p.faction)
 	return out
+
+
+## Снимок лобби для сети (сеть этапа 7): только сериализуемые данные, без ссылок на объекты.
+func to_dict() -> Dictionary:
+	var arr: Array = []
+	for p: LobbyPlayer in players:
+		arr.append({
+			"id": p.id,
+			"nickname": p.nickname,
+			"faction": p.faction,
+			"ready": p.ready,
+			"is_host": p.is_host,
+			"local": p.local,
+		})
+	return {"players": arr, "next_id": next_id, "max_players": MAX_PLAYERS}
+
+
+## Восстановить лобби из сетевого снимка (клиент). Флаг local у клиента
+## переопределяется NetManager по его собственному player_id.
+static func from_dict(d: Dictionary) -> LobbyState:
+	var s: LobbyState = LobbyState.new()
+	s.players.clear()
+	var raw_players: Array = d.get("players", []) as Array
+	var max_id: int = 0
+	for item: Variant in raw_players:
+		if not (item is Dictionary):
+			continue
+		var raw: Dictionary = item as Dictionary
+		var p: LobbyPlayer = LobbyPlayer.new()
+		p.id = int(raw.get("id", 0))
+		p.nickname = String(raw.get("nickname", "Игрок"))
+		p.faction = String(raw.get("faction", "human"))
+		p.ready = bool(raw.get("ready", false))
+		p.is_host = bool(raw.get("is_host", false))
+		p.local = bool(raw.get("local", false))
+		max_id = maxi(max_id, p.id)
+		s.players.append(p)
+	s.next_id = maxi(int(d.get("next_id", max_id + 1)), max_id + 1)
+	return s

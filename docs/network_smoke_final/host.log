@@ -1,0 +1,48 @@
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+
+NET_HOST port=7777 nickname=Хост protocol=1
+MP_BEGIN role=host port=7777
+NET_PEER_CONNECTED peer=861319530 player=2
+NET_HELLO peer=861319530 player=2 nickname=Клиент faction=dwarf
+MP_AUTO_START scheduled delay_ms=0 players=2
+MP_AUTO_START firing
+NET_START role=host seed=20261225 players=2 delay_ticks=4
+NET_HOST_WAIT_CLIENT_READY timeout_ms=6000
+MAIN_GAME_STARTED role=host seed=20261225 tick=0 units=3 sectors=7
+MP_TEST game_started role=host seed=20261225
+NET_CLIENT_READY peer=861319530 player=2
+NET_HASH role=host tick=10 hash=754275022
+NET_SYNC role=host tick=10 host_hash=754275022 client_hash=754275022 ok=true mismatches=0 last_ok_tick=10 commands_processed=0 client_commands_processed=0
+NET_CMD_ACCEPTED role=host seq=1 type=set_priority origin=host accept_tick=12 exec_tick=16
+MP_TEST host enqueue set_priority at tick=12
+NET_CMD_ACCEPTED role=host seq=2 type=time_control origin=host accept_tick=12 exec_tick=16
+MP_TEST host enqueue time_control at tick=12
+MP_TEST host command plan: unit=1 work_type=mining value=3; time_control speed=2.0; tick=12
+NET_CMD_APPLIED role=host seq=1 type=set_priority tick=16 exec_tick=16 ok=true reason=
+NET_CMD_APPLIED role=host seq=2 type=time_control tick=16 exec_tick=16 ok=true reason=
+NET_CMD_ACCEPTED role=host seq=3 type=set_priority origin=client:861319530 accept_tick=18 exec_tick=22
+NET_CMD_ACCEPTED role=host seq=4 type=move origin=client:861319530 accept_tick=18 exec_tick=22
+NET_HASH role=host tick=20 hash=21935378
+NET_CMD_APPLIED role=host seq=3 type=set_priority tick=22 exec_tick=22 ok=true reason=
+NET_CMD_APPLIED role=host seq=4 type=move tick=22 exec_tick=22 ok=true reason=
+NET_SYNC role=host tick=20 host_hash=21935378 client_hash=21935378 ok=true mismatches=0 last_ok_tick=20 commands_processed=4 client_commands_processed=2
+NET_HASH role=host tick=30 hash=254411565
+NET_SYNC role=host tick=30 host_hash=254411565 client_hash=254411565 ok=true mismatches=0 last_ok_tick=30 commands_processed=4 client_commands_processed=4
+NET_HASH role=host tick=40 hash=2459909382
+NET_SYNC role=host tick=40 host_hash=2459909382 client_hash=2459909382 ok=true mismatches=0 last_ok_tick=40 commands_processed=4 client_commands_processed=4
+NET_HASH role=host tick=50 hash=2605224382
+NET_SYNC role=host tick=50 host_hash=2605224382 client_hash=2605224382 ok=true mismatches=0 last_ok_tick=50 commands_processed=4 client_commands_processed=4
+NET_HASH role=host tick=60 hash=17751373
+NET_SYNC role=host tick=60 host_hash=17751373 client_hash=17751373 ok=true mismatches=0 last_ok_tick=60 commands_processed=4 client_commands_processed=4
+NET_HASH role=host tick=70 hash=2293512991
+NET_SYNC role=host tick=70 host_hash=2293512991 client_hash=2293512991 ok=true mismatches=0 last_ok_tick=70 commands_processed=4 client_commands_processed=4
+NET_HASH role=host tick=80 hash=3565677798
+NET_SYNC role=host tick=80 host_hash=3565677798 client_hash=3565677798 ok=true mismatches=0 last_ok_tick=80 commands_processed=4 client_commands_processed=4
+NET_HASH role=host tick=90 hash=2052642553
+NET_SYNC role=host tick=90 host_hash=2052642553 client_hash=2052642553 ok=true mismatches=0 last_ok_tick=90 commands_processed=4 client_commands_processed=4
+MP_RESULT {"accepted_trace":[{"accept_tick":12,"execute_tick":16,"player":1,"seq":1,"type":"set_priority"},{"accept_tick":12,"execute_tick":16,"player":1,"seq":2,"type":"time_control"},{"accept_tick":18,"execute_tick":22,"player":1,"seq":3,"type":"set_priority"},{"accept_tick":18,"execute_tick":22,"player":1,"seq":4,"type":"move"}],"address":"","command_trace":[{"execute_tick":16,"ok":true,"player":1,"reason":"","result":{"unit_id":1,"value":3,"work_type":"mining"},"seq":1,"tick":16,"type":"set_priority"},{"execute_tick":16,"ok":true,"player":1,"reason":"","result":{"paused":false,"speed":2},"seq":2,"tick":16,"type":"time_control"},{"execute_tick":22,"ok":true,"player":1,"reason":"","result":{"unit_id":1,"value":2,"work_type":"construction"},"seq":3,"tick":22,"type":"set_priority"},{"execute_tick":22,"ok":true,"player":1,"reason":"","result":{"failed":0,"moved":1,"queued":0},"seq":4,"tick":22,"type":"move"}],"commands_accepted":4,"commands_applied":4,"commands_sent":2,"end_tick":90,"final_state_hash":3921439957,"last_sync":{"accepted_commands":4,"client_commands_processed":4,"client_hash":2052642553,"client_late_commands":0,"commands_processed":4,"host_hash":2052642553,"last_ok_tick":90,"late_commands":0,"mismatches":0,"ok":true,"tick":90},"late_commands":0,"lobby_players":[{"faction":"dwarf","id":1,"is_host":true,"local":true,"nickname":"Хост","ready":true},{"faction":"dwarf","id":2,"is_host":false,"local":false,"nickname":"Клиент","ready":true}],"local_player_id":1,"mismatches":0,"ok":true,"pid":22712,"port":7777,"protocol":1,"reason":"","role":"host","seed":20261225,"state_hashes":{"10":754275022,"20":21935378,"30":254411565,"40":2459909382,"50":2605224382,"60":17751373,"70":2293512991,"80":3565677798,"90":2052642553},"sync_history":[{"client_hash":754275022,"commands_processed":0,"host_hash":754275022,"ok":true,"tick":10},{"client_hash":21935378,"commands_processed":2,"host_hash":21935378,"ok":true,"tick":20},{"client_hash":254411565,"commands_processed":4,"host_hash":254411565,"ok":true,"tick":30},{"client_hash":2459909382,"commands_processed":4,"host_hash":2459909382,"ok":true,"tick":40},{"client_hash":2605224382,"commands_processed":4,"host_hash":2605224382,"ok":true,"tick":50},{"client_hash":17751373,"commands_processed":4,"host_hash":17751373,"ok":true,"tick":60},{"client_hash":2293512991,"commands_processed":4,"host_hash":2293512991,"ok":true,"tick":70},{"client_hash":3565677798,"commands_processed":4,"host_hash":3565677798,"ok":true,"tick":80},{"client_hash":2052642553,"commands_processed":4,"host_hash":2052642553,"ok":true,"tick":90}],"tick":92,"unit_states_at_finish":[{"cell":[0,11],"id":1,"order_kind":"sleep","priorities":{"animals":0,"clean":0,"construction":2,"cooking":0,"crafting":0,"foraging":0,"haul":0,"hunting":0,"medicine":0,"mining":3,"plants":0,"research":0}},{"cell":[1,12],"id":2,"order_kind":"sleep","priorities":{"animals":0,"clean":0,"construction":0,"cooking":0,"crafting":0,"foraging":0,"haul":0,"hunting":0,"medicine":0,"mining":0,"plants":0,"research":0}},{"cell":[0,11],"id":3,"order_kind":"sleep","priorities":{"animals":0,"clean":0,"construction":0,"cooking":0,"crafting":0,"foraging":0,"haul":0,"hunting":0,"medicine":0,"mining":0,"plants":0,"research":0}}]}
+MP_EXIT role=host ok=true
+USER WARNING: ObjectDB instances leaked at exit (run with --verbose for details).
+   at: cleanup (core/object/object.cpp:2284)
+USER ERROR: 30 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:604)

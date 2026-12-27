@@ -1,5 +1,8 @@
 class_name GlobalMapScreen
 extends Control
+
+## Локатор автозагрузки Net (preload: работает и там, где autoload-имя/class_name не резолвятся).
+const NetRefHelper = preload("res://scripts/net/net_ref.gd")
 ## Глобальная карта планеты (этап 6, фаза визуала): гексагональная сетка секторов
 ## (этап 4 — аксиальные координаты HexGrid, pointy-top гексы, процедурная заливка
 ## биомным цветом и детерминированными пятнами), цвет границы по фракции владельца,
@@ -194,7 +197,8 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	# Окно потеряло фокус (свёрнуто): мир стоит, темп не меняется, кадры не копятся.
-	if not _window_focused:
+	# Исключение (этап 7): в сетевой партии тик идёт по барьеру Net даже без фокуса.
+	if not _window_focused and not NetRefHelper.network_game_active():
 		return
 	_now += delta
 	session.update(delta)
