@@ -45,6 +45,7 @@ func tick(world: WorldState, dt: float) -> void:
 		# (сон/отдых/еда повышают, голод/бой/безделье понижают). Без RNG.
 		var hp_frac: float = clampf(u.hp / maxf(u.max_hp, 1.0), 0.0, 1.0)
 		var joy_target: float = 45.0 + (u.satiety - 0.5) * 36.0 + (hp_frac - 0.5) * 30.0
+		joy_target += u.trait_joy_bonus(_data)
 		if u.order_kind == Unit.ORDER_SLEEP:
 			joy_target += 10.0
 		elif u.order_kind == Unit.ORDER_REST:

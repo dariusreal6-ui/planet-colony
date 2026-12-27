@@ -7,6 +7,10 @@ extends Control
 ## Логика мира не здесь: виды только читают WorldState и шлют команды через CommandProcessor.
 
 signal menu_requested
+signal save_requested
+signal save_and_exit_requested
+
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var session: GameSession = null
 var data: GameData = null
@@ -24,6 +28,9 @@ var settings: GameSettings = null
 ## Меню игры (Esc) и вложенный экран настроек. Только UI: мир и state_hash не меняет.
 var _game_menu: Control = null
 var _settings_overlay: Control = null
+var _save_notice: Label = null
+var _toast: PanelContainer = null
+var _toast_until: int = 0
 
 
 func setup(p_session: GameSession, p_faction: String = "human", p_selection: SelectionModel = null) -> void:
@@ -68,6 +75,13 @@ func _on_map_back_requested() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		# F5 — быстрое сохранение текущей партии (под её save_name) в любой момент игры.
+		if int((event as InputEventKey).keycode) == KEY_F5 and session != null:
+			if is_inside_tree() and get_viewport() != null:
+				get_viewport().set_input_as_handled()
+			save_requested.emit()
+			return
 	if _game_menu == null:
 		return
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
@@ -189,17 +203,59 @@ func open_game_menu() -> void:
 	col.add_child(title)
 
 	col.add_child(_menu_button("Продолжить", close_game_menu))
+	col.add_child(_menu_button("Сохранить игру  ·  F5", func() -> void:
+		if _save_notice != null:
+			_save_notice.text = "Сохранение…"
+			_save_notice.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		save_requested.emit()))
+	col.add_child(_menu_button("Сохранить и выйти", func() -> void:
+		if _save_notice != null:
+			_save_notice.text = "Сохранение…"
+		save_and_exit_requested.emit()))
 	col.add_child(_menu_button("Настройки", open_settings_overlay))
 	col.add_child(_menu_button("В главное меню", func() -> void:
 		close_game_menu()
 		menu_requested.emit()))
-	# Пункты, которые добавим позже: заглушки (выключены).
-	for future: String in ["Сохранение (скоро)", "Загрузка (скоро)", "Выход из игры (скоро)"]:
-		var b: Button = UiTheme.button(future, 44)
-		b.custom_minimum_size = Vector2(320, 44)
-		b.focus_mode = Control.FOCUS_NONE
-		b.disabled = true
-		col.add_child(b)
+	col.add_child(_menu_button("Выход из игры", func() -> void:
+		get_tree().quit()))
+	_save_notice = UiTheme.label("", 12, HudFx.C_MINT)
+	_save_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_save_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_save_notice.custom_minimum_size = Vector2(320, 0)
+	_save_notice.tooltip_text = "Сохранение под именем текущей партии (SaveSystem.save_game). F5 — быстрое сохранение."
+	col.add_child(_save_notice)
+
+
+## Обновить статус сохранения в открытом меню игры («Сохранено: …» / ошибка).
+func set_save_notice(text_value: String, ok: bool = true) -> void:
+	if _save_notice != null:
+		_save_notice.text = text_value
+		_save_notice.add_theme_color_override("font_color", HudFx.C_MINT if ok else UiTheme.WARN)
+
+
+## Короткое всплывающее уведомление поверх игры (например, «Сохранено» по F5).
+func show_toast(text_value: String, ok: bool = true, seconds: float = 2.6) -> void:
+	if _toast != null and is_instance_valid(_toast):
+		_toast.queue_free()
+		_toast = null
+	_toast = PanelContainer.new()
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.025, 0.055, 0.072, 0.96), HudFx.C_BORDER_HOT if ok else UiTheme.WARN, 12, 16, 9, 10))
+	add_child(_toast)
+	var lbl: Label = UiTheme.label(text_value, 13, HudFx.C_MINT if ok else UiTheme.WARN)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.add_child(lbl)
+	_toast.reset_size()
+	_toast.position = Vector2((1280.0 - _toast.size.x) * 0.5, 82.0)
+	_toast_until = Time.get_ticks_msec() + int(seconds * 1000.0)
+
+
+func _process(_delta: float) -> void:
+	if _toast != null and is_instance_valid(_toast) and _toast_until > 0 and Time.get_ticks_msec() > _toast_until:
+		_toast.queue_free()
+		_toast = null
+		_toast_until = 0
 
 
 func _menu_button(text: String, handler: Callable) -> Button:

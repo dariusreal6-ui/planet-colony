@@ -90,7 +90,7 @@ func _gather_one(world: WorldState, u: Unit, dt: float) -> void:
 		return
 	var speed_mult: float = float(u.stats(_data).get("work_speed", 1.0))
 	var rate: float = _data.skill_rate_per_level(skill) * float(level) * speed_mult \
-		* TechnologyEffects.gather_mult(world, u.owner, cell.resource, _data)
+		* TechnologyEffects.gather_mult(world, u.owner, cell.resource, _data) * u.trait_gather_mult(_data)
 	var taken: float = cell.take_resource(rate * dt)
 	if taken <= 0.0:
 		u.clear_work_order()
@@ -144,7 +144,7 @@ func _gather_berries(world: WorldState, u: Unit, dt: float, cell: SectorCell) ->
 		return
 	var speed_mult: float = float(u.stats(_data).get("work_speed", 1.0))
 	var rate: float = _data.skill_rate_per_level(skill) * float(level) * speed_mult \
-		* TechnologyEffects.gather_mult(world, u.owner, "berries", _data)
+		* TechnologyEffects.gather_mult(world, u.owner, "berries", _data) * u.trait_gather_mult(_data)
 	u.chop_progress += rate * dt
 	var room: int = maxi(0, u.carry_capacity - u.carry_amount)
 	var whole: int = int(floor(u.chop_progress + 1e-6))
@@ -323,7 +323,7 @@ func _chop_wood(world: WorldState, u: Unit, dt: float, cell: SectorCell) -> void
 	var speed_mult: float = float(u.stats(_data).get("work_speed", 1.0))
 	# Технологии: forestry -> +25% к рубке дерева (TechnologyEffects.gather_mult).
 	var rate: float = _data.skill_rate_per_level(skill) * float(level) * speed_mult \
-		* TechnologyEffects.gather_mult(world, u.owner, "wood", _data) * u.woodcut_mult(_data)
+		* TechnologyEffects.gather_mult(world, u.owner, "wood", _data) * u.woodcut_mult(_data) * u.trait_gather_mult(_data)
 	u.chop_progress += rate * dt
 	var room: int = maxi(0, u.carry_capacity - u.carry_amount)
 	var whole: int = int(floor(u.chop_progress + 1e-6))
@@ -497,7 +497,7 @@ func _mine_one(world: WorldState, u: Unit, dt: float) -> void:
 	if level <= 0:
 		return
 	var rate: float = _data.skill_rate_per_level("mining") * float(level) * float(u.stats(_data).get("work_speed", 1.0)) \
-		* TechnologyEffects.gather_mult(world, u.owner, cell.resource, _data)
+		* TechnologyEffects.gather_mult(world, u.owner, cell.resource, _data) * u.trait_gather_mult(_data)
 	b.recipe_progress += minf(rate * dt, cell.amount)
 	var whole: int = int(floor(b.recipe_progress + 1e-6))
 	if whole > 0:

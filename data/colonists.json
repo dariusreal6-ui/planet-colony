@@ -5,6 +5,7 @@
     "speed": 2.0,
     "consumption": 1.0,
     "carry_capacity": 5,
+    "free_points": 5,
     "skills": {
       "mining": 1,
       "construction": 1,

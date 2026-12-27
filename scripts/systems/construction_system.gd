@@ -64,7 +64,7 @@ func _collect_work(world: WorldState, task: WorkTask, dt: float) -> float:
 		if level <= 0:
 			continue
 		var speed_mult: float = float(u.stats(_data).get("work_speed", 1.0))
-		var rate: float = _data.skill_rate_per_level("construction") * float(level) * speed_mult
+		var rate: float = _data.skill_rate_per_level("construction") * float(level) * speed_mult * u.trait_build_mult(_data)
 		total += rate * dt * build_mult
 		u.add_skill_xp("construction", rate * dt, _data)
 	return total

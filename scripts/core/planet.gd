@@ -12,6 +12,10 @@ var sectors: Array[Sector] = []
 var capital_sector_id: int = -1
 ## Клетка столицы внутри столичного сектора.
 var capital_cell: Vector2i = Vector2i.ZERO
+## Стартовая клетка колонии (случайная от seed, с wood+iron+berries в радиусе <= 2).
+## Для совместимости совпадает с capital_cell; capital_sector_id — со start_sector_id.
+var start_cell: Vector2i = Vector2i.ZERO
+var start_sector_id: int = -1
 
 
 func sector_at(col: int, row: int) -> Sector:

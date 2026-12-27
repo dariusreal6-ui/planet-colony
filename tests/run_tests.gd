@@ -7,6 +7,7 @@ const TestWildlifeScript = preload("res://tests/test_wildlife.gd")
 const TestContentScript = preload("res://tests/test_content.gd")
 const TestProgressionScript = preload("res://tests/test_progression.gd")
 const TestStartEconomyScript = preload("res://tests/test_start_economy.gd")
+const TestStartSetupScript = preload("res://tests/test_start_setup.gd")
 
 
 func _initialize() -> void:
@@ -34,6 +35,8 @@ func _initialize() -> void:
 	ok = TestResearchEffects.run_all() and ok
 	print("=== Planet Colony: тесты очереди исследований (WC3-очередь, материалы, отмена/перемещение, хеш) ===")
 	ok = TestResearchQueue.run_all() and ok
+	print("=== Planet Colony: тесты сохранений/загрузки и локальной синхронизации ===")
+	ok = TestSaveSystem.run_all() and ok
 	print("=== Planet Colony: тесты наполнения мира (ягоды, зайцы, норы, охота, еда, переработка) ===")
 	ok = TestWildlifeScript.run_all() and ok
 	print("=== Planet Colony: тесты контента (плавильня, поварня, кожевенная мастерская, экипировка, технологии) ===")
@@ -42,6 +45,8 @@ func _initialize() -> void:
 	ok = TestProgressionScript.run_all() and ok
 	print("=== Planet Colony: тесты нового старта (склад, ратуша, золото, обмен, носильщики) ===")
 	ok = TestStartEconomyScript.run_all() and ok
+	print("=== Planet Colony: тесты генерации/старта (карта 14..64, старт у ресурсов, происхождения, ростер) ===")
+	ok = TestStartSetupScript.run_all() and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
 	print("=== Итог: %s ===" % ("ВСЕ ТЕСТЫ ПРОЙДЕНЫ" if ok else "ЕСТЬ ПРОВАЛЫ"))

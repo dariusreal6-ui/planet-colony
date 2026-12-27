@@ -8,12 +8,13 @@ extends RefCounted
 static func generate(p_seed: int, data: GameData, settings: WorldGenSettings = null) -> Planet:
 	var planet: Planet = Planet.new()
 	planet.seed_value = p_seed
-	var count: int = data.sector_count()
+	# Размер глобальной карты: settings.sector_count (новая игра 14..64), иначе legacy 7 из конфига.
+	var count: int = settings.sector_count if settings != null else data.sector_count()
 	var cols: int = int(ceil(sqrt(float(count))))
 	var rows: int = int(ceil(float(count) / float(cols)))
 	# Этап D: для центрированного гексального числа 1+3r(r+1) (7 = центр + 6 соседей)
 	# раскладываем сектора цельным большим гексом из маленьких гексов.
-	var hex_coords: Array[Vector2i] = centered_hex_coords(count)
+	var hex_coords: Array[Vector2i] = hex_coords_for_count(count)
 	var offset_points: Array[Vector2i] = []
 	var min_off: Vector2i = Vector2i(9999, 9999)
 	var max_off: Vector2i = Vector2i(-9999, -9999)
@@ -76,6 +77,8 @@ static func generate(p_seed: int, data: GameData, settings: WorldGenSettings = n
 
 	# 4) Точка столицы на карте столичного сектора.
 	_place_capital(planet, rng.fork(9001))
+	planet.start_cell = planet.capital_cell
+	planet.start_sector_id = planet.capital_sector_id
 
 	# 4b) Ягодные кусты и норы зайцев — отдельный «дикий» слой карты. Он использует
 	# собственные потоки DetRng и не меняет последовательность генерации дерева/руды.
@@ -87,6 +90,8 @@ static func generate(p_seed: int, data: GameData, settings: WorldGenSettings = n
 	# 4c) Золотые жилы — отдельный слой (не меняет потоки остальных ресурсов/нор).
 	for s: Sector in planet.sectors:
 		_generate_gold_veins(s, DetRng.new(WorldState.fnv1a_32("%d|gold|%d" % [p_seed, s.id])), data, planet.capital_cell, settings)
+	# 4d) Стартовая клетка: гарантируем wood, iron и berries в радиусе <= 2 от неё.
+	_ensure_start_resources(planet, data)
 
 	# 5) base_resources должны отражать фактическое содержимое клеток
 	#    (столица могла очистить клетку с ресурсом), поэтому пересчитываем после шага 4.
@@ -114,6 +119,31 @@ static func centered_hex_coords(count: int) -> Array[Vector2i]:
 				var d: int = maxi(maxi(absi(q), absi(rr)), absi(q + rr))
 				if d == dist:
 					out.append(Vector2i(q, rr))
+	return out
+
+
+## Гекс-координаты для произвольного числа секторов: для центрированных чисел
+## 1+3r(r+1) сохраняем прежний порядок centered_hex_coords; иначе — спираль от центра:
+## кольца r=1,2,... подряд, поэтому первые count гексов всегда связны (без дыр).
+static func hex_coords_for_count(count: int) -> Array[Vector2i]:
+	var centered: Array[Vector2i] = centered_hex_coords(count)
+	if not centered.is_empty():
+		return centered
+	var out: Array[Vector2i] = []
+	if count <= 0:
+		return out
+	out.append(Vector2i.ZERO)
+	var r: int = 1
+	while out.size() < count:
+		var cur: Vector2i = Vector2i(r, 0)
+		# Обход кольца по часовой стрелке: шесть сторон по r шагов.
+		for d: Vector2i in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 0), Vector2i(1, -1)]:
+			for k: int in range(r):
+				if out.size() >= count:
+					break
+				out.append(cur)
+				cur += d
+		r += 1
 	return out
 
 
@@ -489,24 +519,24 @@ static func _place_capital(planet: Planet, rng: DetRng) -> void:
 
 	var best: Vector2i = Vector2i(-1, -1)
 	if not candidates.is_empty():
-		# Предпочитаем равнину; среди равных — детерминированный случайный выбор.
-		var best_score: float = -INF
-		var center: Vector2 = Vector2(float(sector.width - 1) * 0.5, float(sector.height - 1) * 0.5)
+		# Стартовая клетка — случайная (детерминированно от seed) среди проходимых клеток
+		# с проходимой площадкой 3x3; предпочитаем сушу (land/lowland), а не воду/лес.
+		var land_pool: Array[Vector2i] = []
+		var other_pool: Array[Vector2i] = []
 		for pos: Vector2i in candidates:
 			var c: SectorCell = sector.cell_at_vec(pos)
-			var score: float = 0.0
-			if c.terrain == "land":
-				score += 1.0
-			elif c.terrain == "forest":
-				score += 0.6
-			elif c.terrain == "lowland":
-				score += 0.4
-			# Ближе к середине сектора — немного лучше.
-			score -= Vector2(pos).distance_to(center) * 0.02
-			score += rng.randf() * 0.01
-			if score > best_score:
-				best_score = score
-				best = pos
+			if c.terrain == "land" or c.terrain == "lowland":
+				land_pool.append(pos)
+			else:
+				other_pool.append(pos)
+		var pool: Array[Vector2i] = land_pool if not land_pool.is_empty() else other_pool
+		for i: int in range(pool.size() - 1, 0, -1):
+			var j: int = rng.randi_range(0, i)
+			var tmp: Vector2i = pool[i]
+			pool[i] = pool[j]
+			pool[j] = tmp
+		if not pool.is_empty():
+			best = pool[0]
 	elif not fallback.is_empty():
 		best = fallback[rng.randi_range(0, fallback.size() - 1)]
 	else:
@@ -521,6 +551,65 @@ static func _place_capital(planet: Planet, rng: DetRng) -> void:
 	if best.x >= 0:
 		sector.cell_at_vec(best).clear_resource()
 	planet.capital_cell = best
+	planet.start_cell = best
+	planet.start_sector_id = planet.capital_sector_id
+
+
+## Гарантировать wood, iron и berries в радиусе <= 2 от стартовой клетки (на разных
+## соседних клетках; сама стартовая клетка остаётся пустой сушей). Существующие
+## подходящие ресурсы рядом учитываются; недостающие ставятся на свободные клетки,
+## не занятые норами/золотом/другими ресурсами. Слои ягод/золота/нор не ломаются.
+static func _ensure_start_resources(planet: Planet, data: GameData) -> void:
+	var sector: Sector = planet.capital_sector()
+	if sector == null:
+		return
+	var start: Vector2i = planet.start_cell
+	var den_cells: Dictionary = {}
+	for d: Dictionary in sector.dens:
+		den_cells[d.get("cell", Vector2i(-1, -1))] = true
+	for res_id: String in ["wood", "iron", "berries"]:
+		_ensure_resource_near_start(sector, start, res_id, 2, data, den_cells)
+
+
+static func _ensure_resource_near_start(sector: Sector, start: Vector2i, res_id: String, radius: int, data: GameData, den_cells: Dictionary) -> bool:
+	var entry: Dictionary = data.resource_entry(res_id)
+	if entry.is_empty():
+		return false
+	var allowed: Array = entry.get("terrain", []) as Array
+	if allowed.is_empty():
+		return false
+	# Уже есть такой ресурс в радиусе — ничего не меняем.
+	for c0: SectorCell in sector.cells:
+		if c0.resource == res_id and c0.amount > 0.0:
+			if maxi(absi(c0.x - start.x), absi(c0.y - start.y)) <= radius:
+				return true
+	# Ищем свободную проходимую клетку рядом: ближайшие, предпочтительно с подходящим рельефом.
+	var best: SectorCell = null
+	var best_score: int = 999999
+	for dy: int in range(-radius, radius + 1):
+		for dx: int in range(-radius, radius + 1):
+			var d: int = maxi(absi(dx), absi(dy))
+			if d == 0 or d > radius:
+				continue
+			var c: SectorCell = sector.cell_at(start.x + dx, start.y + dy)
+			if c == null or not c.passable or c.resource != "" or c.terrain == "water":
+				continue
+			if den_cells.has(Vector2i(c.x, c.y)):
+				continue
+			var score: int = d * 10 + (0 if allowed.has(c.terrain) else 1)
+			if score < best_score:
+				best_score = score
+				best = c
+	if best == null:
+		return false
+	if not allowed.has(best.terrain):
+		best.terrain = String(allowed[0])
+		_apply_terrain(best, data)
+	best.resource = res_id
+	best.max_amount = float(entry.get("cell_max", 10.0))
+	best.amount = best.max_amount
+	best.weight = 1.0
+	return true
 
 
 static func _area_passable(sector: Sector, cx: int, cy: int) -> bool:

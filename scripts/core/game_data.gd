@@ -34,6 +34,8 @@ var work_priorities: Dictionary = {}
 var names: Dictionary = {}
 ## Наполнение мира: ягодные кусты, норы зайцев, параметры охоты (data/wildlife.json).
 var wildlife: Dictionary = {}
+## Происхождения и трейты колонистов (data/colonist_origins.json): origins/traits/free_points.
+var colonist_origins: Dictionary = {}
 
 static var _instance: GameData = null
 
@@ -67,6 +69,7 @@ func load_all(dir: String = DATA_DIR) -> void:
 	work_priorities = _read_json(dir + "/work_priorities.json")
 	names = _read_json(dir + "/names.json")
 	wildlife = _read_json(dir + "/wildlife.json")
+	colonist_origins = _read_json(dir + "/colonist_origins.json")
 
 
 ## Настройки дикой природы (wildlife.json). Пустой словарь, если файла нет.
@@ -644,3 +647,35 @@ func faction_icon_prefix(faction_id: String) -> String:
 func food_for_days(colony_population: int, days: float, type_id: String = "settler") -> float:
 	var per_day: float = float(colonist_entry(type_id).get("consumption", 1.0))
 	return maxf(float(colony_population) * per_day * days, 0.0)
+
+
+# ---------------------------------------------------------------- Происхождения и трейты колонистов
+
+func colonist_origin_entry(origin_id: String) -> Dictionary:
+	return (colonist_origins.get("origins", {}) as Dictionary).get(origin_id, {}) as Dictionary
+
+
+func colonist_origin_ids() -> Array[String]:
+	var out: Array[String] = []
+	var ids: Array = (colonist_origins.get("origins", {}) as Dictionary).keys()
+	ids.sort()
+	for key: Variant in ids:
+		out.append(String(key))
+	return out
+
+
+func colonist_trait_entry(trait_id: String) -> Dictionary:
+	return (colonist_origins.get("traits", {}) as Dictionary).get(trait_id, {}) as Dictionary
+
+
+func colonist_trait_effect(trait_id: String, key: String, default_value: float = 0.0) -> float:
+	var t: Dictionary = colonist_trait_entry(trait_id)
+	var eff: Dictionary = t.get("effects", {}) as Dictionary
+	return float(eff.get(key, default_value))
+
+
+func colonist_base_free_points() -> int:
+	var fp: Variant = colonist_origins.get("free_points", null)
+	if fp != null:
+		return int(fp)
+	return int(colonist_entry("settler").get("free_points", 5))

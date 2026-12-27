@@ -136,6 +136,14 @@ var travel_target_cell: Vector2i = Vector2i(-1, -1)
 var carry_type: String = ""
 var carry_amount: int = 0
 var carry_capacity: int = 5
+## Мастер новой игры: происхождение, трейты (id из colonist_origins.json), пул очков
+## навыков (trait_points = free_points кандидата) и стартовый бонус происхождения.
+## У обычных/старых колонистов пусто, все множители = 1.0 (дефолт).
+var origin_id: String = ""
+var origin_title: String = ""
+var traits: Array[String] = []
+var trait_points: int = 0
+var starting_bonus: Dictionary = {}
 ## Лесной цикл: дробный прогресс рубки дерева (в единицах дерева). Копится, пока
 ## колонист с ORDER_GATHER стоит у лесного гекса; при смене приказа сбрасывается.
 var chop_progress: float = 0.0
@@ -263,9 +271,67 @@ func stats(data: GameData) -> Dictionary:
 	return {
 		"damage": maxf(damage, 0.0) * m,
 		"armor": maxf(armor, 0.0),
-		"work_speed": maxf(work_speed, 0.0) * m,
+		"work_speed": maxf(work_speed, 0.0) * m * trait_work_mult(data),
 		"m": m,
 	}
+
+
+## Трейты/происхождение: множитель (произведение эффектов ключа, default 1.0).
+func trait_mult(data: GameData, key: String) -> float:
+	if data == null or traits.is_empty():
+		return 1.0
+	var td: Dictionary = data.colonist_origins.get("traits", {}) as Dictionary
+	var total: float = 1.0
+	for tid: String in traits:
+		var eff: Dictionary = (td.get(tid, {}) as Dictionary).get("effects", {}) as Dictionary
+		if eff.has(key):
+			total *= float(eff[key])
+	return total
+
+
+## Трейты/происхождение: аддитивный бонус (сумма эффектов ключа, default 0.0).
+func trait_add(data: GameData, key: String) -> float:
+	if data == null or traits.is_empty():
+		return 0.0
+	var td: Dictionary = data.colonist_origins.get("traits", {}) as Dictionary
+	var total: float = 0.0
+	for tid: String in traits:
+		var eff: Dictionary = (td.get(tid, {}) as Dictionary).get("effects", {}) as Dictionary
+		if eff.has(key):
+			total += float(eff[key])
+	return total
+
+
+func trait_work_mult(data: GameData) -> float:
+	return trait_mult(data, "work_speed_mult")
+
+
+func trait_gather_mult(data: GameData) -> float:
+	return trait_mult(data, "gather_speed_mult")
+
+
+func trait_build_mult(data: GameData) -> float:
+	return trait_mult(data, "build_speed_mult")
+
+
+func trait_research_mult(data: GameData) -> float:
+	return trait_mult(data, "research_speed_mult")
+
+
+func trait_movement_mult(data: GameData) -> float:
+	return trait_mult(data, "movement_speed_mult")
+
+
+func trait_carry_add(data: GameData) -> int:
+	return int(round(trait_add(data, "carry_capacity_add")))
+
+
+func trait_hp_add(data: GameData) -> int:
+	return int(round(trait_add(data, "max_hp_add")))
+
+
+func trait_joy_bonus(data: GameData) -> float:
+	return trait_add(data, "joy_bonus")
 
 
 ## Множитель рубки дерева от экипировки (modifiers.woodcut_mult, напр. топор лесоруба).
@@ -522,6 +588,12 @@ func set_priority(work_type: String, value: int) -> bool:
 
 ## Юнит в словарь (сохранение/сеть). from_dict(to_dict()) — полный round-trip.
 func to_dict() -> Dictionary:
+	var path_arr: Array = []
+	for p: Vector2i in path:
+		path_arr.append([p.x, p.y])
+	var patrol_arr: Array = []
+	for pp: Vector2i in patrol_points:
+		patrol_arr.append([pp.x, pp.y])
 	return {
 		"id": id,
 		"owner": owner,
@@ -553,10 +625,25 @@ func to_dict() -> Dictionary:
 		"carry_type": carry_type,
 		"carry_amount": carry_amount,
 		"carry_capacity": carry_capacity,
+		"origin_id": origin_id,
+		"origin_title": origin_title,
+		"traits": traits.duplicate(),
+		"trait_points": trait_points,
+		"starting_bonus": starting_bonus.duplicate(true),
 		"chop_progress": chop_progress,
 		"haul_source_cell": [haul_source_cell.x, haul_source_cell.y],
 		"hunt_cooldown": hunt_cooldown,
 		"hunt_hides_pending": hunt_hides_pending,
+		# Полное состояние движения/дозора/очереди приказов — для сейвов и сети.
+		"path": path_arr,
+		"move_progress": move_progress,
+		"blocked_ticks": blocked_ticks,
+		"speed": speed,
+		"in_combat": in_combat,
+		"order_queue": order_queue.duplicate(true),
+		"patrol_points": patrol_arr,
+		"patrol_index": patrol_index,
+		"eat_resume": eat_resume.duplicate(true),
 	}
 
 
@@ -599,9 +686,40 @@ func from_dict(d: Dictionary) -> void:
 	carry_type = String(d.get("carry_type", ""))
 	carry_amount = int(d.get("carry_amount", 0))
 	carry_capacity = int(d.get("carry_capacity", 5))
+	origin_id = String(d.get("origin_id", ""))
+	origin_title = String(d.get("origin_title", ""))
+	origin_id = String(d.get("origin_id", ""))
+	traits.clear()
+	for tr: Variant in (d.get("traits", []) as Array):
+		traits.append(String(tr))
+	trait_points = int(d.get("trait_points", 0))
+	starting_bonus = (d.get("starting_bonus", {}) as Dictionary).duplicate(true)
 	chop_progress = float(d.get("chop_progress", 0.0))
 	var hsc: Array = d.get("haul_source_cell", [-1, -1]) as Array
 	if hsc.size() >= 2:
 		haul_source_cell = Vector2i(int(hsc[0]), int(hsc[1]))
 	hunt_cooldown = float(d.get("hunt_cooldown", 0.0))
 	hunt_hides_pending = int(d.get("hunt_hides_pending", 0))
+	# Полное состояние движения/дозора/очереди приказов (сейвы/сеть).
+	path.clear()
+	for p3: Variant in (d.get("path", []) as Array):
+		if p3 is Vector2i:
+			path.append(p3 as Vector2i)
+		elif p3 is Array and (p3 as Array).size() >= 2:
+			path.append(Vector2i(int(p3[0]), int(p3[1])))
+	move_progress = float(d.get("move_progress", 0.0))
+	blocked_ticks = int(d.get("blocked_ticks", 0))
+	speed = float(d.get("speed", 2.0))
+	in_combat = bool(d.get("in_combat", false))
+	order_queue.clear()
+	for qv: Variant in (d.get("order_queue", []) as Array):
+		if qv is Dictionary:
+			order_queue.append((qv as Dictionary).duplicate(true))
+	patrol_points.clear()
+	for pv: Variant in (d.get("patrol_points", []) as Array):
+		if pv is Vector2i:
+			patrol_points.append(pv as Vector2i)
+		elif pv is Array and (pv as Array).size() >= 2:
+			patrol_points.append(Vector2i(int(pv[0]), int(pv[1])))
+	patrol_index = int(d.get("patrol_index", 0))
+	eat_resume = (d.get("eat_resume", {}) as Dictionary).duplicate(true)

@@ -71,13 +71,14 @@ func _research_rate(world: WorldState, player_id: int) -> float:
 				continue
 			var wr: Dictionary = _data.building_work_requires(b.type_id)
 			var skill: String = data_requires_skill(wr)
-			var workers: int = 0
+			var workers: float = 0.0
 			for u: Unit in _workers_at(world, b, player_id):
 				if skill != "" and _data.requires_failure(wr, u.skill_level(skill)) != "":
 					continue
-				workers += 1
-			if workers > 0:
-				total += rate * float(workers)
+				# Трейт «Книжный червь» и т.п.: индивидуальный множитель исследователя.
+				workers += u.trait_research_mult(_data)
+			if workers > 0.0:
+				total += rate * workers
 	return total * TechnologyEffects.research_speed_mult(world, player_id, _data)
 
 

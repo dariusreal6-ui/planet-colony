@@ -16,17 +16,88 @@ var commands: CommandProcessor = null
 var transport: LocalTransport = null
 ## Список слотов лобби (раздел 2.10): [{index, player_id, faction, nickname}].
 var slots: Array[Dictionary] = []
+## Сохранение/загрузка: имя сохранения, метаданные, настройки генерации и стартовый выбор.
+var save_name: String = ""
+var save_meta: Dictionary = {}
+var gen_settings: WorldGenSettings = null
+var start_setup: Dictionary = {}
+var loaded_from_save: bool = false
 
 
-func _init(seed_value: int = -1, p_data: GameData = null, p_slots: Array[Dictionary] = [], gen_settings: WorldGenSettings = null) -> void:
+## 5-й аргумент — start_setup (результат ColonistRoster.to_setup / мета сохранения),
+## 6-й — служебный skip_world (используется только GameSession.from_world при загрузке).
+func _init(seed_value: int = -1, p_data: GameData = null, p_slots: Array[Dictionary] = [], gen_settings: WorldGenSettings = null, start_setup_in: Variant = null, skip_world: bool = false) -> void:
 	data = p_data if p_data != null else GameData.get_instance()
 	slots = p_slots.duplicate(true)
-	world = GameBootstrap.create_world(seed_value, data, slots, gen_settings)
+	if start_setup_in is Dictionary:
+		start_setup = (start_setup_in as Dictionary).duplicate(true)
+	# Совместимость: seed/настройки/имя можно взять из start_setup, если не переданы явно.
+	if seed_value < 0 and start_setup.has("seed"):
+		seed_value = int(start_setup.get("seed", -1))
+	if gen_settings == null and start_setup.get("settings") is Dictionary and not (start_setup.get("settings") as Dictionary).is_empty():
+		gen_settings = WorldGenSettings.from_dict(start_setup.get("settings") as Dictionary)
+	if save_name == "" and start_setup.has("save_name"):
+		save_name = String(start_setup.get("save_name", ""))
+	self.gen_settings = gen_settings
+	if skip_world:
+		return
+	world = GameBootstrap.create_world(seed_value, data, slots, gen_settings, start_setup)
 	sim = GameBootstrap.create_simulation(world, data)
 	# Процессор команд сессии — тот же объект, что использует шаг 0 тика.
 	commands = sim.commands
 	transport = sim.transport
 	clock = world.clock
+
+
+## Восстановить сессию из загруженного WorldState (используется SaveSystem.load_game).
+## sim_state — сохранённые аккумуляторы систем (см. SaveSystem._sim_state_to_dict).
+static func from_world(p_world: WorldState, p_data: GameData = null, meta: Dictionary = {}, sim_state: Dictionary = {}) -> GameSession:
+	var d: GameData = p_data if p_data != null else GameData.get_instance()
+	var s: GameSession = GameSession.new(0, d, [], null, meta.get("start_setup", null), true)
+	s.world = p_world
+	s.sim = GameBootstrap.create_simulation(p_world, d)
+	s.commands = s.sim.commands
+	s.transport = s.sim.transport
+	s.clock = p_world.clock
+	s.slots.clear()
+	for sl: Variant in p_world.slots:
+		if sl is Dictionary:
+			s.slots.append((sl as Dictionary).duplicate(true))
+	s.save_name = String(meta.get("save_name", ""))
+	s.save_meta = meta.duplicate(true)
+	s.loaded_from_save = true
+	if meta.get("gen_settings") is Dictionary and not (meta.get("gen_settings") as Dictionary).is_empty():
+		s.gen_settings = WorldGenSettings.from_dict(meta.get("gen_settings") as Dictionary)
+	if meta.get("start_setup") is Dictionary:
+		s.start_setup = (meta.get("start_setup") as Dictionary).duplicate(true)
+	s._apply_sim_state(sim_state)
+	return s
+
+
+## Аккумуляторы систем, влияющие на детерминизм продолжения (циклы фертильности/регена).
+func _apply_sim_state(sim_state: Dictionary) -> void:
+	if sim == null or sim_state.is_empty():
+		return
+	if sim.colonies != null:
+		sim.colonies._fert_accum = int(sim_state.get("fertility_accum", sim.colonies._fert_accum))
+		sim.colonies._growth_accum = int(sim_state.get("growth_accum", sim.colonies._growth_accum))
+	for sys: SimSystem in sim.systems:
+		if sys is ResourceRegenSystem:
+			(sys as ResourceRegenSystem)._accum = int(sim_state.get("regen_accum", (sys as ResourceRegenSystem)._accum))
+
+
+## Состояние аккумуляторов систем для SaveSystem (обратная к _apply_sim_state).
+func sim_state_to_dict() -> Dictionary:
+	var out: Dictionary = {}
+	if sim == null:
+		return out
+	if sim.colonies != null:
+		out["fertility_accum"] = sim.colonies._fert_accum
+		out["growth_accum"] = sim.colonies._growth_accum
+	for sys: SimSystem in sim.systems:
+		if sys is ResourceRegenSystem:
+			out["regen_accum"] = (sys as ResourceRegenSystem)._accum
+	return out
 
 
 ## Кадр отрисовки: фиксированные тики по накопленному времени, затем интерполяция.

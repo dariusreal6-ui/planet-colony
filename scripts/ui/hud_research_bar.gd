@@ -129,8 +129,8 @@ func _draw() -> void:
 	var font: Font = _body_font()
 	var x0: float = 12.0
 	if _active == "":
-		draw_string(font, Vector2(x0, 21.0), "Исследование не выбрано", HORIZONTAL_ALIGNMENT_LEFT, w - 12.0, 14, Color(HudFx.C_TEXT, 0.92))
-		draw_string(font, Vector2(x0, 21.0), "выбрать в древе ›", HORIZONTAL_ALIGNMENT_RIGHT, w - 24.0, 12, HudFx.C_DIM.lerp(HudFx.C_MINT, t))
+		# Одна строка-подсказка: не пересекается сама с собой и не обрезается.
+		draw_string(font, Vector2(x0, 21.0), "Исследование не выбрано  ·  выбрать в древе ›", HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 12, Color(HudFx.C_TEXT, 0.92).lerp(HudFx.C_MINT, t * 0.6))
 		_draw_track(Rect2(x0, 28.0, w - 24.0, 10.0), 0.0, false)
 		return
 

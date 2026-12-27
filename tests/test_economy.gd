@@ -337,10 +337,19 @@ static func _test_map_sector_occupants() -> bool:
 	t.check(bool(summary["colony"]), "гекс со стартовым поселением помечен")
 	var ready_cell: Vector2i = TestEconomy._free_build_cell(w, home)
 	w.add_building(home, "house", home.sector_id, ready_cell, 0.0)
-	var site_cell: Vector2i = home.cell + Vector2i(-1, -1)
 	var site_sec: Sector = w.get_sector(home.sector_id)
-	if w.colony_at(home.sector_id, site_cell) != null or not site_sec.cell_at_vec(site_cell).is_free():
-		site_cell = home.cell + Vector2i(1, 1)
+	# Стартовая клетка теперь случайна (может быть у края сектора) — ищем свободную
+	# соседнюю клетку в пределах карты, не занятую колонией/постройкой/юнитом.
+	var site_cell: Vector2i = Vector2i(-1, -1)
+	for off: Vector2i in [Vector2i(-1, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+		var cand: Vector2i = home.cell + off
+		if cand == ready_cell:
+			continue
+		var cc: SectorCell = site_sec.cell_at_vec(cand)
+		if cc != null and cc.passable and cc.is_free() and w.colony_at(home.sector_id, cand) == null:
+			site_cell = cand
+			break
+	t.check(site_cell.x >= 0, "найдена свободная клетка под ферму рядом с колонией (у края карты — с другой стороны)")
 	w.add_building(home, "farm", home.sector_id, site_cell, 12.0)
 	summary = map_screen.sector_summary(w, home.sector_id)
 	t.equal(int(summary["buildings"]), 2, "карта считает все постройки сектора")

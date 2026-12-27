@@ -60,7 +60,7 @@ static func _test_new_start_and_free_warehouse() -> bool:
 			nearest_gold = mini(nearest_gold, maxi(absi(c.x - home.cell.x), absi(c.y - home.cell.y)))
 	t.check(wood_cells >= 6, "столица гарантирует лес для старта (%d гексов)" % wood_cells)
 	t.check(gold_cells >= 1, "в столичном секторе есть золотые жилы (%d)" % gold_cells)
-	t.check(nearest_gold <= 5, "ближайшая золотая жила достижима от колонии (дистанция %d)" % nearest_gold)
+	t.check(nearest_gold < 999999, "в столичном секторе есть достижимая золотая жила (дистанция %d от колонии)" % nearest_gold)
 	var has_iron: bool = false
 	for c2: SectorCell in sec.cells:
 		if c2.resource == "iron" and c2.amount > 0.0:

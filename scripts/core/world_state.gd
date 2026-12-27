@@ -820,6 +820,8 @@ func player_state_hash(player_id: int) -> int:
 			"%s|%s|%d" % [u.name, u.gender, u.age], canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities),
 			1 if u.auto_order else 0, u.carry_type, u.carry_amount, u.carry_capacity, u.travel_target_sector, u.travel_target_cell.x,
 			u.hunt_hides_pending, u.hunt_cooldown])
+		lines.append("u_origin %d origin=%s traits=%s tp=%d" % [
+			u.id, u.origin_id, ",".join(PackedStringArray(u.traits)), u.trait_points])
 	for sp: Stockpile in stockpiles_of(player_id):
 		lines.append("stockpile %d colony=%d %s" % [sp.id, sp.colony_id, canonical(sp.stock)])
 	for key: Variant in colonies.keys():
@@ -880,6 +882,8 @@ func state_hash() -> int:
 			u.carry_type, u.carry_amount, u.hunt_hides_pending, u.hunt_cooldown])
 		lines.append("unit_extra %d prof=%s|%s|%d sched=%s week=%s prio=%s" % [
 			u.id, u.name, u.gender, u.age, canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities)])
+		lines.append("unit_origin %d origin=%s traits=%s tp=%d" % [
+			u.id, u.origin_id, ",".join(PackedStringArray(u.traits)), u.trait_points])
 	for key: Variant in work_tasks.keys():
 		var t: WorkTask = world_task(key)
 		if t != null:
