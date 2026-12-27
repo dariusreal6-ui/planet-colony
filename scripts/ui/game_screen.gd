@@ -588,6 +588,8 @@ func _building_short_title(b: Building) -> String:
 			return "Исслед. центр"
 		"mine":
 			return "Рудник"
+		"sawmill":
+			return "Лесопилка"
 	return String(data.building_entry(b.type_id).get("title", b.type_id)) if data != null else b.type_id
 
 
@@ -1551,6 +1553,7 @@ func _set_target_mode(mode: String) -> void:
 		"build_workshop": "Мастерская: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"build_research_center": "Исследовательский центр: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"build_mine": "Рудник: укажите гекс с рудой (железо, металлы или уголь), [Esc] — отмена",
+		"build_sawmill": "Лесопилка: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена",
 		"found_colony": "Колония: укажите клетку (ЛКМ)",
 		"move_building": "Перенос: укажите клетку (ЛКМ), [Esc] — отмена",
 	}
@@ -2143,6 +2146,10 @@ func action_text(u: Unit) -> String:
 			if resource_title != "":
 				return "Добывает: %s" % resource_title
 			return "Добывает"
+		Unit.ORDER_MINE:
+			return "Добывает руду"
+		Unit.ORDER_HAUL:
+			return "Несёт груз" if u.carry_amount > 0 else "Идёт разгружаться"
 		Unit.ORDER_BUILD:
 			return "Строит"
 		Unit.ORDER_MOVE:
@@ -3418,6 +3425,7 @@ func _update_build_preview() -> void:
 		"build_workshop": type_id = "workshop"
 		"build_research_center": type_id = "research_center"
 		"build_mine": type_id = "mine"
+		"build_sawmill": type_id = "sawmill"
 	if type_id == "" or _hover_cell.x < 0:
 		_view3d.clear_build_preview()
 		return
@@ -3501,6 +3509,8 @@ func _apply_target_cell(mode: String, cell: Vector2i, shift: bool) -> void:
 			_issue_build("research_center", cell, false)
 		"build_mine":
 			_issue_build("mine", cell, false)
+		"build_sawmill":
+			_issue_build("sawmill", cell, false)
 		"found_colony":
 			_issue_found_colony(ids, cell)
 		"move_building":
@@ -3579,7 +3589,7 @@ func _on_build_menu_chosen(type_id: String) -> void:
 		return
 	if data.building_entry(type_id).is_empty():
 		return
-	if not ["house", "farm", "workshop", "research_center", "mine"].has(type_id):
+	if not ["house", "farm", "workshop", "sawmill", "research_center", "mine"].has(type_id):
 		return
 	_target_shift = false
 	_set_target_mode("build_%s" % type_id)

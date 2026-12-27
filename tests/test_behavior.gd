@@ -222,13 +222,18 @@ static func _test_mining_and_production() -> bool:
 	t.equal(miner.order_kind, Unit.ORDER_GATHER, "шахтёр получил авто-добычу")
 	t.equal(miner.order_cell, Vector2i(6, 6), "цель — ближайшая ресурсная клетка")
 	var wood_before: float = col1.stock_of("wood")
+	# Лесной цикл: колонист идёт к роще, рубит 5 дерева в руки (~10 с при mining 1),
+	# несёт на склад колонии и только потом зачисляет дерево в colony.stock.
 	var guard: int = 0
-	while col1.stock_of("wood") <= wood_before + 1e-6 and guard < 120:
+	while col1.stock_of("wood") <= wood_before + 1e-6 and guard < 300:
 		s1.sim.step(0.1)
 		guard += 1
-	t.check(col1.stock_of("wood") > wood_before + 1e-6, "добытое дерево поступило на склад колонии")
+	t.check(col1.stock_of("wood") > wood_before + 1e-6, "срубленное дерево физически доставлено на склад колонии (за %d тиков)" % guard)
+	t.check(guard >= 100, "дерево не зачислено мгновенно: понадобилась рубка и переноска (%d тиков)" % guard)
 	t.check((w1.get_sector(0).cell_at(6, 6) as SectorCell).amount < 20.0, "запас клетки уменьшается")
-	t.equal(miner.order_kind, Unit.ORDER_GATHER, "пока ресурс есть, авто-добыча продолжается")
+	t.equal(miner.order_kind, Unit.ORDER_GATHER, "после разгрузки лесоруб возвращается к роще (пока ресурс есть)")
+	t.equal(miner.order_cell, Vector2i(6, 6), "цель возврата — та же роща")
+	t.equal(miner.carry_amount, 0, "груда дерева выложена с рук на склад")
 
 	# --- Ферма: работник сам встаёт к готовому зданию ---
 	var s2: GameSession = TestStage5._flat_session()
@@ -403,7 +408,7 @@ static func _test_real_starting_planet() -> bool:
 	t.check(wood_gain > 0.0 or iron_gain > 0.0, "за рабочее окно колонисты сами принесли на склад ресурсы (дерево +%.2f, железо +%.2f)" % [wood_gain, iron_gain])
 	var working: int = 0
 	for u2: Unit in w.units_of(1):
-		if u2.auto_order and [Unit.ORDER_GATHER, Unit.ORDER_BUILD, Unit.ORDER_PRODUCE, Unit.ORDER_ODD_JOB].has(u2.order_kind):
+		if u2.auto_order and [Unit.ORDER_GATHER, Unit.ORDER_BUILD, Unit.ORDER_PRODUCE, Unit.ORDER_ODD_JOB, Unit.ORDER_HAUL, Unit.ORDER_MINE].has(u2.order_kind):
 			working += 1
 	t.check(working > 0, "в рабочее время колонисты заняты автоматическими приказами (%d)" % working)
 	t.check(w.decision_log.size() > 0, "журнал решений заполнен объяснениями системы")

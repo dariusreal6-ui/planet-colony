@@ -4,7 +4,8 @@ extends SimSystem
 ## пока рядом с ними стоят колонисты с приказом ORDER_BUILD.
 ## Навык стройки — construction (миграция build -> construction, раздел 4.2).
 ## Работа в секунду = rate_per_level(construction) * уровень * work_speed из Unit.stats()
-## (m(S) + предметы). Правило уровня 0: у стройки requires из colony.json build.requires.
+## (m(S) + предметы) * TechnologyEffects.build_speed_mult владельца задачи (технологии
+## «Инструменты» и «Инженерия»). Правило уровня 0: у стройки requires из colony.json build.requires.
 ## Когда задача доходит до work_required: здание достраивается (kind == CONSTRUCT)
 ## или колония поднимается на следующую стадию (kind == UPGRADE).
 
@@ -38,6 +39,13 @@ func tick(world: WorldState, dt: float) -> void:
 ## Суммарная работа за тик: все работники задачи, стоящие не дальше 1 клетки от неё.
 func _collect_work(world: WorldState, task: WorkTask, dt: float) -> float:
 	var total: float = 0.0
+	# Бонус к скорости стройки от технологий владельца задачи (0 — если владелец не задан).
+	var owner_id: int = task.owner
+	if owner_id <= 0:
+		var owner_colony: Colony = world.get_colony(task.colony_id)
+		if owner_colony != null:
+			owner_id = owner_colony.owner
+	var build_mult: float = TechnologyEffects.build_speed_mult(world, owner_id, _data)
 	var ids: Array = world.units.keys()
 	ids.sort()
 	for key: Variant in ids:
@@ -57,7 +65,7 @@ func _collect_work(world: WorldState, task: WorkTask, dt: float) -> float:
 			continue
 		var speed_mult: float = float(u.stats(_data).get("work_speed", 1.0))
 		var rate: float = _data.skill_rate_per_level("construction") * float(level) * speed_mult
-		total += rate * dt
+		total += rate * dt * build_mult
 		u.add_skill_xp("construction", rate * dt, _data)
 	return total
 

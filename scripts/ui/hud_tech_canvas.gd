@@ -19,6 +19,9 @@ const PAD_TOP: float = 44.0
 const PAD_BOTTOM: float = 20.0
 const ZOOM_MIN: float = 0.75
 const ZOOM_MAX: float = 1.45
+## Короткие подписи ресурсов в строке стоимости карточки (полные названия не влезают:
+## «железные слитки» -> «слитки»). Не влияет на данные и логику.
+const COST_SHORT: Dictionary = {"iron_ingot": "слитки"}
 
 const COL_RESEARCHED_BG: Color = Color("#102c25")
 const COL_RESEARCHED_BORDER: Color = Color("#6fcf97")
@@ -303,7 +306,7 @@ func _fmt_cost(entry: Dictionary) -> String:
 		var rid: String = String(key)
 		if rid == "research":
 			continue
-		var title: String = String(data.resource_entry(rid).get("title", rid)).to_lower()
+		var title: String = String(COST_SHORT.get(rid, String(data.resource_entry(rid).get("title", rid)).to_lower()))
 		parts.append("%s %s" % [title, _fmt_num(float(cost[key]))])
 	return " · ".join(parts)
 
@@ -518,7 +521,7 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 	draw_line(Vector2(x0, y0 + 108.0), Vector2(right, y0 + 108.0), Color(0.914, 0.875, 0.776, 0.1), 1.0)
 
 	# Стоимость и время.
-	draw_string(font, Vector2(x0, y0 + 127.0), "Стоимость: " + _fmt_cost(entry), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 100.0, 11, Color(UiTheme.TEXT, 0.9) if st != "locked" else Color("#9aa7b4"))
+	draw_string(font, Vector2(x0, y0 + 127.0), "Стоимость: " + _fmt_cost(entry), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 64.0, 11, Color(UiTheme.TEXT, 0.9) if st != "locked" else Color("#9aa7b4"))
 	draw_string(font, Vector2(x0, y0 + 127.0), "%.0f с" % float(entry.get("time", 0.0)), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 30.0, 11, Color(accent, 0.95))
 
 	# Подсказка/требование и процент.

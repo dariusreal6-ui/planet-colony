@@ -1,16 +1,16 @@
 {
   "wood": {
     "title": "Дерево",
-    "kind": "renewable",
-    "p_base": 0.05,
-    "regen_amount": 1.0,
+    "kind": "finite",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
     "cell_max": 20.0,
     "terrain": ["forest"],
     "density": 0.45,
     "spawn_chance": 0.0,
     "requires_tech": "",
     "requires": {"skill": "mining", "min_level": 1},
-    "gather_target": 100.0,
+    "gather_target": 60.0,
     "gather_stickiness": 12.0,
     "spoil_rate": 0,
     "color": "#3f7d3a"

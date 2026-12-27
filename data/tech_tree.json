@@ -1,6 +1,16 @@
 {
   "shared": false,
   "techs": {
+    "forestry": {
+      "title": "Лесоводство",
+      "level": 1,
+      "cost": {"research": 25, "wood": 10},
+      "time": 40.0,
+      "requires": [],
+      "unlocks": ["building:sawmill", "recipe:saw_planks"],
+      "effects": {"wood_yield_mult": 1.25, "sawmill_output_mult": 1.15},
+      "description": "Лесорубы дают +25% дерева, лесопилка — +15% досок. Открывает лесопилку и распиловку."
+    },
     "metallurgy": {
       "title": "Металлургия",
       "level": 1,
@@ -8,16 +18,38 @@
       "time": 60.0,
       "requires": [],
       "unlocks": ["resource:metal"],
-      "description": "Открывает добычу металлов в секторах владельца."
+      "effects": {"ore_mult": 1.15},
+      "description": "Открывает добычу металлов в секторах владельца. Руда из гексов и рудников: +15%."
     },
-    "forestry": {
-      "title": "Лесоводство",
+    "agriculture": {
+      "title": "Земледелие",
       "level": 1,
-      "cost": {"research": 25, "wood": 10},
-      "time": 40.0,
+      "cost": {"research": 30, "wood": 10},
+      "time": 45.0,
       "requires": [],
-      "unlocks": [],
-      "description": "Задел на бонус к восстановлению дерева (пока без эффекта)."
+      "unlocks": ["effect:farm_output_mult"],
+      "effects": {"farm_output_mult": 1.25},
+      "description": "Фермы дают +25% еды. Открывает путь к ирригации."
+    },
+    "scholarship": {
+      "title": "Письменность",
+      "level": 1,
+      "cost": {"research": 35, "wood": 5},
+      "time": 45.0,
+      "requires": [],
+      "unlocks": ["effect:research_speed_mult", "effect:research_output_mult"],
+      "effects": {"research_speed_mult": 1.25, "research_output_mult": 1.10},
+      "description": "Исследования идут на 25% быстрее, отчёты центра дают +10% очков науки."
+    },
+    "irrigation": {
+      "title": "Ирригация",
+      "level": 2,
+      "cost": {"research": 35, "wood": 15},
+      "time": 55.0,
+      "requires": ["agriculture"],
+      "unlocks": ["effect:farm_output_mult"],
+      "effects": {"farm_output_mult": 1.25},
+      "description": "Ещё +25% еды с фермы (с земледелием — +56%): поля лучше снабжаются водой."
     },
     "blacksmithing": {
       "title": "Кузнечное дело",
@@ -26,7 +58,28 @@
       "time": 80.0,
       "requires": ["metallurgy"],
       "unlocks": ["recipe:craft_iron_sword", "recipe:craft_iron_armor"],
-      "description": "Открывает ковку железного меча и железной брони в мастерской."
+      "effects": {"craft_quality_bonus": 0.10},
+      "description": "Открывает ковку железного меча и брони. Качество изделий мастерской +10%."
+    },
+    "tools": {
+      "title": "Инструменты",
+      "level": 2,
+      "cost": {"research": 45, "planks": 5},
+      "time": 70.0,
+      "requires": ["metallurgy"],
+      "unlocks": ["effect:craft_yield_mult", "effect:build_speed_mult"],
+      "effects": {"craft_yield_mult": 1.10, "build_speed_mult": 1.15},
+      "description": "Мастерская даёт +10% выхода, строительство идёт на 15% быстрее."
+    },
+    "engineering": {
+      "title": "Инженерия",
+      "level": 3,
+      "cost": {"research": 80, "iron_ingot": 8},
+      "time": 110.0,
+      "requires": ["tools", "scholarship"],
+      "unlocks": ["effect:build_speed_mult", "effect:research_speed_mult"],
+      "effects": {"build_speed_mult": 1.20, "research_speed_mult": 1.15},
+      "description": "Стройка ещё на 20% быстрее, исследования — на 15% быстрее. Венец инженерной мысли."
     }
   }
 }

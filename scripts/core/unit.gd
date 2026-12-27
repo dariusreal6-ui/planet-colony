@@ -129,6 +129,12 @@ var travel_target_cell: Vector2i = Vector2i(-1, -1)
 var carry_type: String = ""
 var carry_amount: int = 0
 var carry_capacity: int = 5
+## Лесной цикл: дробный прогресс рубки дерева (в единицах дерева). Копится, пока
+## колонист с ORDER_GATHER стоит у лесного гекса; при смене приказа сбрасывается.
+var chop_progress: float = 0.0
+## Лесной цикл: клетка рощи, с которой колонист нёс дерево (ORDER_HAUL с order_task_id == 0).
+## После разгрузки нужна, чтобы вернуться к той же роще (особенно для ручного приказа).
+var haul_source_cell: Vector2i = Vector2i(-1, -1)
 
 
 func is_moving() -> bool:
@@ -286,6 +292,8 @@ func clear_work_order() -> void:
 	order_job = ""
 	order_skill = ""
 	auto_order = false
+	chop_progress = 0.0
+	haul_source_cell = Vector2i(-1, -1)
 	travel_target_sector = -1
 	travel_target_cell = Vector2i(-1, -1)
 
@@ -515,6 +523,8 @@ func to_dict() -> Dictionary:
 		"carry_type": carry_type,
 		"carry_amount": carry_amount,
 		"carry_capacity": carry_capacity,
+		"chop_progress": chop_progress,
+		"haul_source_cell": [haul_source_cell.x, haul_source_cell.y],
 	}
 
 
@@ -557,3 +567,7 @@ func from_dict(d: Dictionary) -> void:
 	carry_type = String(d.get("carry_type", ""))
 	carry_amount = int(d.get("carry_amount", 0))
 	carry_capacity = int(d.get("carry_capacity", 5))
+	chop_progress = float(d.get("chop_progress", 0.0))
+	var hsc: Array = d.get("haul_source_cell", [-1, -1]) as Array
+	if hsc.size() >= 2:
+		haul_source_cell = Vector2i(int(hsc[0]), int(hsc[1]))

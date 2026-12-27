@@ -97,7 +97,8 @@ func _tick_building(world: WorldState, b: Building, dt: float) -> void:
 	var scrap_chance: float = maxf(float(scrap.get("base", 0.0)) - float(scrap.get("per_level", 0.0)) * float(best_level), float(scrap.get("min", 0.0)))
 	if scrap_chance > 0.0 and world.rng_for_system("production").chance(scrap_chance):
 		return  # брак: вход списан, выхода нет
-	var quality: float = clampf(1.0 + float(recipe.get("quality_per_level", 0.0)) * float(maxi(best_level - 1, 0)), 1.0, float(recipe.get("max_quality", 1.0)))
+	var quality: float = clampf(1.0 + float(recipe.get("quality_per_level", 0.0)) * float(maxi(best_level - 1, 0)) \
+		+ TechnologyEffects.recipe_quality_bonus(world, owner_id, b.recipe_id, _data), 1.0, float(recipe.get("max_quality", 1.0)))
 	_add_to_store(world, owner_id, colony, output, quality, b)
 
 
@@ -134,8 +135,9 @@ func _first_key(d: Dictionary) -> String:
 ## Положить выход рецепта на склад игрока (с учётом качества).
 func _add_to_store(world: WorldState, player_id: int, colony: Colony, output: Dictionary, quality: float, building: Building = null) -> void:
 	var piles: Array[Stockpile] = world.stockpiles_of(player_id)
+	var out_mult: float = TechnologyEffects.recipe_output_mult(world, player_id, building.recipe_id if building != null else "", _data)
 	for res_id: Variant in output.keys():
-		var amount: float = float(output[res_id]) * quality
+		var amount: float = float(output[res_id]) * quality * out_mult
 		if amount <= 0.0:
 			continue
 		if not piles.is_empty():

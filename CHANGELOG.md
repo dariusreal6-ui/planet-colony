@@ -1,4 +1,33 @@
 # CHANGELOG — Planet Colony
+## Не выпущено после v1.0.0 — лесной цикл и эффекты исследований
+
+- **Конечный лес и лесопилка (агент economy-dev):** `wood` стал конечным (`kind=finite`,
+  `p_base=0`, `spawn_chance=0`, `regen_amount=0`); вырубленная роща не восстанавливается.
+  `GatherSystem`: авто/ручная рубка дерева теперь физическая — лесоруб копит дробный прогресс
+  `Unit.chop_progress`, берёт до 5 дерева в `carry`, затем `ORDER_HAUL` несёт к ближайшей готовой
+  лесопилке (или центру колонии), выкладывает в `colony.stock` + `sawmill.storage`, возвращается
+  к роще `haul_source_cell`; при истощении ищет следующую. Скорость ×`TechnologyEffects`.
+  Новое здание **`sawmill` «Лесопилка»** (25 дерева + 5 железа, работа 20, радиус 4, места 3/3,
+  требует `forestry`, `construction 1`, `crafting 1`) и рецепт **`saw_planks`** (2 дерева → 2 доски,
+  3.5 с, forestry, +15% выхода с технологией). Кнопка лесопилки в панели колонии, карточка в окне
+  строительства, режим `build_sawmill`, иконка/подсказки. Обновлены тесты восстановления дерева и
+  тайминги поведения; новый `tests/test_forestry.gd` (6 наборов/113 проверок). GUI-прогон:
+  исследование forestry → постройка лесопилки → рубка/перенос → доски, первая истощённая роща.
+  Скриншоты: forestry_sawmill.png, forestry_stump.png, build_menu_sawmill.png.
+  Ограничение: визуал пня/скрытие дерева после истощения без перестройки сектора и отдельная
+  3D-модель лесопилки (сейчас fallback-дом) не сделаны.
+- **8 технологий с реальными эффектами (агент research-dev):** новый
+  `scripts/systems/technology_effects.gd`; дерево: forestry, metallurgy, agriculture, scholarship
+  (стартовые), irrigation, blacksmithing, tools, engineering (уровни 1–3, зависимости).
+  Реальные эффекты: forestry — рубка ×1.25 и лесопилка ×1.15; metallurgy — руда ×1.15;
+  agriculture+irrigation — ферма ×1.25/×1.5625; scholarship — скорость исследований ×1.25 и
+  отчёты ×1.10; tools — мастерская ×1.10 и стройка ×1.15; engineering — стройка ×1.20 и наука
+  ×1.15; blacksmithing — качество изделий +0.10. Интегрировано в research_system,
+  construction_system, gather_system, production_system; UI-древо читает новые узлы и `effect:`
+  unlocks, исправлена ширина строки стоимости. Новый `tests/test_research_effects.gd`
+  (9 наборов/265 проверок). Скриншоты: tech_tree_v10.png, tech_tree_effects.png.
+  Итог: **98 наборов, 1829 проверок, 0 провалов**, smoke exit 0.
+
 ## 1.0.0 (2026-12-27)
 
 Первый релиз без alpha-суффикса. Ниже — сводка возможностей на момент релиза.

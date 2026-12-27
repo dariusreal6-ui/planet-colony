@@ -10,11 +10,12 @@ signal closed
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
-const ORDER: Array[String] = ["house", "farm", "workshop", "research_center", "mine"]
+const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "research_center", "mine"]
 const ICONS: Dictionary = {
 	"house": "icon_skill_construction",
 	"farm": "icon_skill_farming",
 	"workshop": "icon_skill_crafting",
+	"sawmill": "icon_skill_crafting",
 	"research_center": "icon_skill_intellect",
 	"mine": "icon_skill_mining",
 }
@@ -22,6 +23,7 @@ const TIPS: Dictionary = {
 	"house": "Жильё для колонистов: +4 места. Доступно с самого начала.",
 	"farm": "Растит еду на складе. Работники с приоритетом «Растения» подключатся сами.",
 	"workshop": "Доски, железные слитки, а после «Кузнечного дела» — меч и броня.",
+	"sawmill": "Пилорама: 2 дерева -> 2 доски. Нужна технология «Лесоводство». Лесорубы несут дерево сюда.",
 	"research_center": "Учёные производят очки исследований для древа технологий.",
 	"mine": "Добывает железо, металлы или уголь на гексе с рудой. Ставится только на рудный гекс.",
 }
@@ -122,7 +124,7 @@ func _build() -> void:
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(sep)
 
-	# ---------------- Сетка карточек (5 зданий + подсказка)
+	# ---------------- Сетка карточек (6 зданий)
 	_grid = GridContainer.new()
 	_grid.columns = 2
 	_grid.add_theme_constant_override("h_separation", 12)
@@ -131,10 +133,9 @@ func _build() -> void:
 
 	for type_id: String in ORDER:
 		_make_card(type_id)
-	_make_tip_card()
 
 	# ---------------- Нижняя строка
-	_notice_label = UiTheme.label("Работники с приоритетом «Строительство» подключатся к стройке сами. ПКМ по зданию — назначить колонистов.", 12, HudFx.C_DIM)
+	_notice_label = UiTheme.label("Строители с приоритетом «Строительство» подключатся сами. ПКМ: по стройке — назначить колонистов, по готовому зданию — работников.", 12, HudFx.C_DIM)
 	_notice_label.clip_text = true
 	_notice_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_notice_label.custom_minimum_size = Vector2(600, 18)

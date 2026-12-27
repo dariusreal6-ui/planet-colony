@@ -136,6 +136,14 @@ func _gather_valid(world: WorldState, u: Unit) -> bool:
 	# (auto_order == false) сюда не попадает и идёт к указанной игроком точке.
 	var preferred: String = _preferred_gather_resource(world, u, _mining_candidates(world, u))
 	if preferred != "" and preferred != cell.resource:
+		# Лесной цикл: рубщик не бросает дерево, пока складу ещё нужно дерево (иначе он
+		# метался бы между рощей и рудой и терял накопленный прогресс рубки). Как только
+		# запас wood достигает gather_target, приказ снимается и выбирается следующий ресурс.
+		if cell.resource == "wood":
+			var wentry: Dictionary = _data.resource_entry("wood")
+			var wtarget: float = float(wentry.get("gather_target", 0.0))
+			if wtarget - world.player_stock_of(u.owner, "wood") > 1e-6:
+				return true
 		return false
 	return true
 
@@ -738,6 +746,10 @@ func _work_available(world: WorldState, u: Unit, work_type: String, entry: Dicti
 func _maybe_upgrade_auto_work(world: WorldState, u: Unit) -> void:
 	if not _is_work_kind(u.order_kind) or not _higher_work_possible(world, u):
 		return
+	# Лесной/рудный цикл: колонист с полными руками сначала доносит груз до склада/лесопилки,
+	# а уже потом переключается на более важную работу (иначе груз зависал бы в руках).
+	if u.order_kind == Unit.ORDER_HAUL and u.carry_amount > 0:
+		return
 	var previous: String = _current_work_type(world, u)
 	var snapshot: Dictionary = _save_order(u)
 	var chosen: String = _assign_best_work(world, u)
@@ -756,6 +768,7 @@ func _save_order(u: Unit) -> Dictionary:
 		"job": u.order_job, "skill": u.order_skill, "auto": u.auto_order,
 		"path": u.path.duplicate(), "progress": u.move_progress,
 		"blocked": u.blocked_ticks, "render": u.render_pos,
+		"chop": u.chop_progress, "source": u.haul_source_cell,
 	}
 
 
@@ -770,6 +783,8 @@ func _restore_order(u: Unit, snap: Dictionary) -> void:
 	u.move_progress = float(snap.get("progress", 0.0))
 	u.blocked_ticks = int(snap.get("blocked", 0))
 	u.render_pos = snap.get("render", Vector2(u.cell.x, u.cell.y)) as Vector2
+	u.chop_progress = float(snap.get("chop", 0.0))
+	u.haul_source_cell = snap.get("source", Vector2i(-1, -1)) as Vector2i
 
 
 # ---------------------------------------------------------------- Геометрия и принадлежность

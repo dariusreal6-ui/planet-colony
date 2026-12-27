@@ -20,10 +20,10 @@ const INNER_W: float = 330.0
 const TOP_OFFSET: float = 88.0
 ## Нижний отступ: оставляем место для нижней панели приказов (y≈662..712).
 const BOTTOM_GAP: float = 74.0
-const BUILDABLE: Array[String] = ["workshop", "research_center", "mine"]
+const BUILDABLE: Array[String] = ["workshop", "research_center", "mine", "sawmill"]
 const TAB_PRODUCTION: String = "production"
 const TAB_RESEARCH: String = "research"
-const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр", "mine": "Рудник"}
+const SHORT_BUILDINGS: Dictionary = {"workshop": "Мастерская", "research_center": "Исслед. центр", "mine": "Рудник", "sawmill": "Лесопилка"}
 
 var session: GameSession = null
 var data: GameData = null
@@ -154,8 +154,11 @@ func _build_production_box() -> VBoxContainer:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 5)
 	box.add_child(_section_label("Строительство"))
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	# HFlowContainer: четвёртая кнопка (лесопилка) переносится на следующую строку,
+	# а не вылезает за ширину панели.
+	var row: HFlowContainer = HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 6)
+	row.add_theme_constant_override("v_separation", 5)
 	for type_id: String in BUILDABLE:
 		var entry: Dictionary = data.building_entry(type_id)
 		if entry.is_empty():
@@ -167,7 +170,7 @@ func _build_production_box() -> VBoxContainer:
 	box.add_child(row)
 	box.add_child(_hint_label("Нажмите, затем укажите свободную клетку рядом с колонией. Нужные материалы спишутся сразу; работники с приоритетом «Строительство» подключатся сами."))
 	box.add_child(_section_label("Здания колонии"))
-	_empty_buildings_label = _hint_label("В этом секторе пока нет фермы, мастерской, исследовательского центра или рудника.")
+	_empty_buildings_label = _hint_label("В этом секторе пока нет фермы, мастерской, лесопилки, исследовательского центра или рудника.")
 	box.add_child(_empty_buildings_label)
 	_buildings_box = VBoxContainer.new()
 	_buildings_box.add_theme_constant_override("separation", 7)
@@ -430,17 +433,21 @@ func _rebuild_building_rows(wanted: Array[Building]) -> void:
 func _building_workers_text(world: WorldState, b: Building) -> String:
 	if not b.complete:
 		return "Работники: стройплощадка закрыта до завершения"
-	var sec: Sector = world.get_sector(b.sector_id)
-	var c: SectorCell = sec.cell_at_vec(b.cell) if sec != null else null
+	# Работники здания: назначенные на него (ORDER_PRODUCE и т.п.) и стоящие вплотную
+	# (Чебышёв <= 1) — как их видит ProductionSystem. Раньше считались только юниты,
+	# физически зашедшие в клетку здания, поэтому панель почти всегда показывала 0/N.
+	var ids: Array = world.units.keys()
+	ids.sort()
 	var names: Array[String] = []
-	if c != null:
-		for uid: int in c.unit_ids:
-			var u: Unit = world.units.get(uid, null) as Unit
-			if u == null or not u.is_colonist():
-				continue
-			if (u.order_kind == Unit.ORDER_MINE or u.order_kind == Unit.ORDER_PRODUCE or u.order_kind == Unit.ORDER_HAUL) and u.order_task_id == b.id:
-				var role: String = "шахтёр" if (u.order_kind == Unit.ORDER_MINE or u.order_kind == Unit.ORDER_HAUL) else "работник"
-				names.append("%s (%s)" % [u.name if u.name != "" else "колонист", role])
+	for key: Variant in ids:
+		var u: Unit = world.units[key] as Unit
+		if u == null or not u.is_colonist() or u.sector_id != b.sector_id:
+			continue
+		if maxi(absi(u.cell.x - b.cell.x), absi(u.cell.y - b.cell.y)) > 1:
+			continue
+		if (u.order_kind == Unit.ORDER_MINE or u.order_kind == Unit.ORDER_PRODUCE or u.order_kind == Unit.ORDER_HAUL) and u.order_task_id == b.id:
+			var role: String = "шахтёр" if (u.order_kind == Unit.ORDER_MINE or u.order_kind == Unit.ORDER_HAUL) else "работник"
+			names.append("%s (%s)" % [u.name if u.name != "" else "колонист", role])
 	return "Работники %d/%d: %s" % [names.size(), b.worker_slots, ", ".join(names) if not names.is_empty() else "— свободно"]
 
 
@@ -496,7 +503,7 @@ func _building_status_text(b: Building) -> String:
 func _idle_reason_text(b: Building) -> String:
 	match b.idle_reason:
 		"no worker":
-			var hint: String = {"farm": "Растения", "workshop": "Ремесло", "research_center": "Исследования"}.get(b.type_id, "профессию")
+			var hint: String = {"farm": "Растения", "workshop": "Ремесло", "sawmill": "Ремесло", "research_center": "Исследования"}.get(b.type_id, "профессию")
 			return "нет работника. Включите подходящий приоритет «%s» в панели колониста." % hint
 		"no input":
 			return "на складе не хватает сырья для рецепта."
@@ -566,13 +573,13 @@ func _refresh_research(world: WorldState) -> void:
 		tb.disabled = false
 		tb.text = "Исследовать: %s\n%s  ·  %.0f с" % [title, cost_text, float(entry.get("time", 0.0))]
 		var tip: String = "%s\nСтоимость: %s.\nВремя: %.0f с при одном исследователе.\nНаграда: %s" % [
-			desc, cost_text, float(entry.get("time", 0.0)), _unlocks_text(entry.get("unlocks", []) as Array)]
+			desc, cost_text, float(entry.get("time", 0.0)), _unlocks_text(entry.get("unlocks", []) as Array, entry)]
 		if stock + 1e-6 < float((entry.get("cost", {}) as Dictionary).get("research", 0.0)):
 			tip += "\nСейчас на складе %.1f очков исследований — пока не хватает." % stock
 		tb.tooltip_text = tip
 
 
-func _unlocks_text(unlocks: Array) -> String:
+func _unlocks_text(unlocks: Array, entry: Dictionary = {}) -> String:
 	if unlocks.is_empty():
 		return "задел на будущие бонусы"
 	var parts: PackedStringArray = PackedStringArray()
@@ -584,6 +591,11 @@ func _unlocks_text(unlocks: Array) -> String:
 		elif s.begins_with("recipe:"):
 			var recipe: Dictionary = data.recipe_entry(s.trim_prefix("recipe:"))
 			parts.append("рецепт «%s»" % String(recipe.get("title", s)))
+		elif s.begins_with("building:"):
+			var bid: String = s.trim_prefix("building:")
+			parts.append("здание «%s»" % String(data.building_entry(bid).get("title", bid)))
+		elif s.begins_with("effect:"):
+			parts.append(TechnologyEffects.unlock_effect_text(entry, s.trim_prefix("effect:")))
 		else:
 			parts.append(s)
 	return ", ".join(parts)

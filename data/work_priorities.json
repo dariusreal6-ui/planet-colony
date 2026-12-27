@@ -56,7 +56,7 @@
       "title": "Ремесло",
       "requires": {"skill": "crafting", "min_level": 1},
       "tasks": ["production"],
-      "source": "recipes.json: planks / iron_ingot / craft_iron_sword / craft_iron_armor.requires (crafting, min_level 1)"
+      "source": "recipes.json: planks / saw_planks / iron_ingot / craft_iron_sword / craft_iron_armor.requires (crafting, min_level 1)"
     },
     "research": {
       "title": "Исследования",

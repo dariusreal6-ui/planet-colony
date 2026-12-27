@@ -6,6 +6,8 @@ extends SimSystem
 ##  - работает, если у игрока есть готовый research_center с работником (ORDER_PRODUCE рядом,
 ##    навык intellectual достаточен), и на складе есть research;
 ##  - скорость прогресса = research_rate здания (сек/сек) * число работников;
+##  - итоговая скорость умножается на TechnologyEffects.research_speed_mult
+##    (технологии «Письменность» ×1.25 и «Инженерия» ×1.15);
 ##  - research тратится на старте (START_RESEARCH) — стоимость в tech_tree.json;
 ##  - когда прогресс >= time: технология открыта (unlock_tech), research очищается.
 ## Очереди исследований нет (допущение, раздел 4.6): одна активная технология на игрока.
@@ -47,7 +49,8 @@ func _tick_player(world: WorldState, player_id: int, dt: float) -> void:
 		world.set_research_progress(player_id, tech_id, progress)
 
 
-## Суммарная скорость исследований игрока: research_rate зданий с работниками.
+## Суммарная скорость исследований игрока: research_rate зданий с работниками,
+## умноженная на бонус изученных технологий (research_speed_mult).
 func _research_rate(world: WorldState, player_id: int) -> float:
 	var total: float = 0.0
 	for c: Colony in world.colonies_of(player_id):
@@ -67,7 +70,7 @@ func _research_rate(world: WorldState, player_id: int) -> float:
 				workers += 1
 			if workers > 0:
 				total += rate * float(workers)
-	return total
+	return total * TechnologyEffects.research_speed_mult(world, player_id, _data)
 
 
 ## Этап C: учитываются только работники, реально назначенные на это здание

@@ -215,7 +215,13 @@ static func _test_resource_regen() -> bool:
 	t.near(ResourceRegenSystem.regen_probability(5.0, 4.0, 0.0, 20.0), 1.0, 1e-6, "P ограничена единицей")
 	t.near(ResourceRegenSystem.regen_probability(0.05, 1.0, 25.0, 20.0), 0.0, 1e-6, "переполнение не даёт отрицательной P")
 
-	# Дерево восстанавливается и не превышает максимум; пустые клетки не зарастают.
+	# Лесной цикл: дерево — КОНЕЧНЫЙ ресурс (finite): опустошённая роща не восстанавливается
+	# и заново не появляется, полная клетка не переполняется.
+	var wood_entry: Dictionary = data.resource_entry("wood")
+	t.equal(String(wood_entry.get("kind", "")), "finite", "wood в resources.json — конечный ресурс (kind finite)")
+	t.near(float(wood_entry.get("p_base", 1.0)), 0.0, 1e-9, "wood: p_base = 0 (роща не восстанавливается)")
+	t.near(float(wood_entry.get("regen_amount", 1.0)), 0.0, 1e-9, "wood: regen_amount = 0")
+	t.near(float(wood_entry.get("spawn_chance", 1.0)), 0.0, 1e-9, "wood: spawn_chance = 0 (новые рощи не спавнятся)")
 	var sector: Sector = _make_flat_sector(8, 8)
 	var wood_cell: SectorCell = sector.cell_at(1, 1)
 	wood_cell.resource = "wood"
@@ -232,14 +238,15 @@ static func _test_resource_regen() -> bool:
 	for i: int in range(400):
 		regen.run_cycle(world)
 	var wcell: SectorCell = sector.cell_at(1, 1)
-	t.check(wcell.amount > 0.0, "опустошённая роща дерева восстанавливается")
+	t.near(wcell.amount, 0.0, 1e-6, "опустошённая роща дерева НЕ восстанавливается — лес конечен")
+	t.check(not wcell.has_resource(), "истощённая роща остаётся пустой точкой (amount == 0)")
 	t.check(wcell.amount <= wcell.max_amount, "запас дерева не превышает максимум")
 	t.near(sector.cell_at(2, 2).amount, 3.0, 1e-6, "полная клетка не переполняется")
 	var empty_wood: int = 0
 	for c: SectorCell in sector.cells:
 		if c.resource == "wood" and c != wcell and c != sector.cell_at(2, 2):
 			empty_wood += 1
-	t.equal(empty_wood, 0, "дерево не появляется вне лесных клеток с точками")
+	t.equal(empty_wood, 0, "дерево не появляется заново на других клетках")
 
 	# Железо: конечный ресурс, не уходит в минус, жилы могут появиться заново.
 	var sector2: Sector = _make_flat_sector(10, 10)
