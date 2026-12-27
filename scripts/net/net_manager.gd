@@ -40,7 +40,7 @@ signal command_applied(seq: int)
 const DEFAULT_PORT: int = 7777
 const MAX_PLAYERS: int = 4
 const PROTOCOL_VERSION: int = 1
-const BUILD_VERSION: String = "1.0.0"
+const BUILD_VERSION: String = "1.1.0"
 ## Запас тиков на доставку команды до её исполнения (config input_delay = 2).
 ## Барьерный импорт гарантирует доставку уже к следующему тику; запас нужен,
 ## чтобы команда гарантированно пришла до execute_tick даже при задержках канала.
