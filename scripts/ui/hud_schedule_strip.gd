@@ -6,10 +6,10 @@ extends Control
 signal open_requested
 
 const BLOCK_FALLBACK: Dictionary = {
-	"sleep": Color("#3b4b78"),
-	"work": Color("#3f9077"),
+	"sleep": Color("#6b4a20"),
+	"work": Color("#8a6a3a"),
 	"rest": Color("#a58b58"),
-	"free": Color("#5f7fa6"),
+	"free": Color("#9a7a3f"),
 }
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
@@ -99,14 +99,14 @@ func _block_color(block: String) -> Color:
 	if screen != null and screen.has_method("_schedule_color") and block != "":
 		var c: Color = screen._schedule_color(block)
 		return c
-	return BLOCK_FALLBACK.get(block, Color("#3c4656")) as Color
+	return BLOCK_FALLBACK.get(block, Color("#3a2e22")) as Color
 
 
 func _draw() -> void:
 	var w: float = size.x
 	var h: float = size.y
 	var t: float = clampf(_hover_amt, 0.0, 1.0)
-	var bg: Color = Color(0.035, 0.07, 0.092, 0.95).lerp(Color("#11262f"), t)
+	var bg: Color = Color(0.063, 0.051, 0.039, 0.95).lerp(Color("#14110d"), t)
 	var border: Color = HudFx.C_BORDER.lerp(HudFx.C_MINT, t)
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -149,13 +149,13 @@ func _draw() -> void:
 		if i != _hour:
 			col = col.darkened(0.18)
 		sq_sb.bg_color = col
-		sq_sb.border_color = Color("#ecfffa") if i == _hour else col.lightened(0.12)
+		sq_sb.border_color = Color("#f3eddc") if i == _hour else col.lightened(0.12)
 		sq_sb.set_border_width_all(1)
 		draw_style_box(sq_sb, seg)
 		if i == _hour:
 			var ring: StyleBoxFlat = StyleBoxFlat.new()
 			ring.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-			ring.border_color = Color("#ecfffa")
+			ring.border_color = Color("#f3eddc")
 			ring.set_border_width_all(1)
 			ring.set_corner_radius_all(3)
 			draw_style_box(ring, seg.grow(1.5))

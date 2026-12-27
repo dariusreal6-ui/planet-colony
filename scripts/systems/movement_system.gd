@@ -151,7 +151,11 @@ func _try_cross_sector(world: WorldState, u: Unit, from_cell: Vector2i, to_cell:
 	var ncell: SectorCell = neighbor.cell_at_vec(target)
 	if ncell == null or not ncell.can_unit_enter(_data.max_units_per_cell()):
 		return false
+	# v16: лимит 200 юнитов ОДНОГО владельца в секторе назначения — заполненный сектор ждёт.
+	if not world.can_owner_enter_sector(u.owner, neighbor.id, _data):
+		return false
 	old_sector.cell_at_vec(to_cell).remove_unit(u.id)
+	world.leave_squad_on_sector_change(u)
 	u.sector_id = neighbor.id
 	u.cell = target
 	u.path.clear()
@@ -236,8 +240,10 @@ func _begin_travel_hop(world: WorldState, u: Unit, next_sector: int) -> String:
 				# Уже стоим на порту: переходим сразу.
 				var nb: Sector = world.get_sector(next_sector)
 				var target: Vector2i = SectorPortals.crossing_target(sector, nb, from, dir)
-				if target.x >= 0 and nb.cell_at_vec(target).can_unit_enter(_data.max_units_per_cell()):
+				if target.x >= 0 and nb.cell_at_vec(target).can_unit_enter(_data.max_units_per_cell()) \
+						and world.can_owner_enter_sector(u.owner, next_sector, _data):
 					c.remove_unit(u.id)
+					world.leave_squad_on_sector_change(u)
 					u.sector_id = next_sector
 					u.cell = target
 					u.render_pos = Vector2(target.x, target.y)

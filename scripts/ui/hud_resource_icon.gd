@@ -38,27 +38,27 @@ static func draw_icon(ci: CanvasItem, id: String, c: Vector2, s: float) -> void:
 			ci.draw_line(c + Vector2(-11, 8) * k, c + Vector2(-4, 2) * k, C_CREAM, 3.0 * k, true)
 			ci.draw_circle(c + Vector2(-12, 9) * k, 2.6 * k, C_CREAM)
 			ci.draw_circle(c + Vector2(-10, 6) * k, 1.9 * k, C_CREAM)
-			ci.draw_circle(c + Vector2(2, -1) * k, 8.6 * k, Color("#c46a4e"))
+			ci.draw_circle(c + Vector2(2, -1) * k, 8.6 * k, Color("#b85a42"))
 			ci.draw_circle(c + Vector2(3, -2) * k, 6.6 * k, Color("#e58b6b"))
-			ci.draw_circle(c + Vector2(5, -4) * k, 2.6 * k, Color("#ffc2a3"))
+			ci.draw_circle(c + Vector2(5, -4) * k, 2.6 * k, Color("#e6c2a0"))
 			ci.draw_arc(c + Vector2(2, -1) * k, 8.6 * k, -2.4, -0.7, 10, Color("#8f4736"), 1.3 * k, true)
 		"gold", "coins", "coin":
 			ci.draw_circle(c + Vector2(0.8, 1.2) * k, 9.4 * k, Color("#6e4f18"))
-			ci.draw_circle(c, 9.2 * k, Color("#f2c14e"))
-			ci.draw_circle(c, 6.8 * k, Color("#ffd86e"))
+			ci.draw_circle(c, 9.2 * k, Color("#d9a43c"))
+			ci.draw_circle(c, 6.8 * k, Color("#e3c37a"))
 			ci.draw_arc(c, 6.8 * k, 0.0, TAU, 20, Color("#b98a2c"), 1.2 * k, true)
 			# Ромб-чеканка.
 			var d: PackedVector2Array = PackedVector2Array([c + Vector2(0, -4.2) * k, c + Vector2(4.2, 0) * k, c + Vector2(0, 4.2) * k, c + Vector2(-4.2, 0) * k])
-			ci.draw_colored_polygon(d, Color("#fff1b8"))
+			ci.draw_colored_polygon(d, Color("#f0e3bf"))
 			ci.draw_circle(c + Vector2(-3.2, -3.6) * k, 1.4 * k, Color(1, 1, 1, 0.7))
 		"colonists", "colonist", "person":
-			ci.draw_circle(c + Vector2(0, 0.6) * k, 10.2 * k, Color(0.08, 0.16, 0.19, 0.8))
-			ci.draw_circle(c + Vector2(0, -4.8) * k, 4.2 * k, Color("#a9e2d5"))
-			ci.draw_arc(c + Vector2(0, -5.6) * k, 4.2 * k, PI, TAU, 10, Color("#e4fff8"), 1.4 * k, true)
-			ci.draw_rect(Rect2(c + Vector2(-8.4, 1.2) * k, Vector2(16.8, 8.8) * k), Color("#a9e2d5"), true)
-			ci.draw_circle(c + Vector2(-8.4, 1.8) * k, 4.4 * k, Color("#a9e2d5"))
-			ci.draw_circle(c + Vector2(8.4, 1.8) * k, 4.4 * k, Color("#a9e2d5"))
-			ci.draw_rect(Rect2(c + Vector2(-8.4, 5.4) * k, Vector2(16.8, 4.6) * k), Color("#7fc4b7"), true)
+			ci.draw_circle(c + Vector2(0, 0.6) * k, 10.2 * k, Color(0.12, 0.095, 0.07, 0.8))
+			ci.draw_circle(c + Vector2(0, -4.8) * k, 4.2 * k, Color("#cdbf9f"))
+			ci.draw_arc(c + Vector2(0, -5.6) * k, 4.2 * k, PI, TAU, 10, Color("#efe6d1"), 1.4 * k, true)
+			ci.draw_rect(Rect2(c + Vector2(-8.4, 1.2) * k, Vector2(16.8, 8.8) * k), Color("#cdbf9f"), true)
+			ci.draw_circle(c + Vector2(-8.4, 1.8) * k, 4.4 * k, Color("#cdbf9f"))
+			ci.draw_circle(c + Vector2(8.4, 1.8) * k, 4.4 * k, Color("#cdbf9f"))
+			ci.draw_rect(Rect2(c + Vector2(-8.4, 5.4) * k, Vector2(16.8, 4.6) * k), Color("#c8a35a"), true)
 		"wood":
 			ci.draw_rect(Rect2(c + Vector2(-10, -6) * k, Vector2(18, 12) * k), Color("#9b6b43"), true)
 			ci.draw_circle(c + Vector2(-10, 0) * k, 6.0 * k, Color("#c99864"))
@@ -68,7 +68,7 @@ static func draw_icon(ci: CanvasItem, id: String, c: Vector2, s: float) -> void:
 		"planks":
 			ci.draw_line(c + Vector2(-10, 6) * k, c + Vector2(7, -7) * k, Color("#d8b483"), 5.0 * k, true)
 			ci.draw_line(c + Vector2(-6, 9) * k, c + Vector2(11, -4) * k, Color("#b98e5e"), 5.0 * k, true)
-			ci.draw_line(c + Vector2(-9, 5.4) * k, c + Vector2(7, -7.6) * k, Color("#f0d5a8"), 1.1 * k, true)
+			ci.draw_line(c + Vector2(-9, 5.4) * k, c + Vector2(7, -7.6) * k, Color("#e6d2ac"), 1.1 * k, true)
 		"iron":
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-9, 5) * k, c + Vector2(-6, -5) * k, c + Vector2(2, -9) * k, c + Vector2(9, -3) * k, c + Vector2(10, 6) * k, c + Vector2(2, 9) * k]), Color("#8796a3"))
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-6, -5) * k, c + Vector2(2, -9) * k, c + Vector2(4, 0) * k, c + Vector2(-2, 3) * k]), Color("#b7c5d0"))
@@ -91,15 +91,15 @@ static func draw_icon(ci: CanvasItem, id: String, c: Vector2, s: float) -> void:
 			ci.draw_circle(c + Vector2(-5, -2) * k, 1.5 * k, Color("#65707c"))
 			ci.draw_circle(c + Vector2(4, 0) * k, 1.2 * k, Color("#56616d"))
 		"berries":
-			ci.draw_circle(c + Vector2(-4, 2) * k, 4.8 * k, Color("#8a4a8f"))
-			ci.draw_circle(c + Vector2(4, 2) * k, 4.8 * k, Color("#a857a8"))
-			ci.draw_circle(c + Vector2(0, -3) * k, 4.8 * k, Color("#b55aa0"))
-			ci.draw_circle(c + Vector2(-5, 0) * k, 1.4 * k, Color("#e8b3df"))
-			ci.draw_line(c + Vector2(0, -8) * k, c + Vector2(5, -10) * k, Color("#79b86a"), 2.0 * k, true)
-			ci.draw_circle(c + Vector2(6, -10) * k, 2.4 * k, Color("#79b86a"))
+			ci.draw_circle(c + Vector2(-4, 2) * k, 4.8 * k, Color("#6e4b3f"))
+			ci.draw_circle(c + Vector2(4, 2) * k, 4.8 * k, Color("#8f5a4a"))
+			ci.draw_circle(c + Vector2(0, -3) * k, 4.8 * k, Color("#9a5a4a"))
+			ci.draw_circle(c + Vector2(-5, 0) * k, 1.4 * k, Color("#d8b8a0"))
+			ci.draw_line(c + Vector2(0, -8) * k, c + Vector2(5, -10) * k, Color("#8a9a5c"), 2.0 * k, true)
+			ci.draw_circle(c + Vector2(6, -10) * k, 2.4 * k, Color("#8a9a5c"))
 		"meat":
 			ci.draw_circle(c + Vector2(1, -1) * k, 8.2 * k, Color("#b54f43"))
-			ci.draw_circle(c + Vector2(2, -2) * k, 6.0 * k, Color("#df7562"))
+			ci.draw_circle(c + Vector2(2, -2) * k, 6.0 * k, Color("#c96a55"))
 			ci.draw_circle(c + Vector2(-6, 4) * k, 3.0 * k, C_CREAM)
 			ci.draw_line(c + Vector2(-8, 6) * k, c + Vector2(-11, 9) * k, C_CREAM, 2.6 * k, true)
 		"hides":
@@ -112,9 +112,9 @@ static func draw_icon(ci: CanvasItem, id: String, c: Vector2, s: float) -> void:
 			ci.draw_arc(c + Vector2(3, 0) * k, 3.2 * k, -1.3, 1.3, 8, Color("#5e3a25"), 1.2 * k, true)
 		"research":
 			# Колба (совместимость; в HUD очки исследований не показываем).
-			ci.draw_line(c + Vector2(-3, -10) * k, c + Vector2(-3, -3) * k, Color("#9fd0e8"), 3.0 * k, true)
-			ci.draw_circle(c + Vector2(0, 3) * k, 7.4 * k, Color("#9fd0e8"))
-			ci.draw_circle(c + Vector2(0, 4) * k, 5.2 * k, Color("#7fe0c8"))
+			ci.draw_line(c + Vector2(-3, -10) * k, c + Vector2(-3, -3) * k, Color("#b6a98d"), 3.0 * k, true)
+			ci.draw_circle(c + Vector2(0, 3) * k, 7.4 * k, Color("#b6a98d"))
+			ci.draw_circle(c + Vector2(0, 4) * k, 5.2 * k, Color("#c8a35a"))
 		_:
 			# Универсальный ящик/свёрток для прочих предметов.
 			ci.draw_rect(Rect2(c + Vector2(-8.5, -7.5) * k, Vector2(17, 15) * k), Color("#8f6a48"), true)

@@ -39,8 +39,8 @@ class Chip:
 
 	func _draw() -> void:
 		var sb: StyleBoxFlat = StyleBoxFlat.new()
-		sb.bg_color = Color("#17303b") if hovered else Color(0.035, 0.07, 0.092, 0.94)
-		sb.border_color = Color("#6fc3b2") if hovered else Color(1, 1, 1, 0.08)
+		sb.bg_color = Color("#1a1510") if hovered else Color(0.063, 0.051, 0.039, 0.94)
+		sb.border_color = Color("#c8a35a") if hovered else Color(1, 1, 1, 0.08)
 		sb.set_border_width_all(1)
 		sb.set_corner_radius_all(9)
 		draw_style_box(sb, Rect2(Vector2.ZERO, size))
@@ -48,7 +48,7 @@ class Chip:
 		var font: Font = get_theme_font("font", "Label")
 		if font == null:
 			font = ThemeDB.fallback_font
-		draw_string(font, Vector2(31.0, size.y * 0.5 + 4.6), value_text, HORIZONTAL_ALIGNMENT_LEFT, size.x - 34.0, 12, Color("#e9f4f1"))
+		draw_string(font, Vector2(31.0, size.y * 0.5 + 4.6), value_text, HORIZONTAL_ALIGNMENT_LEFT, size.x - 34.0, 12, Color("#ece2cb"))
 
 
 func setup(p_session: GameSession, p_data: GameData) -> void:

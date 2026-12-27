@@ -56,49 +56,49 @@ const WATER_SHADER = preload("res://scripts/ui/water_tile.gdshader")
 ## умножается уже в рендере): чуть глубже и спокойнее, чем «кислотные» плоские цвета.
 static var PALETTES: Dictionary = {
 	"land": {
-		"base": Color("718d48"), "light": Color("9bb65a"), "dark": Color("4e6b35"),
-		"warm": Color("aaaa5f"), "accent": Color("f0e5a4"), "accent2": Color("f4d268"),
+		"base": Color("3e4b31"), "light": Color("5a6642"), "dark": Color("252e1f"),
+		"warm": Color("655d3c"), "accent": Color("b0a27a"), "accent2": Color("a88b52"),
 		"side": "soil", "rough": 0.93,
 	},
 	"lowland": {
-		"base": Color("618a50"), "light": Color("8bb169"), "dark": Color("40653f"),
-		"warm": Color("9aad63"), "accent": Color("f0e9ce"), "accent2": Color("d2c1e8"),
+		"base": Color("33413a"), "light": Color("4b5b4a"), "dark": Color("1f2924"),
+		"warm": Color("4c4a38"), "accent": Color("8c8a78"), "accent2": Color("6f6a86"),
 		"side": "soil", "rough": 0.9,
 	},
 	"forest": {
-		"base": Color("3d6236"), "light": Color("658943"), "dark": Color("25422b"),
-		"warm": Color("818d48"), "accent": Color("a98248"), "accent2": Color("c89d55"),
+		"base": Color("222f24"), "light": Color("344233"), "dark": Color("131c17"),
+		"warm": Color("3d3b2a"), "accent": Color("5e4a31"), "accent2": Color("6b583a"),
 		"side": "soil", "rough": 0.95,
 	},
 	"hills": {
-		"base": Color("8f7b50"), "light": Color("b39d66"), "dark": Color("675638"),
-		"warm": Color("7d7d4a"), "accent": Color("b9af98"), "accent2": Color("655d4c"),
+		"base": Color("5c4d39"), "light": Color("786548"), "dark": Color("3c3125"),
+		"warm": Color("585038"), "accent": Color("8b8270"), "accent2": Color("453d31"),
 		"side": "dry", "rough": 0.96,
 	},
 	"mountain": {
-		"base": Color("80838b"), "light": Color("b0b3ba"), "dark": Color("545860"),
-		"warm": Color("9a9a6d"), "accent": Color("e3e8ed"), "accent2": Color("9fabb9"),
+		"base": Color("4e5158"), "light": Color("747880"), "dark": Color("303338"),
+		"warm": Color("5c5a49"), "accent": Color("a3a8ae"), "accent2": Color("6c747d"),
 		"side": "rock", "rough": 0.88,
 	},
 	"sand": {
-		"base": Color("c1aa70"), "light": Color("dcc68b"), "dark": Color("9a8054"),
-		"warm": Color("d2ba82"), "accent": Color("f1e8ce"), "accent2": Color("927b59"),
+		"base": Color("8a7851"), "light": Color("a28d62"), "dark": Color("64543a"),
+		"warm": Color("95805a"), "accent": Color("c4b48f"), "accent2": Color("6d5c43"),
 		"side": "dry", "rough": 0.95,
 	},
 }
 
 static var SIDE_PALETTES: Dictionary = {
 	"soil": {
-		"base": Color("56422f"), "light": Color("7d6042"), "dark": Color("352820"),
-		"accent": Color("8a7e6c"), "accent2": Color("2f241a"),
+		"base": Color("3b2d21"), "light": Color("584330"), "dark": Color("211811"),
+		"accent": Color("665c4d"), "accent2": Color("1e1710"),
 	},
 	"dry": {
-		"base": Color("76643f"), "light": Color("9f8457"), "dark": Color("51422b"),
-		"accent": Color("a89f8c"), "accent2": Color("423726"),
+		"base": Color("51452f"), "light": Color("705e40"), "dark": Color("352b1d"),
+		"accent": Color("7c7464"), "accent2": Color("2b2418"),
 	},
 	"rock": {
-		"base": Color("636770"), "light": Color("8f939b"), "dark": Color("3e424a"),
-		"accent": Color("a1a5ac"), "accent2": Color("292c32"),
+		"base": Color("44474e"), "light": Color("666a72"), "dark": Color("282b30"),
+		"accent": Color("7a7e86"), "accent2": Color("1c1e22"),
 	},
 }
 
@@ -477,8 +477,8 @@ static func water_material() -> ShaderMaterial:
 	if _water_mat != null:
 		return _water_mat
 	_water_mat = _new_water_material(
-		Color(0.030, 0.115, 0.215), Color(0.090, 0.285, 0.450),
-		Color(1.0, 0.88, 0.62), 0.85, 0.34, 0.50, 0.07, 0.88, 2.2)
+		Color(0.010, 0.038, 0.062), Color(0.032, 0.092, 0.118),
+		Color(0.74, 0.66, 0.48), 0.85, 0.30, 0.30, 0.035, 0.90, 2.0)
 	return _water_mat
 
 ## Материал моря вокруг острова (чуть глубже и спокойнее плиток).
@@ -486,8 +486,8 @@ static func sea_material() -> ShaderMaterial:
 	if _sea_mat != null:
 		return _sea_mat
 	_sea_mat = _new_water_material(
-		Color(0.018, 0.070, 0.150), Color(0.050, 0.195, 0.345),
-		Color(1.0, 0.86, 0.60), 0.60, 0.28, 0.45, 0.04, 0.96, 2.2)
+		Color(0.006, 0.025, 0.048), Color(0.018, 0.062, 0.095),
+		Color(0.72, 0.65, 0.50), 0.60, 0.25, 0.26, 0.02, 0.97, 2.0)
 	return _sea_mat
 
 static func _new_water_material(deep: Color, shallow: Color, glint: Color, wscale: float, wspeed: float, glint_s: float, foam_s: float, opacity: float, ripple: float) -> ShaderMaterial:

@@ -51,6 +51,9 @@ const BLOCK_FREE: String = "free"
 var id: int = 0
 var owner: int = 1
 var sector_id: int = 0
+## v16: отряд, в котором состоит юнит (0 — без отряда). Ссылка двусторонняя:
+## WorldState.squads[squad_id].member_ids содержит этот id.
+var squad_id: int = 0
 ## Тип юнита: "" — обычный юнит, "settler" — колонист (данные в colonists.json).
 var type_id: String = ""
 ## Колония, к которой приписан колонист (0 — нет).
@@ -243,14 +246,22 @@ func item_in_slot(slot: String) -> String:
 	return String(equipment.get(slot, ""))
 
 
-## ЕДИНСТВЕННАЯ функция характеристик: база + навыки + предметы + m(S).
-## Возвращает {"damage", "armor", "work_speed", "m"}.
-func stats(data: GameData) -> Dictionary:
+## ЕДИНСТВЕННАЯ функция характеристик: база + навыки + предметы + трейты + технологии + m(S).
+## Возвращает {"damage", "armor", "work_speed", "m", "damage_type", "damage_skill",
+##             "resistances": {тип урона: доля 0..1}, "accuracy", "evasion"}.
+## damage — урон одного удара (в парном бою к нему добавляется бросок d6, см. CombatSystem);
+## accuracy — бонус к броску d20 на попадание; evasion — прибавка к сложности попадания по юниту.
+## world — необязательный: если передан, учитываются боевые технологии владельца (owner).
+## Старые вызовы stats(data) возвращают те же damage/armor/work_speed/m (экономика не затронута).
+func stats(data: GameData, world: WorldState = null) -> Dictionary:
 	var combat: Dictionary = data.combat_cfg()
 	var damage: float = float(combat.get("base_damage", 2.0))
 	var armor: float = float(combat.get("base_armor", 0.0))
 	var work_speed: float = 1.0
 	var damage_skill: String = "melee"
+	var weapon_type: String = ""
+	var fallback_type: String = ""
+	var resistances: Dictionary = {}
 	for slot: String in EQUIP_SLOTS:
 		var item_id: String = item_in_slot(slot)
 		if item_id == "":
@@ -265,14 +276,53 @@ func stats(data: GameData) -> Dictionary:
 		var ds: String = String(entry.get("damage_skill", ""))
 		if ds != "":
 			damage_skill = ds
+		var dt: String = String(entry.get("damage_type", ""))
+		if dt != "":
+			if slot == "weapon":
+				weapon_type = dt
+			elif fallback_type == "":
+				fallback_type = dt
+		var res_raw: Variant = entry.get("resistances", {})
+		if res_raw is Dictionary:
+			for raw_t: Variant in (res_raw as Dictionary).keys():
+				var tkey: String = String(raw_t)
+				resistances[tkey] = float(resistances.get(tkey, 0.0)) + float((res_raw as Dictionary)[raw_t])
 	# Навык боя (melee/shooting) из данных навыка: rate_per_level * уровень.
 	damage += data.skill_rate_per_level(damage_skill) * float(skill_level(damage_skill))
+	# Трейты/происхождение: боевые бонусы (не ломают экономические ключи).
+	damage *= trait_mult(data, "damage_mult")
+	armor += trait_add(data, "armor_add")
+	var accuracy: float = float(combat.get("accuracy_base", 4.0)) \
+		+ float(combat.get("skill_accuracy_per_level", 0.5)) * float(skill_level(damage_skill)) \
+		+ trait_add(data, "accuracy_add")
+	var evasion: float = float(combat.get("evasion_base", 0.0)) + trait_add(data, "evasion_add")
+	# Технологии владельца: боевые эффекты из data/tech_tree.json (только при переданном мире).
+	if world != null:
+		var tech: Dictionary = TechnologyEffects.combat_bonuses(world, owner, damage_skill, data)
+		damage *= float(tech.get("damage_mult", 1.0))
+		armor += float(tech.get("armor_add", 0.0))
+		accuracy += float(tech.get("accuracy_add", 0.0))
+		evasion += float(tech.get("evasion_add", 0.0))
+	# Сопротивления: доли 0..1, сумма по экипировке, ограничены max_resistance.
+	var max_res: float = clampf(float(combat.get("max_resistance", 0.85)), 0.0, 1.0)
+	for tkey2: Variant in resistances.keys():
+		resistances[tkey2] = clampf(float(resistances[tkey2]), 0.0, max_res)
+	var damage_type: String = String(combat.get("base_damage_type", "blunt"))
+	if weapon_type != "":
+		damage_type = weapon_type
+	elif fallback_type != "":
+		damage_type = fallback_type
 	var m: float = combat_multiplier(data)
 	return {
 		"damage": maxf(damage, 0.0) * m,
 		"armor": maxf(armor, 0.0),
 		"work_speed": maxf(work_speed, 0.0) * m * trait_work_mult(data),
 		"m": m,
+		"damage_type": damage_type,
+		"damage_skill": damage_skill,
+		"resistances": resistances,
+		"accuracy": accuracy,
+		"evasion": maxf(evasion, 0.0),
 	}
 
 
@@ -598,6 +648,7 @@ func to_dict() -> Dictionary:
 		"id": id,
 		"owner": owner,
 		"sector_id": sector_id,
+		"squad_id": squad_id,
 		"type_id": type_id,
 		"colony_id": colony_id,
 		"cell": [cell.x, cell.y],
@@ -652,6 +703,7 @@ func from_dict(d: Dictionary) -> void:
 	id = int(d.get("id", 0))
 	owner = int(d.get("owner", 0))
 	sector_id = int(d.get("sector_id", 0))
+	squad_id = int(d.get("squad_id", 0))
 	type_id = String(d.get("type_id", ""))
 	colony_id = int(d.get("colony_id", 0))
 	var c: Array = d.get("cell", [0, 0]) as Array

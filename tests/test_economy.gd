@@ -658,10 +658,15 @@ static func _test_cross_border_combat() -> bool:
 	var res: Dictionary = session.commands.execute(Command.make_attack(1, [attacker.id], target.id))
 	t.check(bool(res.get("ok", false)) and int(res.get("attackers", 0)) == 1, "ATTACK из соседнего сектора принят для цели на границе")
 	t.equal(attacker.order_kind, Unit.ORDER_ATTACK, "атакующий получил приказ боя")
-	for i: int in range(3):
-		session.sim.step(0.1)
-	t.check(target.hp < hp0, "цель в соседнем секторе получает урон (%.2f -> %.2f)" % [hp0, target.hp])
+	# v16: бой раундовый (d20 на попадание), поэтому один раунд может промахнуться —
+	# ждём первый нанесённый урон, но не дольше 6 секунд (60 тиков).
+	session.sim.step(0.1)
 	t.check(attacker.in_combat and target.in_combat, "оба участника отмечены в бою")
+	var guard: int = 0
+	while target.hp >= hp0 and guard < 60:
+		session.sim.step(0.1)
+		guard += 1
+	t.check(target.hp < hp0, "цель в соседнем секторе получает урон (%.2f -> %.2f)" % [hp0, target.hp])
 	# Враг далеко в глубине соседнего сектора не достаётся приказом ATTACK.
 	var far_cell: Vector2i = Vector2i(7, 7)
 	if far_cell == target.cell or not w.get_sector(nb_id).cell_at_vec(far_cell).is_free():

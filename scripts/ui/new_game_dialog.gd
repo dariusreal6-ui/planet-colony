@@ -4,6 +4,8 @@ extends Control
 signal start_requested(gen_settings: WorldGenSettings)
 signal cancelled
 
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
+
 var _seed: SpinBox = null
 var _hexes: SpinBox = null
 var _amount_min: SpinBox = null
@@ -18,15 +20,15 @@ func open(current: WorldGenSettings = null) -> void:
 	var s: WorldGenSettings = current if current != null else WorldGenSettings.defaults()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	var shade: ColorRect = ColorRect.new()
-	shade.color = Color(0.03, 0.05, 0.08, 0.72)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(shade)
+	UiTheme.apply_menu_theme(self)
+	UiTheme.add_backdrop(self, "overlay")
 	var panel: PanelContainer = PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(590.0, 0.0)
+	panel.custom_minimum_size = Vector2(620.0, 0.0)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	panel.add_theme_stylebox_override("panel", HudFx.shield_style(true, 24, 18, 20))
+	UiTheme.add_panel_frame(panel)
 	add_child(panel)
 	var margin: MarginContainer = MarginContainer.new()
 	for side: String in ["left", "right", "top", "bottom"]:
@@ -35,10 +37,11 @@ func open(current: WorldGenSettings = null) -> void:
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	margin.add_child(col)
-	var title: Label = UiTheme.label("Новая игра — параметры мира", 22, UiTheme.ACCENT)
+	var title: Label = UiTheme.heading("Новая игра — параметры мира", 23, UiTheme.IVORY, false)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(title)
-	var sub: Label = UiTheme.label("Мир строится детерминированно из seed. Ресурсы — конечные гексы; лес проходим, но замедляет движение.", 12, UiTheme.TEXT_DIM)
+	col.add_child(UiTheme.divider(0, Color(0.784, 0.639, 0.353, 0.34)))
+	var sub: Label = UiTheme.label("Мир строится детерминированно из зерна. Ресурсы — конечные гексы; лес проходим, но замедляет движение.", 12, UiTheme.TEXT_DIM)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.custom_minimum_size = Vector2(540, 0)
 	col.add_child(sub)
@@ -64,12 +67,14 @@ func open(current: WorldGenSettings = null) -> void:
 	col.add_child(buttons)
 	var cancel: Button = UiTheme.button("Отмена", 38)
 	cancel.custom_minimum_size = Vector2(170, 38)
+	HudFx.outline_button(cancel, 14)
 	cancel.pressed.connect(func() -> void:
 		cancelled.emit()
 		queue_free())
 	buttons.add_child(cancel)
 	var start: Button = UiTheme.button("Начать игру", 38)
 	start.custom_minimum_size = Vector2(220, 38)
+	HudFx.accent_button(start, 14)
 	start.pressed.connect(_on_start)
 	buttons.add_child(start)
 
@@ -83,6 +88,8 @@ func _spin(grid: GridContainer, title: String, value: float, lo: float, hi: floa
 	sp.step = step
 	sp.value = value
 	sp.custom_minimum_size = Vector2(180, 30)
+	sp.add_theme_icon_override("updown", UiTheme.spin_arrows_icon())
+	sp.add_theme_font_size_override("font_size", 13)
 	sp.rounded = decimals == 0
 	grid.add_child(sp)
 	return sp

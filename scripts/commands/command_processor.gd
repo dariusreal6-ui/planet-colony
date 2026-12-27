@@ -76,6 +76,10 @@ func record_result(command: Command, result: Dictionary) -> void:
 ## Немедленное исполнение команды (валидация + применение).
 func execute(command: Command) -> Dictionary:
 	var result: Dictionary = _execute_internal(command)
+	# v16: агрегированное состояние отрядов (order_kind/cell/target, лидер) — производное от
+	# приказов участников; обновляем после любой команды, чтобы HUD сразу видел актуальное.
+	if world != null:
+		world.refresh_all_squad_orders()
 	# Метаданные для UI: по last_result панель понимает, результат какой команды показывать.
 	if command != null:
 		result["type"] = command.type
@@ -149,11 +153,14 @@ func _execute_internal(command: Command) -> Dictionary:
 		and t != Command.SEND_RESOURCES and t != Command.SET_ALLIANCE \
 		and t != Command.EXPLORE and t != Command.INVADE_SETTLEMENT \
 		and t != Command.DISMANTLE_BUILDING and t != Command.MOVE_BUILDING \
-		and t != Command.UPGRADE_BUILDING
+		and t != Command.UPGRADE_BUILDING \
+		and t != Command.FORM_SQUAD and t != Command.DISBAND_SQUAD \
+		and t != Command.SQUAD_MOVE and t != Command.SQUAD_ATTACK_MOVE \
+		and t != Command.SQUAD_ATTACK and t != Command.SQUAD_STOP and t != Command.SQUAD_HOLD
 	if needs_units:
 		if not _owns_units(command.player, command.unit_ids):
 			return {"ok": false, "reason": "not_owner"}
-	elif not command.unit_ids.is_empty() and not _owns_units(command.player, command.unit_ids):
+	elif t != Command.FORM_SQUAD and not command.unit_ids.is_empty() and not _owns_units(command.player, command.unit_ids):
 		return {"ok": false, "reason": "not_owner"}
 	if t == Command.MOVE:
 		return _do_move(command)
@@ -231,7 +238,180 @@ func _execute_internal(command: Command) -> Dictionary:
 		return _do_move_building(command)
 	if t == Command.UPGRADE_BUILDING:
 		return _do_upgrade_building(command)
+	# v16: отряды.
+	if t == Command.FORM_SQUAD:
+		return _do_form_squad(command)
+	if t == Command.DISBAND_SQUAD:
+		return _do_disband_squad(command)
+	if t == Command.SQUAD_MOVE:
+		return _do_squad_move(command, Unit.ORDER_MOVE)
+	if t == Command.SQUAD_ATTACK_MOVE:
+		return _do_squad_move(command, Unit.ORDER_ATTACK_MOVE)
+	if t == Command.SQUAD_ATTACK:
+		return _do_squad_attack(command)
+	if t == Command.SQUAD_STOP:
+		return _do_squad_stop(command)
+	if t == Command.SQUAD_HOLD:
+		return _do_squad_hold(command)
 	return {"ok": false, "reason": "unknown command: " + t}
+
+
+# ---------------------------------------------------------------- v16: отряды
+
+func _do_form_squad(command: Command) -> Dictionary:
+	var err: String = world.form_squad_failure(command.player, command.unit_ids)
+	if err != "":
+		return {"ok": false, "reason": err}
+	var squad_name: String = String(command.params.get("name", ""))
+	var s: Squad = world.form_squad(command.player, command.unit_ids, squad_name)
+	world.refresh_all_squad_orders()
+	return {"ok": true, "reason": "", "squad_id": s.id, "members": s.member_ids.size()}
+
+
+func _do_disband_squad(command: Command) -> Dictionary:
+	var sid: int = int(command.params.get("squad_id", command.target_id))
+	var s: Squad = world.get_squad(sid)
+	if s == null:
+		return {"ok": false, "reason": "no squad", "squad_id": sid}
+	if s.owner != command.player:
+		return {"ok": false, "reason": "not your squad", "squad_id": sid}
+	# Участники остаются соло; их текущие приказы не меняются (только squad_id = 0).
+	var member_ids: Array[int] = []
+	for raw: Variant in s.member_ids:
+		member_ids.append(int(raw))
+	for uid: int in member_ids:
+		var u: Unit = world.units.get(uid, null) as Unit
+		if u != null:
+			u.squad_id = 0
+	world.squads.erase(sid)
+	world.refresh_all_squad_orders()
+	return {"ok": true, "reason": "", "squad_id": sid, "members": member_ids.size()}
+
+
+## SQUAD_MOVE / SQUAD_ATTACK_MOVE: все живые участники получают приказ через общий
+## путь _do_move_kind (как selection-приказ). Отряд остаётся; порядок не меняется.
+func _do_squad_move(command: Command, order_kind: String) -> Dictionary:
+	var sid: int = int(command.params.get("squad_id", command.target_id))
+	var s: Squad = world.get_squad(sid)
+	if s == null:
+		return {"ok": false, "reason": "no squad", "squad_id": sid}
+	if s.owner != command.player:
+		return {"ok": false, "reason": "not your squad", "squad_id": sid}
+	var sector: Sector = world.get_sector(s.sector_id)
+	var cell: Vector2i = command.target_cell
+	var c: SectorCell = sector.cell_at_vec(cell) if sector != null else null
+	if c == null or not c.passable or c.entry_blocked:
+		return {"ok": false, "reason": "bad target cell", "squad_id": sid}
+	var members: Array[Unit] = world.squad_members(s)
+	if members.is_empty():
+		return {"ok": false, "reason": "empty squad", "squad_id": sid}
+	var sub: Command = Command.new()
+	sub.type = command.type
+	sub.player = command.player
+	for u: Unit in members:
+		sub.unit_ids.append(u.id)
+	sub.target_cell = cell
+	sub.params["append"] = bool(command.params.get("append", false))
+	var res: Dictionary = _do_move_kind(sub, order_kind)
+	res["squad_id"] = sid
+	if bool(res.get("ok", false)):
+		world.refresh_all_squad_orders()
+	return res
+
+
+## SQUAD_ATTACK: target_unit_id > 0 — бой с конкретным врагом (все участники ORDER_ATTACK);
+## иначе — ближайший враг в клетке/рядом с cell, а если его нет — attack-move к клетке.
+func _do_squad_attack(command: Command) -> Dictionary:
+	var sid: int = int(command.params.get("squad_id", command.target_id))
+	var s: Squad = world.get_squad(sid)
+	if s == null:
+		return {"ok": false, "reason": "no squad", "squad_id": sid}
+	if s.owner != command.player:
+		return {"ok": false, "reason": "not your squad", "squad_id": sid}
+	var members: Array[Unit] = world.squad_members(s)
+	if members.is_empty():
+		return {"ok": false, "reason": "empty squad", "squad_id": sid}
+	var target_id: int = int(command.params.get("target_unit_id", command.target_id))
+	var target: Unit = null
+	if target_id > 0:
+		target = world.units.get(target_id, null) as Unit
+		if target == null or target.is_dead():
+			return {"ok": false, "reason": "no target", "squad_id": sid}
+		if target.owner == command.player:
+			return {"ok": false, "reason": "not an enemy", "squad_id": sid}
+		if target.sector_id != members[0].sector_id:
+			return {"ok": false, "reason": "different sector", "squad_id": sid}
+	else:
+		# Клетка: ищем ближайшего врага в радиусе 1 от неё (в том же секторе).
+		var cell: Vector2i = command.target_cell
+		if cell.x < 0 or cell.y < 0:
+			return {"ok": false, "reason": "no target", "squad_id": sid}
+		var best_d: int = 1 << 30
+		var ids: Array = world.units.keys()
+		ids.sort()
+		for key: Variant in ids:
+			var other: Unit = world.units[key] as Unit
+			if other == null or other.is_dead() or other.owner == command.player or other.sector_id != s.sector_id:
+				continue
+			var d: int = _chebyshev(other.cell, cell)
+			if d <= 1 and d < best_d:
+				best_d = d
+				target = other
+		if target == null:
+			# Врагов у клетки нет — идём туда в режиме атака-марша.
+			var sub_move: Command = Command.new()
+			sub_move.type = Command.SQUAD_ATTACK_MOVE
+			sub_move.player = command.player
+			sub_move.target_cell = cell
+			sub_move.params["squad_id"] = sid
+			return _do_squad_move(sub_move, Unit.ORDER_ATTACK_MOVE)
+	var sub: Command = Command.new()
+	sub.type = Command.ATTACK
+	sub.player = command.player
+	sub.target_id = target.id
+	for u: Unit in members:
+		sub.unit_ids.append(u.id)
+	var res: Dictionary = _do_attack(sub)
+	res["squad_id"] = sid
+	if bool(res.get("ok", false)):
+		world.refresh_all_squad_orders()
+	return res
+
+
+func _do_squad_stop(command: Command) -> Dictionary:
+	var sid: int = int(command.params.get("squad_id", command.target_id))
+	var s: Squad = world.get_squad(sid)
+	if s == null:
+		return {"ok": false, "reason": "no squad", "squad_id": sid}
+	if s.owner != command.player:
+		return {"ok": false, "reason": "not your squad", "squad_id": sid}
+	var stopped: int = 0
+	var stop_ids: Array[int] = []
+	for u: Unit in world.squad_members(s):
+		u.clear_orders()
+		stop_ids.append(u.id)
+		stopped += 1
+	# v16: SQUAD_STOP в бою — отступление: весь отряд выходит из дуэли.
+	world.withdraw_units_from_duels(stop_ids)
+	world.refresh_all_squad_orders()
+	return {"ok": true, "reason": "", "squad_id": sid, "stopped": stopped}
+
+
+func _do_squad_hold(command: Command) -> Dictionary:
+	var sid: int = int(command.params.get("squad_id", command.target_id))
+	var s: Squad = world.get_squad(sid)
+	if s == null:
+		return {"ok": false, "reason": "no squad", "squad_id": sid}
+	if s.owner != command.player:
+		return {"ok": false, "reason": "not your squad", "squad_id": sid}
+	var held: int = 0
+	for u: Unit in world.squad_members(s):
+		u.clear_orders()
+		u.order_kind = Unit.ORDER_HOLD
+		u.order_cell = u.cell
+		held += 1
+	world.refresh_all_squad_orders()
+	return {"ok": true, "reason": "", "squad_id": sid, "held": held}
 
 
 # ---------------------------------------------------------------- Этап 3: общий темп игры
@@ -286,6 +466,9 @@ func _do_move_kind(command: Command, order_kind: String) -> Dictionary:
 			u.order_queue.append({"kind": order_kind, "x": command.target_cell.x, "y": command.target_cell.y})
 			queued += 1
 			continue
+		# v16: новый MOVE — отступление из дуэли (STOP/MOVE снимают юнита с боя).
+		if order_kind == Unit.ORDER_MOVE:
+			world.withdraw_units_from_duels([uid])
 		# Новый приказ движения отменяет прежнюю работу, патруль и очередь.
 		u.clear_work_order()
 		u.patrol_points.clear()
@@ -323,6 +506,8 @@ func _do_hold_position(command: Command) -> Dictionary:
 func _do_stop(command: Command) -> Dictionary:
 	for uid: int in command.unit_ids:
 		(world.units[uid] as Unit).clear_orders()
+	# v16: STOP = отступить/выйти из боя (юнит убирается из ростера дуэли).
+	world.withdraw_units_from_duels(command.unit_ids)
 	return {"ok": true, "reason": "", "stopped": command.unit_ids.size()}
 
 
@@ -1115,6 +1300,13 @@ func _do_found_settlement(command: Command) -> Dictionary:
 	var cell: Vector2i = _settlement_cell(sector)
 	if cell.x < 0:
 		return {"ok": false, "reason": "no passable cell"}
+	# v16: перенос основателя в целевой сектор не должен превышать лимит 200 юнитов владельца.
+	for uid_f: int in command.unit_ids:
+		var uf: Unit = world.units.get(uid_f, null) as Unit
+		if uf != null and uf.is_colonist() and uf.sector_id != sector_id:
+			if not world.can_owner_enter_sector(command.player, sector_id, data):
+				return {"ok": false, "reason": "sector_full"}
+			break
 	if not world.player_pay(command.player, cost):
 		return {"ok": false, "reason": "not enough resources"}
 	var colony: Colony = world.create_colony(command.player, sector_id, cell)
@@ -1433,6 +1625,11 @@ func _do_travel(command: Command) -> Dictionary:
 		var u: Unit = world.units.get(uid, null) as Unit
 		if u == null or not u.is_colonist():
 			continue
+		# v16: переход в сектор, где у владельца уже 200 юнитов, запрещён (лимит на владельца).
+		if u.sector_id != target_sector and not world.can_owner_enter_sector(u.owner, target_sector, data):
+			if reason == "":
+				reason = "sector_full"
+			continue
 		var tc: Array = command.params.get("target_cell", [-1, -1]) as Array
 		var target_cell: Vector2i = Vector2i(-1, -1)
 		if tc.size() >= 2:
@@ -1444,6 +1641,8 @@ func _do_travel(command: Command) -> Dictionary:
 				return {"ok": false, "reason": "bad target cell"}
 		var err: String = sim.movement.start_travel(world, u, target_sector, target_cell)
 		if err == "":
+			# v16: уход в поход — отступление из текущей дуэли.
+			world.withdraw_units_from_duels([uid])
 			started += 1
 		elif reason == "":
 			reason = err
@@ -1642,17 +1841,20 @@ func _move_unit_to_cell(w: WorldState, u: Unit, to_sector: int, to_cell: Vector2
 	if u == null:
 		return
 	var old_sector: Sector = w.get_sector(u.sector_id)
-	if old_sector != null:
-		var old_cell: SectorCell = old_sector.cell_at_vec(u.cell)
-		if old_cell != null and old_cell.occupant_id == u.id:
-			old_cell.occupant_id = 0
-			old_cell.occupant_kind = ""
+	var old_cell: SectorCell = old_sector.cell_at_vec(u.cell) if old_sector != null else null
 	var new_sector: Sector = w.get_sector(to_sector)
-	if new_sector != null:
-		var nc: SectorCell = new_sector.cell_at_vec(to_cell)
-		if nc != null and nc.is_free():
-			nc.occupant_id = u.id
-			nc.occupant_kind = "unit"
+	var nc: SectorCell = new_sector.cell_at_vec(to_cell) if new_sector != null else null
+	# v16: occupancy хранится в unit_ids; уважаем лимит клетки и сектора.
+	if nc == null or not nc.can_unit_enter(w.max_units_per_cell(data)):
+		return
+	if to_sector != u.sector_id and not w.can_owner_enter_sector(u.owner, to_sector, data):
+		return
+	if old_cell != null:
+		old_cell.remove_unit(u.id)
+	nc.add_unit(u.id, w.max_units_per_cell(data))
+	if to_sector != u.sector_id:
+		# Отряд существует только в одном секторе: переход разрывает его.
+		w.leave_squad_on_sector_change(u)
 	u.sector_id = to_sector
 	u.cell = to_cell
 	u.render_pos = Vector2(to_cell.x, to_cell.y)

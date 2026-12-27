@@ -24,7 +24,7 @@ func _ready() -> void:
 func _paint() -> void:
 	var r: Rect2 = Rect2(Vector2.ZERO, size)
 	var hovered: bool = is_hovered() and not disabled
-	var bg: Color = Color("#162d37") if hovered else Color(1.0, 1.0, 1.0, 0.035)
+	var bg: Color = Color("#1a1510") if hovered else Color(1.0, 1.0, 1.0, 0.035)
 	var border: Color = HudFx.C_BORDER_HOT if hovered else Color(1.0, 1.0, 1.0, 0.07)
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -32,7 +32,7 @@ func _paint() -> void:
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(9)
 	draw_style_box(sb, r)
-	var col: Color = HudFx.C_MINT if hovered else Color("#c9d8d4")
+	var col: Color = HudFx.C_MINT if hovered else Color("#c9bca4")
 	var cx: float = size.x * 0.5
 	var cy: float = size.y * 0.5
 	# Три ползунка: линии и круглые бегунки.
@@ -42,5 +42,5 @@ func _paint() -> void:
 		var kx: float = cx + float(row[1])
 		draw_line(Vector2(cx - 9.0, y), Vector2(cx - 3.0, y), col, 1.7, true)
 		draw_line(Vector2(cx + 3.0, y), Vector2(cx + 9.0, y), col, 1.7, true)
-		draw_circle(Vector2(kx, y), 2.5, Color("#0c1a22"))
+		draw_circle(Vector2(kx, y), 2.5, Color("#14110d"))
 		draw_arc(Vector2(kx, y), 2.5, 0.0, TAU, 14, col, 1.8, true)

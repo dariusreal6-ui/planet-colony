@@ -5,22 +5,25 @@
     "requires": {"skill": "melee", "min_level": 1},
     "modifiers": {"damage": 6.0, "armor": 0.0, "work_speed": 0.0},
     "damage_skill": "melee",
+    "damage_type": "slash",
     "cost": {"iron_ingot": 2.0},
-    "description": "Оружие ближнего боя: +6 к урону."
+    "description": "Оружие ближнего боя: +6 к урону, режущий урон (slash)."
   },
   "iron_armor": {
     "title": "Железная броня",
     "slot": "armour",
     "requires": {},
     "modifiers": {"damage": 0.0, "armor": 3.0, "work_speed": 0.0},
+    "resistances": {"slash": 0.20, "pierce": 0.35, "blunt": 0.10},
     "cost": {"iron_ingot": 3.0},
-    "description": "Броня: поглощает 3 единицы урона в секунду."
+    "description": "Броня: +3 к броне (поглощает 3 урона за удар), сопротивление: режущий 20%, колющий 35%, дробящий 10%."
   },
   "pickaxe": {
     "title": "Кирка",
     "slot": "tool",
     "requires": {"skill": "mining", "min_level": 1},
     "modifiers": {"damage": 0.0, "armor": 0.0, "work_speed": 0.15},
+    "damage_type": "pierce",
     "cost": {"iron_ingot": 1.0},
     "auto_equip": true,
     "description": "Инструмент: +15% к скорости работы. Куётся в мастерской после «Инструментов» и надевается работником автоматически, если слот инструмента свободен."
@@ -30,6 +33,7 @@
     "slot": "headwear",
     "requires": {},
     "modifiers": {"damage": 0.0, "armor": 1.0, "work_speed": 0.05},
+    "resistances": {"blunt": 0.05},
     "cost": {"planks": 1.0},
     "auto_equip": true,
     "description": "Головной убор: +1 броня, +5% к скорости работы. Шьётся из кожи и доски после «Кожевенного дела»."
@@ -39,6 +43,7 @@
     "slot": "armour",
     "requires": {},
     "modifiers": {"damage": 0.0, "armor": 2.0, "work_speed": 0.05},
+    "resistances": {"slash": 0.15, "pierce": 0.10, "blunt": 0.05},
     "cost": {"leather": 3.0, "planks": 1.0},
     "auto_equip": true,
     "description": "Кожаная одежда: +2 брони и +5% к скорости работы. После пошива надевается работником автоматически, если слот брони свободен."
@@ -57,6 +62,7 @@
     "slot": "tool",
     "requires": {"skill": "mining", "min_level": 1},
     "modifiers": {"damage": 0.0, "armor": 0.0, "work_speed": 0.0, "woodcut_mult": 1.25},
+    "damage_type": "slash",
     "cost": {"iron_ingot": 2.0, "planks": 2.0},
     "auto_equip": true,
     "description": "Топор: +25% к скорости рубки дерева. Куётся после «Инструментов»; надевается автоматически, если слот инструмента свободен."
@@ -66,6 +72,7 @@
     "slot": "footwear",
     "requires": {},
     "modifiers": {"damage": 0.0, "armor": 1.0, "work_speed": 0.10},
+    "resistances": {"pierce": 0.05},
     "cost": {"leather": 2.0, "planks": 1.0},
     "auto_equip": true,
     "description": "Рабочие сапоги: +10% к скорости работы, +1 броня. Шьются в кожевенной мастерской и надеваются автоматически, если слот обуви свободен."
@@ -75,6 +82,7 @@
     "slot": "headwear",
     "requires": {},
     "modifiers": {"damage": 0.0, "armor": 2.0, "work_speed": 0.0},
+    "resistances": {"slash": 0.05, "blunt": 0.10},
     "cost": {"iron_ingot": 2.0, "planks": 1.0},
     "auto_equip": true,
     "description": "Железный шлем: +2 брони. Куётся после «Кузнечного дела» и надевается автоматически, если слот головы свободен."

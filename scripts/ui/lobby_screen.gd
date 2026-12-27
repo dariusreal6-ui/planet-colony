@@ -3,6 +3,7 @@ extends Control
 
 ## Локатор автозагрузки Net (preload: работает и там, где autoload-имя/class_name не резолвятся).
 const NetRefHelper = preload("res://scripts/net/net_ref.gd")
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
 ## Экран лобби кооператива: слоты игроков, выбор фракций, готовность и старт.
 ## Читает LobbyState (модель из scripts/net) и меняет её через методы модели —
 ## LobbyState уже готов к тому, чтобы эта же модель пришла по сети на этапе 7.
@@ -43,6 +44,8 @@ func setup(p_lobby: LobbyState, p_data: GameData, p_local_player_id: int, p_netw
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiTheme.apply_menu_theme(self)
+	UiTheme.add_backdrop(self, "screen")
 	if lobby == null:
 		lobby = LobbyState.new()
 	if data == null:
@@ -60,8 +63,9 @@ func _ready() -> void:
 	root.add_theme_constant_override("separation", 14)
 	margin.add_child(root)
 
-	_title = UiTheme.label("Лобби кооператива", 34, UiTheme.TEXT)
+	_title = UiTheme.heading("Лобби кооператива", 32, UiTheme.IVORY)
 	root.add_child(_title)
+	root.add_child(UiTheme.tagline("Общее знамя · Хроники колонии", 13, Color("#cdbb94")))
 
 	_subtitle = UiTheme.label("", 15, UiTheme.TEXT_DIM)
 	root.add_child(_subtitle)
@@ -75,18 +79,22 @@ func _ready() -> void:
 	var left: PanelContainer = PanelContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.3
+	left.add_theme_stylebox_override("panel", HudFx.shield_style(false, 18, 14, 12))
 	columns.add_child(left)
 	_slots = VBoxContainer.new()
 	_slots.add_theme_constant_override("separation", 10)
 	left.add_child(_slots)
+	UiTheme.add_panel_frame(left)
 
 	# --- Правая колонка: описание выбранной фракции ---
 	var right: PanelContainer = PanelContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_stylebox_override("panel", HudFx.shield_style(false, 18, 14, 12))
 	columns.add_child(right)
 	_faction_detail = VBoxContainer.new()
 	_faction_detail.add_theme_constant_override("separation", 10)
 	right.add_child(_faction_detail)
+	UiTheme.add_panel_frame(right)
 
 	_error = UiTheme.label("", 15, UiTheme.WARN)
 	root.add_child(_error)
@@ -101,11 +109,13 @@ func _ready() -> void:
 
 	var back_btn: Button = UiTheme.button("Назад", 44)
 	back_btn.custom_minimum_size = Vector2(160, 44)
+	HudFx.outline_button(back_btn, 14)
 	back_btn.pressed.connect(func() -> void: back_pressed.emit())
 	buttons.add_child(back_btn)
 
 	_bot_btn = UiTheme.button("Добавить игрока (заглушка)", 44)
 	_bot_btn.custom_minimum_size = Vector2(300, 44)
+	HudFx.outline_button(_bot_btn, 14)
 	_bot_btn.pressed.connect(func() -> void: add_bot_requested.emit())
 	buttons.add_child(_bot_btn)
 
@@ -115,6 +125,7 @@ func _ready() -> void:
 
 	_start_btn = UiTheme.button("Начать игру", 44)
 	_start_btn.custom_minimum_size = Vector2(220, 44)
+	HudFx.accent_button(_start_btn, 15)
 	_start_btn.pressed.connect(func() -> void: start_requested.emit())
 	buttons.add_child(_start_btn)
 
@@ -191,7 +202,7 @@ func _build_slot(p: LobbyPlayer) -> Control:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = Vector2(0, SLOT_HEIGHT)
 	var border: Color = data.faction_color(p.faction)
-	panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.FIELD, border, 10))
+	panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.10, 0.078, 0.055, 0.96), Color(0.784, 0.639, 0.353, 0.55) if is_local else Color(0.784, 0.639, 0.353, 0.22), 7, 12, 5, 6))
 
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -199,8 +210,8 @@ func _build_slot(p: LobbyPlayer) -> Control:
 
 	# Цветной маркер фракции.
 	var swatch: ColorRect = ColorRect.new()
-	swatch.color = border
-	swatch.custom_minimum_size = Vector2(10, 30)
+	swatch.color = border.lerp(UiTheme.ACCENT, 0.25)
+	swatch.custom_minimum_size = Vector2(6, 32)
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(swatch)
 
@@ -230,11 +241,12 @@ func _build_slot(p: LobbyPlayer) -> Control:
 	ready_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ready_btn.disabled = not is_local
 	ready_btn.toggle_mode = false
+	if p.ready:
+		HudFx.gilt_button(ready_btn, 13)
+	else:
+		HudFx.outline_button(ready_btn, 13)
 	ready_btn.pressed.connect(func() -> void: _on_ready_toggled(p.id))
 	row.add_child(ready_btn)
-
-	if p.ready:
-		ready_btn.add_theme_color_override("font_color", Color("#7fbf4a"))
 
 	return panel
 
@@ -274,7 +286,8 @@ func _refresh_faction_detail() -> void:
 		_faction_detail.add_child(UiTheme.label("Выберите слот", 18, UiTheme.TEXT_DIM))
 		return
 	var entry: Dictionary = data.faction_entry(me.faction)
-	_faction_detail.add_child(UiTheme.label(data.faction_title(me.faction), 26, data.faction_color(me.faction)))
+	var ftitle: Label = UiTheme.heading(data.faction_title(me.faction), 26, UiTheme.ACCENT_HOT, false)
+	_faction_detail.add_child(ftitle)
 	var desc: Label = UiTheme.label(String(entry.get("description", "")), 15, UiTheme.TEXT)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_faction_detail.add_child(desc)

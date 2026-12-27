@@ -76,19 +76,19 @@ var _world_ready: bool = false
 var _time: float = 0.0
 
 ## Текущее сглаженное состояние (плавные переходы погоды/суток/облаков).
-var _cur_sun_energy: float = 1.31
-var _cur_sun_color: Color = Color(1.0, 0.945, 0.84)
+var _cur_sun_energy: float = 0.92
+var _cur_sun_color: Color = Color(1.0, 0.86, 0.68)
 var _cur_sun_elevation: float = 52.0
 var _cur_sun_azimuth: float = 23.0
-var _cur_ambient_energy: float = 0.34
-var _cur_ambient_color: Color = Color(0.58, 0.70, 0.92)
-var _cur_fill_energy: float = 0.15
-var _cur_fill_color: Color = Color(0.56, 0.72, 1.0)
+var _cur_ambient_energy: float = 0.25
+var _cur_ambient_color: Color = Color(0.46, 0.53, 0.66)
+var _cur_fill_energy: float = 0.09
+var _cur_fill_color: Color = Color(0.42, 0.52, 0.72)
 var _cur_fill_elevation: float = 26.0
 var _cur_fill_azimuth: float = 183.0
-var _cur_fog_density: float = 0.0042
-var _cur_fog_color: Color = Color(0.34, 0.50, 0.62)
-var _cur_bg_color: Color = Color(0.075, 0.17, 0.25)
+var _cur_fog_density: float = 0.0080
+var _cur_fog_color: Color = Color(0.20, 0.25, 0.29)
+var _cur_bg_color: Color = Color(0.04, 0.065, 0.09)
 var _cur_night: float = 0.0
 var _cur_warm: float = 0.0
 var _cur_cloud_t: float = 0.0
@@ -162,55 +162,55 @@ static func weather_preset(weather_id: String) -> Dictionary:
 	match weather_id:
 		"rain":
 			return {
-				"sun_energy": 0.60, "sun_color": Color(0.76, 0.83, 0.93),
-				"warm_gain": 0.35,
-				"ambient_energy": 0.62, "ambient_color": Color(0.62, 0.70, 0.82),
-				"fill_energy": 0.10, "fill_color": Color(0.60, 0.72, 0.95),
-				"moon_energy": 0.30, "moon_color": Color(0.62, 0.72, 0.94),
-				"night_ambient_energy": 0.34, "night_ambient_color": Color(0.40, 0.50, 0.72),
-				"fog_density": 0.012,
-				"fog_color": Color(0.34, 0.42, 0.49), "fog_color_dusk": Color(0.44, 0.38, 0.42), "fog_color_night": Color(0.05, 0.075, 0.12),
-				"bg_color": Color(0.11, 0.16, 0.22), "bg_color_dusk": Color(0.13, 0.12, 0.16), "bg_color_night": Color(0.025, 0.04, 0.075),
-				"cloud_color": Color(0.66, 0.72, 0.80), "cloud_color_dusk": Color(0.62, 0.52, 0.56), "cloud_color_night": Color(0.26, 0.32, 0.46), "cloud_alpha": 0.78,
+				"sun_energy": 0.42, "sun_color": Color(0.62, 0.66, 0.72),
+				"warm_gain": 0.30,
+				"ambient_energy": 0.36, "ambient_color": Color(0.42, 0.48, 0.56),
+				"fill_energy": 0.07, "fill_color": Color(0.42, 0.50, 0.62),
+				"moon_energy": 0.22, "moon_color": Color(0.50, 0.58, 0.74),
+				"night_ambient_energy": 0.22, "night_ambient_color": Color(0.26, 0.32, 0.45),
+				"fog_density": 0.016,
+				"fog_color": Color(0.15, 0.18, 0.20), "fog_color_dusk": Color(0.20, 0.16, 0.16), "fog_color_night": Color(0.025, 0.035, 0.055),
+				"bg_color": Color(0.045, 0.06, 0.075), "bg_color_dusk": Color(0.055, 0.05, 0.055), "bg_color_night": Color(0.012, 0.018, 0.032),
+				"cloud_color": Color(0.36, 0.40, 0.44), "cloud_color_dusk": Color(0.38, 0.32, 0.32), "cloud_color_night": Color(0.16, 0.19, 0.26), "cloud_alpha": 0.82,
 			}
 		"snow":
 			return {
-				"sun_energy": 0.80, "sun_color": Color(0.90, 0.94, 1.0),
-				"warm_gain": 0.55,
-				"ambient_energy": 0.64, "ambient_color": Color(0.70, 0.78, 0.93),
-				"fill_energy": 0.12, "fill_color": Color(0.68, 0.80, 1.0),
-				"moon_energy": 0.40, "moon_color": Color(0.72, 0.82, 1.0),
-				"night_ambient_energy": 0.42, "night_ambient_color": Color(0.46, 0.56, 0.80),
-				"fog_density": 0.010,
-				"fog_color": Color(0.56, 0.66, 0.76), "fog_color_dusk": Color(0.72, 0.58, 0.58), "fog_color_night": Color(0.08, 0.11, 0.17),
-				"bg_color": Color(0.28, 0.36, 0.46), "bg_color_dusk": Color(0.28, 0.21, 0.24), "bg_color_night": Color(0.05, 0.07, 0.11),
-				"cloud_color": Color(0.92, 0.95, 1.0), "cloud_color_dusk": Color(0.92, 0.76, 0.70), "cloud_color_night": Color(0.34, 0.40, 0.54), "cloud_alpha": 0.82,
+				"sun_energy": 0.58, "sun_color": Color(0.78, 0.80, 0.84),
+				"warm_gain": 0.40,
+				"ambient_energy": 0.36, "ambient_color": Color(0.48, 0.52, 0.60),
+				"fill_energy": 0.08, "fill_color": Color(0.46, 0.54, 0.68),
+				"moon_energy": 0.28, "moon_color": Color(0.56, 0.64, 0.78),
+				"night_ambient_energy": 0.24, "night_ambient_color": Color(0.28, 0.33, 0.44),
+				"fog_density": 0.012,
+				"fog_color": Color(0.24, 0.28, 0.32), "fog_color_dusk": Color(0.34, 0.28, 0.27), "fog_color_night": Color(0.03, 0.04, 0.06),
+				"bg_color": Color(0.10, 0.12, 0.15), "bg_color_dusk": Color(0.11, 0.09, 0.10), "bg_color_night": Color(0.018, 0.024, 0.038),
+				"cloud_color": Color(0.66, 0.69, 0.74), "cloud_color_dusk": Color(0.68, 0.56, 0.52), "cloud_color_night": Color(0.20, 0.23, 0.30), "cloud_alpha": 0.80,
 			}
 		"fog":
 			return {
-				"sun_energy": 0.62, "sun_color": Color(0.90, 0.88, 0.82),
-				"warm_gain": 0.30,
-				"ambient_energy": 0.62, "ambient_color": Color(0.72, 0.76, 0.80),
-				"fill_energy": 0.14, "fill_color": Color(0.70, 0.80, 0.95),
-				"moon_energy": 0.32, "moon_color": Color(0.66, 0.72, 0.88),
-				"night_ambient_energy": 0.38, "night_ambient_color": Color(0.42, 0.48, 0.62),
-				"fog_density": 0.0120,
-				"fog_color": Color(0.66, 0.74, 0.79), "fog_color_dusk": Color(0.74, 0.64, 0.56), "fog_color_night": Color(0.06, 0.08, 0.12),
-				"bg_color": Color(0.52, 0.60, 0.67), "bg_color_dusk": Color(0.35, 0.28, 0.28), "bg_color_night": Color(0.04, 0.055, 0.09),
-				"cloud_color": Color(0.86, 0.89, 0.92), "cloud_color_dusk": Color(0.86, 0.74, 0.68), "cloud_color_night": Color(0.32, 0.37, 0.47), "cloud_alpha": 0.55,
+				"sun_energy": 0.46, "sun_color": Color(0.74, 0.68, 0.56),
+				"warm_gain": 0.25,
+				"ambient_energy": 0.38, "ambient_color": Color(0.44, 0.46, 0.43),
+				"fill_energy": 0.09, "fill_color": Color(0.44, 0.50, 0.58),
+				"moon_energy": 0.22, "moon_color": Color(0.52, 0.56, 0.66),
+				"night_ambient_energy": 0.22, "night_ambient_color": Color(0.26, 0.30, 0.38),
+				"fog_density": 0.022,
+				"fog_color": Color(0.26, 0.27, 0.24), "fog_color_dusk": Color(0.32, 0.25, 0.20), "fog_color_night": Color(0.03, 0.035, 0.045),
+				"bg_color": Color(0.11, 0.12, 0.11), "bg_color_dusk": Color(0.10, 0.08, 0.07), "bg_color_night": Color(0.015, 0.02, 0.03),
+				"cloud_color": Color(0.56, 0.57, 0.55), "cloud_color_dusk": Color(0.58, 0.48, 0.40), "cloud_color_night": Color(0.20, 0.22, 0.26), "cloud_alpha": 0.62,
 			}
 		_:
 			return {
-				"sun_energy": 1.24, "sun_color": Color(1.0, 0.945, 0.84),
-				"warm_gain": 1.0,
-				"ambient_energy": 0.34, "ambient_color": Color(0.55, 0.68, 0.95),
-				"fill_energy": 0.15, "fill_color": Color(0.56, 0.72, 1.0),
-				"moon_energy": 0.40, "moon_color": Color(0.66, 0.78, 1.0),
-				"night_ambient_energy": 0.30, "night_ambient_color": Color(0.36, 0.46, 0.72),
-				"fog_density": 0.0042,
-				"fog_color": Color(0.34, 0.50, 0.62), "fog_color_dusk": Color(0.66, 0.45, 0.37), "fog_color_night": Color(0.045, 0.07, 0.13),
-				"bg_color": Color(0.075, 0.17, 0.25), "bg_color_dusk": Color(0.17, 0.12, 0.15), "bg_color_night": Color(0.025, 0.045, 0.085),
-				"cloud_color": Color(0.95, 0.97, 1.0), "cloud_color_dusk": Color(1.0, 0.72, 0.58), "cloud_color_night": Color(0.30, 0.36, 0.50), "cloud_alpha": 0.62,
+				"sun_energy": 0.92, "sun_color": Color(1.0, 0.86, 0.68),
+				"warm_gain": 0.85,
+				"ambient_energy": 0.25, "ambient_color": Color(0.46, 0.53, 0.66),
+				"fill_energy": 0.09, "fill_color": Color(0.42, 0.52, 0.72),
+				"moon_energy": 0.27, "moon_color": Color(0.58, 0.66, 0.82),
+				"night_ambient_energy": 0.20, "night_ambient_color": Color(0.28, 0.36, 0.52),
+				"fog_density": 0.0080,
+				"fog_color": Color(0.20, 0.25, 0.29), "fog_color_dusk": Color(0.40, 0.29, 0.24), "fog_color_night": Color(0.028, 0.04, 0.065),
+				"bg_color": Color(0.04, 0.065, 0.09), "bg_color_dusk": Color(0.085, 0.065, 0.07), "bg_color_night": Color(0.014, 0.022, 0.04),
+				"cloud_color": Color(0.62, 0.64, 0.66), "cloud_color_dusk": Color(0.72, 0.52, 0.42), "cloud_color_night": Color(0.20, 0.24, 0.32), "cloud_alpha": 0.68,
 			}
 
 

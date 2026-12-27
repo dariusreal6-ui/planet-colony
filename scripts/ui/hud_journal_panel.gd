@@ -13,12 +13,12 @@ const MAX_EVENTS: int = 50
 const TAB_CHAT: String = "chat"
 const TAB_JOURNAL: String = "journal"
 const KIND_COLORS: Dictionary = {
-	"build": Color("#8bdbca"),
-	"research": Color("#7fb5ff"),
-	"hunger": Color("#ffcf6b"),
-	"attack": Color("#ff8f7f"),
+	"build": Color("#c8a35a"),
+	"research": Color("#c8a35a"),
+	"hunger": Color("#e0b15a"),
+	"attack": Color("#d98f7a"),
 	"move": Color("#c9b8ff"),
-	"dismantle": Color("#ffa98f"),
+	"dismantle": Color("#d9a080"),
 	"system": Color("#9fafab"),
 }
 

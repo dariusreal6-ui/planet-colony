@@ -26,13 +26,13 @@ const ZOOM_MAX: float = 1.45
 ## «железные слитки» -> «слитки»). Не влияет на данные и логику.
 const COST_SHORT: Dictionary = {"iron_ingot": "слитки"}
 
-const COL_RESEARCHED_BG: Color = Color("#102c25")
-const COL_RESEARCHED_BORDER: Color = Color("#6fcf97")
-const COL_ACTIVE_BG: Color = Color("#122b2c")
-const COL_AVAILABLE_BG: Color = Color("#0f2537")
-const COL_AVAILABLE_BORDER: Color = Color("#7fb6e8")
-const COL_LOCKED_BG: Color = Color("#0b151f")
-const COL_LOCKED_BORDER: Color = Color("#2b3a48")
+const COL_RESEARCHED_BG: Color = Color("#2b3322")
+const COL_RESEARCHED_BORDER: Color = Color("#8a9a5c")
+const COL_ACTIVE_BG: Color = Color("#1a1510")
+const COL_AVAILABLE_BG: Color = Color("#1a1510")
+const COL_AVAILABLE_BORDER: Color = Color("#c8a35a")
+const COL_LOCKED_BG: Color = Color("#14110d")
+const COL_LOCKED_BORDER: Color = Color("#2a2219")
 
 var session: GameSession = null
 var data: GameData = null
@@ -334,7 +334,7 @@ func _missing_reqs(tid: String) -> String:
 func _draw() -> void:
 	# Фон полотна + сетка точек.
 	var bg: StyleBoxFlat = StyleBoxFlat.new()
-	bg.bg_color = Color("#07121b")
+	bg.bg_color = Color("#0b0907")
 	bg.border_color = Color(0.914, 0.875, 0.776, 0.12)
 	bg.set_border_width_all(1)
 	bg.set_corner_radius_all(12)
@@ -383,16 +383,16 @@ func _draw() -> void:
 
 func _draw_edge(src: Rect2, dst: Rect2, dst_id: String) -> void:
 	var st: String = _state(dst_id)
-	var col: Color = Color("#4c5d6e")
+	var col: Color = Color("#5c4632")
 	var width: float = 2.2
 	if st == "researched":
-		col = Color("#6fcf97")
+		col = Color("#8a9a5c")
 		width = 2.6
 	elif st == "active":
 		col = HudFx.C_MINT
 		width = 2.8
 	elif st == "available":
-		col = Color("#7fb6e8")
+		col = Color("#c8a35a")
 		width = 2.6
 	var start: Vector2
 	var end: Vector2
@@ -424,7 +424,7 @@ func _draw_edge(src: Rect2, dst: Rect2, dst_id: String) -> void:
 	var side: Vector2 = Vector2(-dir.y, dir.x)
 	draw_colored_polygon(PackedVector2Array([end + dir * 5.0, end - dir * 8.0 + side * 6.0, end - dir * 8.0 - side * 6.0]), col)
 	# Гнездо у источника.
-	draw_circle(start, 5.0, Color("#07121b"))
+	draw_circle(start, 5.0, Color("#0b0907"))
 	draw_arc(start, 5.0, 0.0, TAU, 18, col, 2.0, true)
 
 
@@ -453,18 +453,18 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 	var border: Color = COL_AVAILABLE_BORDER
 	var accent: Color = HudFx.C_MINT
 	var badge_text: String = "ДОСТУПНО"
-	var badge_bg: Color = Color("#1b3e5c")
-	var badge_fg: Color = Color("#cfe9ff")
-	var badge_border: Color = Color("#4f88b3")
+	var badge_bg: Color = Color("#3a2a1c")
+	var badge_fg: Color = Color("#e8dcc4")
+	var badge_border: Color = Color("#9a7a3f")
 	match st:
 		"researched":
 			bg = COL_RESEARCHED_BG
 			border = COL_RESEARCHED_BORDER
-			accent = Color("#8fe3b0")
+			accent = Color("#a7b57a")
 			badge_text = "ИЗУЧЕНО"
-			badge_bg = Color("#1d5540")
-			badge_fg = Color("#c9f7dd")
-			badge_border = Color("#5bb98a")
+			badge_bg = Color("#3d4a2a")
+			badge_fg = Color("#cdbf9f")
+			badge_border = Color("#8a9a5c")
 		"active":
 			bg = COL_ACTIVE_BG
 			border = HudFx.C_MINT
@@ -478,9 +478,9 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 			border = COL_LOCKED_BORDER
 			accent = Color("#7d8b99")
 			badge_text = "ЗАБЛОКИРОВАНО"
-			badge_bg = Color("#18232e")
+			badge_bg = Color("#1a1510")
 			badge_fg = Color("#8b9aab")
-			badge_border = Color("#33424f")
+			badge_border = Color("#3a2e22")
 	if hovered:
 		bg = bg.lightened(0.07)
 		border = border.lightened(0.2)
@@ -505,7 +505,7 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 	var c: Vector2 = Vector2(x0 + 8.0, y0 + 22.0)
 	draw_circle(c, 8.0, accent)
 	if st == "researched":
-		draw_polyline(PackedVector2Array([c + Vector2(-3.6, 0.2), c + Vector2(-0.8, 3.0), c + Vector2(4.0, -2.8)]), Color("#0b1f18"), 2.2, true)
+		draw_polyline(PackedVector2Array([c + Vector2(-3.6, 0.2), c + Vector2(-0.8, 3.0), c + Vector2(4.0, -2.8)]), Color("#2b3322"), 2.2, true)
 	elif st == "active":
 		draw_arc(c, 4.6, 0.0, TAU, 18, UiTheme.INK, 1.6, true)
 		draw_line(c, c + Vector2(0.0, -3.2), UiTheme.INK, 1.6, true)
@@ -514,8 +514,8 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 		draw_line(c + Vector2(-4.0, 0.0), c + Vector2(4.0, 0.0), UiTheme.INK, 2.0, true)
 		draw_line(c + Vector2(0.0, -4.0), c + Vector2(0.0, 4.0), UiTheme.INK, 2.0, true)
 	else:
-		draw_rect(Rect2(c + Vector2(-4.5, -1.0), Vector2(9.0, 6.5)), Color("#0b151f"))
-		draw_arc(c + Vector2(0.0, -1.0), 3.2, PI, TAU, 14, Color("#0b151f"), 1.8, true)
+		draw_rect(Rect2(c + Vector2(-4.5, -1.0), Vector2(9.0, 6.5)), Color("#14110d"))
+		draw_arc(c + Vector2(0.0, -1.0), 3.2, PI, TAU, 14, Color("#14110d"), 1.8, true)
 	draw_string(font, Vector2(x0 + 22.0, y0 + 26.0), "УРОВЕНЬ %d" % int(entry.get("level", 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(accent, 0.95))
 	_draw_badge(font, badge_text, right, y0 + 11.0, badge_bg, badge_fg, badge_border)
 
@@ -543,7 +543,7 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 	match st:
 		"researched":
 			hint = "Изучено"
-			hint_col = Color("#8fe3b0")
+			hint_col = Color("#a7b57a")
 			pct_text = "100%"
 		"active":
 			var need: float = maxf(float(entry.get("time", 60.0)), 0.001)
@@ -561,7 +561,7 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 				hint_col = Color(UiTheme.TEXT_DIM, 0.95)
 			else:
 				hint = "Нажмите, чтобы начать изучение"
-				hint_col = Color("#9fd0ff")
+				hint_col = Color("#c8b88f")
 	draw_string(font, Vector2(x0, y0 + 145.0), hint, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 70.0, 11, hint_col)
 	if pct_text != "":
 		draw_string(font, Vector2(x0, y0 + 145.0), pct_text, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 30.0, 11, accent)
@@ -569,7 +569,7 @@ func _draw_card(tid: String, r: Rect2, font: Font) -> void:
 	# Шкала прогресса.
 	var track: Rect2 = Rect2(x0, y0 + 153.0, r.size.x - 32.0, 8.0)
 	var track_sb: StyleBoxFlat = StyleBoxFlat.new()
-	track_sb.bg_color = Color("#050d15")
+	track_sb.bg_color = Color("#0b0907")
 	track_sb.border_color = Color(1.0, 1.0, 1.0, 0.07)
 	track_sb.set_border_width_all(1)
 	track_sb.set_corner_radius_all(4)

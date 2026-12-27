@@ -17,9 +17,14 @@ extends RefCounted
 ##     tavern_joy_bonus     — множитель радости от пиршественных блюд/напитков (NeedsSystem);
 ##     build_speed_mult     — скорость строительных работ (ConstructionSystem);
 ##     research_speed_mult  — скорость изучения технологий (ResearchSystem).
+##     melee_damage_mult    — урон ближнего боя (Unit.stats/CombatSystem, v16);
+##     ranged_damage_mult   — урон дальнего боя (оружие с damage_skill "shooting", v16).
 ##   АДДИТИВНЫЕ БОНУСЫ (суммируются между технологиями игрока):
 ##     craft_quality_bonus  — прибавка к качеству изделий мастерской (ProductionSystem).
 ##     (качество умножает выход рецепта — существующая механика ProjectSystem).
+##     armor_add            — +N брони всем юнитам игрока (Unit.stats, v16);
+##     combat_accuracy_add  — +N к броску попадания (Unit.stats accuracy, v16);
+##     combat_evasion_add   — +N к сложности попадания по юниту (Unit.stats evasion, v16).
 ##
 ## Все функции только ЧИТАЮТ WorldState.techs (и data/tech_tree.json) и ничего не
 ## меняют в мире: state_hash не затрагивается сверх уже существующего учёта techs.
@@ -40,8 +45,10 @@ const MULTIPLIER_KEYS: Array[String] = [
 	"cookhouse_output_mult",
 	"leather_yield_mult",
 	"tavern_joy_bonus",
+	"melee_damage_mult",
+	"ranged_damage_mult",
 ]
-const ADDITIVE_KEYS: Array[String] = ["craft_quality_bonus"]
+const ADDITIVE_KEYS: Array[String] = ["craft_quality_bonus", "armor_add", "combat_accuracy_add", "combat_evasion_add"]
 
 ## Ресурсы, на добычу которых действует ore_mult (рудники и гексы).
 const ORE_RESOURCES: Array[String] = ["iron", "metal", "coal"]
@@ -137,6 +144,50 @@ static func research_speed_mult(world: WorldState, player_id: int, data: GameDat
 
 static func research_output_mult(world: WorldState, player_id: int, data: GameData = null) -> float:
 	return multiplier(world, player_id, "research_output_mult", data)
+
+
+# ---------------------------------------------------------------- v16: боевые эффекты технологий
+
+## Множитель урона ближнего боя (metallurgy/blacksmithing/tools и др.).
+static func melee_damage_mult(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return multiplier(world, player_id, "melee_damage_mult", data)
+
+
+## Множитель урона дальнего боя (оружие с damage_skill "shooting"; охота).
+static func ranged_damage_mult(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return multiplier(world, player_id, "ranged_damage_mult", data)
+
+
+## Прибавка к броске попадания (суммируется по технологиям).
+static func combat_accuracy_add(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return bonus(world, player_id, "combat_accuracy_add", data)
+
+
+## Прибавка к уклонению (суммируется по технологиям).
+static func combat_evasion_add(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return bonus(world, player_id, "combat_evasion_add", data)
+
+
+## Прибавка к броне (суммируется по технологиям).
+static func armor_add(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return bonus(world, player_id, "armor_add", data)
+
+
+## Единая точка входа для Unit.stats: бонусы/множители боя игрока владельца юнита.
+## Возвращает {"damage_mult", "accuracy_add", "evasion_add", "armor_add"}.
+## damage_skill — навык оружия ("melee" / "shooting"); без мира — нейтральные значения.
+static func combat_bonuses(world: WorldState, player_id: int, damage_skill: String = "melee", data: GameData = null) -> Dictionary:
+	var mult: float = 1.0
+	if damage_skill == "shooting":
+		mult = ranged_damage_mult(world, player_id, data)
+	else:
+		mult = melee_damage_mult(world, player_id, data)
+	return {
+		"damage_mult": mult,
+		"accuracy_add": combat_accuracy_add(world, player_id, data),
+		"evasion_add": combat_evasion_add(world, player_id, data),
+		"armor_add": armor_add(world, player_id, data),
+	}
 
 
 ## Бонус сбора ягод (GatherSystem) и добычи с зайцев (WildlifeSystem).
@@ -255,6 +306,16 @@ static func effect_title(key: String) -> String:
 			return "выход кожи при выделке"
 		"tavern_joy_bonus":
 			return "радость от пиршества"
+		"melee_damage_mult":
+			return "урон ближнего боя"
+		"ranged_damage_mult":
+			return "урон дальнего боя"
+		"armor_add":
+			return "броня воинов"
+		"combat_accuracy_add":
+			return "меткость в бою"
+		"combat_evasion_add":
+			return "уклонение в бою"
 	return key
 
 
@@ -262,6 +323,8 @@ static func effect_title(key: String) -> String:
 static func effect_text(key: String, value: float) -> String:
 	if key == "craft_quality_bonus":
 		return "%s +%.2f" % [effect_title(key), value]
+	if key == "armor_add" or key == "combat_accuracy_add" or key == "combat_evasion_add":
+		return "%s +%d" % [effect_title(key), roundi(value)]
 	var pct: int = roundi((value - 1.0) * 100.0)
 	return "%s %+d%%" % [effect_title(key), pct]
 

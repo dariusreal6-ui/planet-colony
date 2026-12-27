@@ -98,6 +98,13 @@ var _ghost_key: String = ""
 ## пересобираем модель/основание; _ghost_key остаётся "type:ok/bad" (тесты).
 var _ghost_geom_key: String = ""
 var _ghost_anchor: Vector3 = Vector3.ZERO
+## 3D-подсветка гексов СНИЗУ (на земле/платформе, под моделями): заливка + контур
+## по внешней границе footprint, без точек на углах. Пересобирается только при
+## смене cells/kind/valid.
+var _ground_hl: MeshInstance3D = null
+var _ground_hl_key: String = ""
+var _ground_hl_kind: String = ""
+var _ground_hl_mat: StandardMaterial3D = null
 var _building_ring: MeshInstance3D = null
 ## Этап R: плавающие подписи прогресса 1–100% над зданиями (building_id -> Label3D).
 var _progress_labels: Dictionary = {}
@@ -283,6 +290,20 @@ func _ready() -> void:
 	_building_ring.material_override = br_mat
 	_building_ring.visible = false
 	add_child(_building_ring)
+	_ground_hl = MeshInstance3D.new()
+	_ground_hl.name = "GroundHighlight"
+	_ground_hl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ground_hl.visible = false
+	add_child(_ground_hl)
+	_ground_hl_mat = StandardMaterial3D.new()
+	_ground_hl_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ground_hl_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ground_hl_mat.vertex_color_use_as_albedo = true
+	_ground_hl_mat.vertex_color_is_srgb = true
+	_ground_hl_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_ground_hl_mat.disable_fog = true
+	_ground_hl_mat.render_priority = 2
+	_ground_hl.material_override = _ground_hl_mat
 	_ensure_cursor_and_input()
 
 
@@ -376,6 +397,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_res_groups.clear()
 	_den_nodes.clear()
 	_footprint_info.clear()
+	clear_ground_highlight()
 	var n_island: int = 0
 	var acc: Vector3 = Vector3.ZERO
 	for y: int in range(sector.height):
@@ -1274,14 +1296,14 @@ func _footprint_material(kind: String, top: bool, variant: int = 0) -> StandardM
 		return _footprint_mats[key] as StandardMaterial3D
 	var m: StandardMaterial3D = StandardMaterial3D.new()
 	if kind == "wood":
-		m.albedo_color = Color("866a44") if variant == 0 else Color("775c3a")
+		m.albedo_color = Color("6e5738") if variant == 0 else Color("614b30")
 		if not top:
-			m.albedo_color = Color("4c3a27")
+			m.albedo_color = Color("3d2e20")
 		m.roughness = 0.9
 	else:
-		m.albedo_color = Color("8f8c7b") if variant == 0 else Color("807e6f")
+		m.albedo_color = Color("7b7663") if variant == 0 else Color("6d6958")
 		if not top:
-			m.albedo_color = Color("5c6062")
+			m.albedo_color = Color("494d4f")
 		m.roughness = 0.94
 	m.metallic = 0.0
 	if top:
@@ -2002,9 +2024,13 @@ func set_build_preview(type_id: String, cell: Vector2i, valid: bool, cells: Arra
 		return
 	if type_id == "" or cell.x < 0 or _pick_sector == null or _built_data == null:
 		_build_ghost.visible = false
+		if _ground_hl_kind == "build" or _ground_hl_kind == "build_bad":
+			clear_ground_highlight()
 		return
 	if not _in_island(_pick_sector, cell.x, cell.y) or _pick_sector.cell_at_vec(cell) == null:
 		_build_ghost.visible = false
+		if _ground_hl_kind == "build" or _ground_hl_kind == "build_bad":
+			clear_ground_highlight()
 		return
 	var fcells: Array[Vector2i] = []
 	for v: Variant in cells:
@@ -2015,6 +2041,9 @@ func set_build_preview(type_id: String, cell: Vector2i, valid: bool, cells: Arra
 		fcells = BuildingFootprint.cells_for(cell, fsize, _pick_sector)
 		if fcells.is_empty():
 			fcells.append(cell)
+	# 3D-подсветка снизу: зелёный/красный контур по всем клеткам footprint.
+	if _ground_hl_kind == "" or _ground_hl_kind == "selected" or _ground_hl_kind == "build" or _ground_hl_kind == "build_bad":
+		set_ground_highlight(fcells, "build", valid)
 	var key: String = "%s:%s" % [type_id, "ok" if valid else "bad"]
 	var geom_key: String = "%s|%s" % [key, str(fcells)]
 	if key != _ghost_key or geom_key != _ghost_geom_key:
@@ -2060,6 +2089,8 @@ func clear_build_preview() -> void:
 	if _build_ghost != null:
 		_build_ghost.visible = false
 		_ghost_geom_key = ""
+	if _ground_hl_kind == "build" or _ground_hl_kind == "build_bad":
+		clear_ground_highlight()
 
 
 ## Этап D: голубое кольцо вокруг выбранного здания (0 — снять выделение).
@@ -2069,8 +2100,17 @@ func set_selected_building(world: WorldState, building_id: int) -> void:
 	var b: Building = world.get_building(building_id)
 	if b == null or b.sector_id != _built_sid or _built_data == null:
 		_building_ring.visible = false
+		if _ground_hl_kind == "selected":
+			clear_ground_highlight()
 		return
 	var fcells: Array[Vector2i] = b.footprint_cells()
+	# 3D-подсветка снизу (fallback, если HUD не зовёт API сам): золотой контур по
+	# всем клеткам footprint; не перетирает build/move/demolish-подсветку.
+	if _build_ghost == null or not _build_ghost.visible:
+		if _ground_hl_kind == "" or _ground_hl_kind == "selected":
+			if fcells.is_empty():
+				fcells.append(b.cell)
+			set_ground_highlight(fcells, "selected", true)
 	if fcells.size() > 1:
 		# Многоcелочное выделение: HUD/экономика обводят все клетки footprint;
 		# маленькое локальное кольцо в центре только путало бы — скрываем его.
@@ -2087,12 +2127,162 @@ func _tint_ghost(node: Node, valid: bool) -> void:
 		var mi: MeshInstance3D = child as MeshInstance3D
 		if mi != null:
 			var mat: StandardMaterial3D = StandardMaterial3D.new()
-			mat.albedo_color = Color("7dffb0") if valid else Color("ff6b6b")
+			# Приглушённые «болотно-моховой» / «окровавленный» тона (без неона).
+			mat.albedo_color = Color("8fae78") if valid else Color("c05748")
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_color.a = 0.62
+			mat.albedo_color.a = 0.58
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			mi.material_override = mat
 		_tint_ghost(child, valid)
+
+
+## ---------------------------------------------------------------- подсветка гексов СНИЗУ
+## 3D-подложка на земле/платформе footprint: лёгкая тонировка клеток + контур
+## ТОЛЬКО по внешней границе набора (без точек на углах), ниже моделей/юнитов/
+## ghost. kind: "selected" (старое золото/янтарь), "build"/"move" (мох/зелень,
+## valid=false → окровавленно-красный), "demolish" (буро-красный); ""/"cancel" →
+## снять. Пересобирает меш только при смене cells/kind/valid.
+func set_ground_highlight(cells: Array, kind: String = "selected", valid: bool = true) -> void:
+	if _ground_hl == null:
+		return
+	var k: String = kind.to_lower()
+	if k == "" or k == "cancel" or k == "clear" or k == "none":
+		clear_ground_highlight()
+		return
+	var cs: Array[Vector2i] = []
+	for v: Variant in cells:
+		if v is Vector2i:
+			cs.append(v as Vector2i)
+	if cs.is_empty() or _pick_sector == null:
+		clear_ground_highlight()
+		return
+	var style: String = "build"
+	var line_col: Color = Color("9cbf72")
+	var fill_col: Color = Color(0.42, 0.58, 0.30, 0.20)
+	var under_col: Color = Color(0.05, 0.08, 0.04, 0.76)
+	if k == "selected" or k == "select" or k == "selection":
+		style = "selected"
+		line_col = Color("e2b45e")
+		fill_col = Color(0.86, 0.64, 0.26, 0.17)
+		under_col = Color(0.07, 0.05, 0.03, 0.72)
+	elif k == "demolish" or k == "destroy" or k == "remove":
+		style = "demolish"
+		line_col = Color("cf6148")
+		fill_col = Color(0.68, 0.22, 0.15, 0.22)
+		under_col = Color(0.10, 0.03, 0.02, 0.78)
+	elif not valid:
+		style = "build_bad"
+		line_col = Color("d25f4c")
+		fill_col = Color(0.68, 0.20, 0.15, 0.22)
+		under_col = Color(0.10, 0.03, 0.03, 0.80)
+	var key: String = "%s|%s|%s|%d" % [str(cs), style, str(valid), _built_sid]
+	_ground_hl_kind = style
+	if key == _ground_hl_key:
+		return
+	_ground_hl_key = key
+	var cell_pts: Array[Dictionary] = []
+	var max_top: float = -999.0
+	for cc: Vector2i in cs:
+		var c: SectorCell = _pick_sector.cell_at_vec(cc)
+		if c == null or not _in_island(_pick_sector, cc.x, cc.y):
+			continue
+		var wp: Vector3 = _world_of(float(cc.x), float(cc.y)) - _mid
+		var ty: float = _column_h(_pick_sector, cc.x, cc.y, _built_data) * STEP
+		cell_pts.append({"x": wp.x, "z": wp.z, "top": ty, "cell": cc})
+		max_top = maxf(max_top, ty)
+	if cell_pts.is_empty():
+		_ground_hl.visible = false
+		_ground_hl_key = ""
+		return
+	# Многоcелочное здание/призрак: платформа на max_top+0.045 → подсветка на
+	# 0.058 (чуть выше платформы, под моделью); одиночная клетка — 0.042 над плиткой.
+	var base_y: float = max_top + (0.058 if cell_pts.size() > 1 else 0.042)
+	var angles: Array[float] = [PI * 0.5, PI * 5.0 / 6.0, PI * 7.0 / 6.0, PI * 3.0 / 2.0, PI * 11.0 / 6.0, PI / 6.0]
+	var nbr_offs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]
+	var selected_set: Dictionary = {}
+	for cc2: Vector2i in cs:
+		selected_set[cc2] = true
+	var verts: PackedVector3Array = PackedVector3Array()
+	var cols: PackedColorArray = PackedColorArray()
+	var idx: PackedInt32Array = PackedInt32Array()
+	for e: Dictionary in cell_pts:
+		var cx: float = float(e["x"])
+		var cz: float = float(e["z"])
+		var cc: Vector2i = e["cell"] as Vector2i
+		# лёгкая тонировка клетки (вписана, чтобы не спорить с контуром)
+		var ci: int = verts.size()
+		verts.append(Vector3(cx, base_y, cz))
+		cols.append(fill_col)
+		for ai: int in range(6):
+			verts.append(Vector3(cx + cos(angles[ai]) * 0.90, base_y, cz + sin(angles[ai]) * 0.90))
+			cols.append(fill_col)
+		for ai2: int in range(6):
+			idx.append(ci)
+			idx.append(ci + 1 + ai2)
+			idx.append(ci + 1 + (ai2 + 1) % 6)
+		# контур только по внешней границе footprint (внутренние рёбра пропускаем)
+		for ai3: int in range(6):
+			var a0: float = angles[ai3]
+			var a1: float = angles[(ai3 + 1) % 6]
+			var mid_a: float = atan2(sin(a0) + sin(a1), cos(a0) + cos(a1))
+			var nx: float = cos(mid_a)
+			var nz: float = sin(mid_a)
+			var interior: bool = false
+			for ob: Vector2i in nbr_offs:
+				var nb: Vector2i = Vector2i(cc.x + ob.x, cc.y + ob.y)
+				if not selected_set.has(nb):
+					continue
+				var nwp: Vector3 = _world_of(float(nb.x), float(nb.y)) - _mid
+				var dx: float = nwp.x - cx
+				var dz: float = nwp.z - cz
+				var ln: float = sqrt(dx * dx + dz * dz)
+				if ln > 0.1 and (dx / ln * nx + dz / ln * nz) > 0.82:
+					interior = true
+					break
+			if interior:
+				continue
+			var p1x: float = cx + cos(a0) * 0.985
+			var p1z: float = cz + sin(a0) * 0.985
+			var p2x: float = cx + cos(a1) * 0.985
+			var p2z: float = cz + sin(a1) * 0.985
+			for pass_i: int in range(2):
+				var w: float = 0.115 if pass_i == 0 else 0.062
+				var col_i: Color = under_col if pass_i == 0 else line_col
+				var yy: float = base_y + (0.001 if pass_i == 0 else 0.0025)
+				var ox: float = nx * w * 0.5
+				var oz: float = nz * w * 0.5
+				var bi: int = verts.size()
+				verts.append(Vector3(p1x + ox, yy, p1z + oz))
+				cols.append(col_i)
+				verts.append(Vector3(p2x + ox, yy, p2z + oz))
+				cols.append(col_i)
+				verts.append(Vector3(p2x - ox, yy, p2z - oz))
+				cols.append(col_i)
+				verts.append(Vector3(p1x - ox, yy, p1z - oz))
+				cols.append(col_i)
+				idx.append(bi)
+				idx.append(bi + 1)
+				idx.append(bi + 2)
+				idx.append(bi)
+				idx.append(bi + 2)
+				idx.append(bi + 3)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_ground_hl.mesh = mesh
+	_ground_hl.visible = true
+
+
+func clear_ground_highlight() -> void:
+	_ground_hl_key = ""
+	_ground_hl_kind = ""
+	if _ground_hl != null:
+		_ground_hl.visible = false
+		_ground_hl.mesh = null
 
 
 func pick_cell(pos: Vector2) -> Vector2i:

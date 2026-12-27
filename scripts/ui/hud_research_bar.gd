@@ -109,7 +109,7 @@ func _draw() -> void:
 	var w: float = size.x
 	var h: float = size.y
 	var t: float = clampf(_hover_amt, 0.0, 1.0)
-	var bg: Color = Color("#0d1e28").lerp(Color("#16313c"), t)
+	var bg: Color = Color("#1a1510").lerp(Color("#16313c"), t)
 	var border: Color = HudFx.C_BORDER.lerp(HudFx.C_MINT, t)
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -144,7 +144,7 @@ func _draw() -> void:
 
 func _draw_track(rect: Rect2, frac: float, active: bool) -> void:
 	var track: StyleBoxFlat = StyleBoxFlat.new()
-	track.bg_color = Color("#07131b")
+	track.bg_color = Color("#0b0907")
 	track.border_color = Color(1.0, 1.0, 1.0, 0.07)
 	track.set_border_width_all(1)
 	track.set_corner_radius_all(5)

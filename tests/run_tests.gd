@@ -10,6 +10,7 @@ const TestStartEconomyScript = preload("res://tests/test_start_economy.gd")
 const TestStartSetupScript = preload("res://tests/test_start_setup.gd")
 const TestFootprintScript = preload("res://tests/test_footprint.gd")
 const TestNetworkLocalScript = preload("res://tests/test_network_local.gd")
+const TestCombatPairsScript = preload("res://tests/test_combat_pairs.gd")
 
 
 func _initialize() -> void:
@@ -49,8 +50,10 @@ func _initialize() -> void:
 	ok = TestStartEconomyScript.run_all() and ok
 	print("=== Planet Colony: тесты генерации/старта (карта 14..64, старт у ресурсов, происхождения, ростер) ===")
 	ok = TestStartSetupScript.run_all() and ok
-	print("=== Planet Colony: тесты 271 гекс/лимит 200/многоcелочные здания (footprint 1..6) ===")
+	print("=== Planet Colony: тесты 271 гекс/лимит 10 на клетку/200 на сектор/многоcелочные здания (footprint 1..6) ===")
 	ok = TestFootprintScript.run_all() and ok
+	print("=== Planet Colony: v16 лимиты 10/200, отряды, парные дуэли, кубики, резисты, технологии ===")
+	ok = TestCombatPairsScript.run_all() and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
 	print("=== Planet Colony: тесты сети (сериализация команд, import_remote, лобби, мини-lockstep) ===")

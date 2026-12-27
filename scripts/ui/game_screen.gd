@@ -150,6 +150,7 @@ var _selected_building_id: int = 0
 var _moving_building_id: int = 0
 ## Подтверждение сноса: первый клик — «Точно снести?», второй в течение 3 с — команда.
 var _pending_demolish_id: int = 0
+var _ground_hl_key: String = ""
 var _demolish_confirm_until: int = 0
 ## Короткое видимое сообщение в панели действий выбранного здания (успех/отказ).
 var _building_notice_text: String = ""
@@ -389,7 +390,7 @@ func _ready() -> void:
 	_charts_btn.visible = false
 	sel_col.add_child(_charts_btn)
 
-	_hint = UiTheme.label("", 12, Color("#e2ebe7"))
+	_hint = UiTheme.label("", 12, Color("#e8dcc4"))
 	_hint.anchor_left = 0.285
 	_hint.anchor_right = 0.715
 	_hint.anchor_top = 1.0
@@ -403,8 +404,8 @@ func _ready() -> void:
 	_hint.clip_text = true
 	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_hint.add_theme_constant_override("outline_size", 5)
-	_hint.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.92))
-	_hint.add_theme_color_override("font_color", Color("#e8f0ec"))
+	_hint.add_theme_color_override("font_outline_color", Color(0.043, 0.035, 0.027, 0.92))
+	_hint.add_theme_color_override("font_color", Color("#e8dcc4"))
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hint)
 
@@ -1110,7 +1111,7 @@ func _build_colonist_panel() -> Control:
 
 	# --- Единый контейнер трёх полос: каждая подпись — отдельной строкой над своей
 	# полосой; все подписи холодного голубого цвета, все полосы одной ширины (100%).
-	var meter_color: Color = Color("#7fb5ff")
+	var meter_color: Color = Color("#c8a35a")
 	var meters: VBoxContainer = VBoxContainer.new()
 	meters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meters.add_theme_constant_override("separation", 2)
@@ -1122,7 +1123,7 @@ func _build_colonist_panel() -> Control:
 	_colonist_hp_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	meters.add_child(_colonist_hp_label)
 	_colonist_hp_bar = HudGradientBar.new()
-	_colonist_hp_bar.stops = [Color("#2f8f5c"), Color("#62cc86"), Color("#a4efb5")]
+	_colonist_hp_bar.stops = [Color("#5e6b3f"), Color("#8a9a5c"), Color("#b8c48a")]
 	_colonist_hp_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 10)
 	_colonist_hp_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_colonist_hp_bar.tooltip_text = "Здоровье колониста"
@@ -1160,7 +1161,7 @@ func _build_colonist_panel() -> Control:
 	_colonist_satiety_bar.custom_minimum_size = Vector2(COLONIST_INNER_W, 10)
 	_colonist_satiety_bar.tooltip_text = "Сытость"
 	_colonist_satiety_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_style_hud_bar(_colonist_satiety_bar, Color("#67c23a"))
+	_style_hud_bar(_colonist_satiety_bar, Color("#8a9a5c"))
 	_colonist_satiety_bar.visible = false
 	_colonist_overview.add_child(_colonist_satiety_bar)
 
@@ -1228,7 +1229,7 @@ func _style_hud_bar(bar: ProgressBar, fill: Color) -> void:
 	if bar == null:
 		return
 	var bg: StyleBoxFlat = StyleBoxFlat.new()
-	bg.bg_color = Color("#07121c")
+	bg.bg_color = Color("#0b0907")
 	bg.border_color = Color(1.0, 1.0, 1.0, 0.07)
 	bg.set_border_width_all(1)
 	bg.set_corner_radius_all(5)
@@ -1374,38 +1375,38 @@ func _schedule_color(block: String) -> Color:
 	# Спокойная различимая палитра блоков для timetable-сетки (не «радуга»).
 	match block:
 		Unit.BLOCK_SLEEP:
-			return Color("#3b4b78")
+			return Color("#6b4a20")
 		Unit.BLOCK_WORK:
-			return Color("#3f9077")
+			return Color("#8a6a3a")
 		Unit.BLOCK_REST:
 			return Color("#a58b58")
 		Unit.BLOCK_FREE:
-			return Color("#5f7fa6")
+			return Color("#9a7a3f")
 	var entry: Dictionary = data.schedule_block(block) if data != null else {}
 	var arr: Array = entry.get("color", [60, 70, 86]) as Array
 	if arr.size() >= 3:
 		return Color8(clampi(int(arr[0]), 0, 255), clampi(int(arr[1]), 0, 255), clampi(int(arr[2]), 0, 255))
-	return Color("#3c4656")
+	return Color("#3a2e22")
 
 
 ## Окрасить кнопку блока/часа: фон — цвет блока, выбранный элемент ярче и с акцентной рамкой.
 func _style_block_button(button: Button, block: String, selected: bool) -> void:
 	if button == null:
 		return
-	var base: Color = _schedule_color(block) if block != "" else Color("#253142")
+	var base: Color = _schedule_color(block) if block != "" else Color("#3a2e22")
 	var bg: Color = base.lightened(0.08) if selected else base.darkened(0.12)
 	if block == "":
-		bg = Color("#253142")
-	var border: Color = Color("#e6fff9") if selected else base.lightened(0.22)
+		bg = Color("#3a2e22")
+	var border: Color = Color("#f0e7d2") if selected else base.lightened(0.22)
 	if block == "":
 		border = Color(1.0, 1.0, 1.0, 0.1)
-	var fg: Color = Color("#10201c") if (0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b) > 0.46 else Color("#f2faf7")
+	var fg: Color = Color("#10201c") if (0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b) > 0.46 else Color("#f3eddc")
 	if block == "":
 		fg = HudFx.C_DIM
 	button.add_theme_stylebox_override("normal", _cell_box(bg, border, 7))
-	button.add_theme_stylebox_override("hover", _cell_box(base.lightened(0.16), Color("#e6fff9"), 7))
-	button.add_theme_stylebox_override("pressed", _cell_box(base.lightened(0.12), Color("#e6fff9"), 7))
-	button.add_theme_stylebox_override("focus", _cell_box(bg, Color("#e6fff9"), 7))
+	button.add_theme_stylebox_override("hover", _cell_box(base.lightened(0.16), Color("#f0e7d2"), 7))
+	button.add_theme_stylebox_override("pressed", _cell_box(base.lightened(0.12), Color("#f0e7d2"), 7))
+	button.add_theme_stylebox_override("focus", _cell_box(bg, Color("#f0e7d2"), 7))
 	for key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		button.add_theme_color_override(key, fg)
 
@@ -1802,12 +1803,13 @@ func _process(delta: float) -> void:
 		_ensure_3d()
 	if _view3d != null and session != null:
 		_view3d.sync_units(self, session.world, sector_id, selection.selected, delta)
-		_update_build_preview()
-		_view3d.set_selected_building(session.world, _selected_building_id)
-		if Input.is_key_pressed(KEY_LEFT):
-			_view3d.rotate_yaw(-0.03)
-		elif Input.is_key_pressed(KEY_RIGHT):
-			_view3d.rotate_yaw(0.03)
+	_update_build_preview()
+	_view3d.set_selected_building(session.world, _selected_building_id)
+	_sync_ground_highlight()
+	if Input.is_key_pressed(KEY_LEFT):
+		_view3d.rotate_yaw(-0.03)
+	elif Input.is_key_pressed(KEY_RIGHT):
+		_view3d.rotate_yaw(0.03)
 	if session == null:
 		return
 	# Скрытый вид внутри ViewHost (открыта карта планеты) мир не двигает: симуляцию ведёт видимый вид.
@@ -1923,6 +1925,7 @@ func _clamp_pan() -> void:
 # ---------------------------------------------------------------- HUD
 
 func _update_hud() -> void:
+	_refresh_health_overlay_visibility()
 	if _hud_label == null or session == null:
 		return
 	var w: WorldState = session.world
@@ -2018,10 +2021,21 @@ func _is_modal_open() -> bool:
 
 ## Подпись в карточке приказов: сколько выбрано и кто именно.
 func _refresh_card_info() -> void:
+	_refresh_health_overlay_visibility()
 	if _info_label == null:
 		return
 	if selection.is_empty():
 		_info_label.text = "Ничего не выбрано"
+		return
+	# v16: выделен полный отряд → «Отряд №N · M/10 · HP hp/max».
+	var sq_sel: Variant = _selected_squad()
+	if sq_sel != null:
+		var hp_info: Dictionary = _squad_hp_info(sq_sel)
+		var mids: Array[int] = _squad_living_ids(sq_sel)
+		var hp_cur: int = int(round(float(hp_info.get("hp", 0.0))))
+		var hp_max: int = int(round(float(hp_info.get("max_hp", 0.0))))
+		var combat_badge: String = "  •  бой" if _squad_in_combat(sq_sel) else ""
+		_info_label.text = "Отряд №%d · %d/%d · HP %d/%d%s" % [int(sq_sel.get("id")), mids.size(), 10, hp_cur, hp_max, combat_badge]
 		return
 	var titles: Array[String] = []
 	for uid: int in selection.selected:
@@ -2075,14 +2089,14 @@ func _refresh_colonist_panel() -> void:
 		_colonist_action.text = ""
 		_colonist_satiety_bar.value = 0.0
 		_colonist_satiety_bar.self_modulate = Color.WHITE
-		_set_hud_bar_color(_colonist_satiety_bar, Color("#4d6377"))
+		_set_hud_bar_color(_colonist_satiety_bar, Color("#5c4632"))
 		_colonist_hunger_label.text = "Голод: —"
-		_colonist_hunger_label.add_theme_color_override("font_color", Color("#7fb5ff"))
+		_colonist_hunger_label.add_theme_color_override("font_color", Color("#c8a35a"))
 		if _colonist_hunger_bar != null:
 			_colonist_hunger_bar.value = 0.0
 		if _colonist_joy_label != null:
 			_colonist_joy_label.text = "Радость: —"
-			_colonist_joy_label.add_theme_color_override("font_color", Color("#7fb5ff"))
+			_colonist_joy_label.add_theme_color_override("font_color", Color("#c8a35a"))
 		if _colonist_joy_bar != null:
 			_colonist_joy_bar.value = 0.0
 		if _colonist_portrait != null:
@@ -2091,7 +2105,7 @@ func _refresh_colonist_panel() -> void:
 			_colonist_hp_bar.value = 0.0
 		if _colonist_hp_label != null:
 			_colonist_hp_label.text = "Здоровье: —"
-			_colonist_hp_label.add_theme_color_override("font_color", Color("#7fb5ff"))
+			_colonist_hp_label.add_theme_color_override("font_color", Color("#c8a35a"))
 		_colonist_schedule.text = ""
 		_colonist_reason.text = ""
 		_refresh_colonist_editor(null)
@@ -2123,21 +2137,21 @@ func _refresh_colonist_panel() -> void:
 		_colonist_hp_bar.value = hp_frac
 	if _colonist_hp_label != null:
 		_colonist_hp_label.text = "Здоровье: %d / %d  ·  %d%%" % [roundi(u.hp), roundi(u.max_hp), roundi(hp_frac * 100.0)]
-		_colonist_hp_label.add_theme_color_override("font_color", Color("#7fb5ff"))
+		_colonist_hp_label.add_theme_color_override("font_color", Color("#c8a35a"))
 	_colonist_satiety_bar.value = clampf(u.satiety, 0.0, 1.0)
 	_colonist_satiety_bar.self_modulate = Color.WHITE
-	_set_hud_bar_color(_colonist_satiety_bar, Color("#d64545").lerp(Color("#67c23a"), clampf(u.satiety, 0.0, 1.0)))
+	_set_hud_bar_color(_colonist_satiety_bar, Color("#b8432f").lerp(Color("#8a9a5c"), clampf(u.satiety, 0.0, 1.0)))
 	# Голод 1..100%: 100% = максимально голодный (satiety 0), 1% = сыт.
 	var hunger_value: int = hunger_pct(u.satiety)
 	_colonist_hunger_label.text = "Голод: %d%%" % hunger_value
-	_colonist_hunger_label.add_theme_color_override("font_color", Color("#7fb5ff"))
+	_colonist_hunger_label.add_theme_color_override("font_color", Color("#c8a35a"))
 	if _colonist_hunger_bar != null:
 		_colonist_hunger_bar.value = clampf(float(hunger_value) / 100.0, 0.0, 1.0)
 	# Радость 1..100%: 100% = счастлив; значение Unit.joy обновляет NeedsSystem.
 	var joy_value: int = clampi(roundi(u.joy), 1, 100)
 	if _colonist_joy_label != null:
 		_colonist_joy_label.text = "Радость: %d%%" % joy_value
-		_colonist_joy_label.add_theme_color_override("font_color", Color("#7fb5ff"))
+		_colonist_joy_label.add_theme_color_override("font_color", Color("#c8a35a"))
 	if _colonist_joy_bar != null:
 		_colonist_joy_bar.value = clampf(float(joy_value) / 100.0, 0.0, 1.0)
 	_colonist_schedule.text = schedule_text(u)
@@ -2233,7 +2247,7 @@ func _schedule_cell_box(bg: Color, radius: int = 3, bordered: bool = false, bord
 func _style_schedule_cell(button: Button, block: String, editable: bool) -> void:
 	if button == null:
 		return
-	var base: Color = _schedule_color(block) if block != "" else Color("#22323d")
+	var base: Color = _schedule_color(block) if block != "" else Color("#2a2219")
 	if not editable:
 		base = base.darkened(0.5)
 	var border: Color = base.lightened(0.18)
@@ -2686,7 +2700,7 @@ func _draw_grid() -> void:
 	return
 	var gs: Control = _grid
 	# Фон — глубокая вода: сектор читается как «остров» из гексов (как в референсе).
-	gs.draw_rect(Rect2(Vector2.ZERO, gs.size), VisualAssets.terrain_color(data, "water_deep") if (data.visual_cfg("palette", {}) as Dictionary).has("water_deep") else Color("#1e4268"))
+	gs.draw_rect(Rect2(Vector2.ZERO, gs.size), VisualAssets.terrain_color(data, "water_deep") if (data.visual_cfg("palette", {}) as Dictionary).has("water_deep") else Color("#3a2a1c"))
 	var w: WorldState = session.world
 	var sector: Sector = w.get_sector(sector_id)
 	if sector == null:
@@ -2836,7 +2850,7 @@ func _draw_grid() -> void:
 		gs.draw_arc(cc, px * 0.5, 0.0, TAU, 24, col_color, 2.0)
 		var label: String = colony.name if colony.name != "" else "Поселение %d" % colony.id
 		var text: String = "%s (%d)" % [label, colony.population]
-		gs.draw_string(ThemeDB.fallback_font, cc + Vector2(-32.0, -px * 0.72), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ffe8a3"))
+		gs.draw_string(ThemeDB.fallback_font, cc + Vector2(-32.0, -px * 0.72), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f0dca8"))
 
 	# --- 4) Ночь (вид) и погода ---
 	var cal: Dictionary = GameCalendar.info(data, world_seed, w.tick)
@@ -2844,7 +2858,7 @@ func _draw_grid() -> void:
 	if night_f > 0.01:
 		var dark: float = clampf(float((data.visual_cfg("night", {}) as Dictionary).get("darken", 0.5)), 0.0, 0.9)
 		var pal: Dictionary = data.visual_cfg("palette", {}) as Dictionary
-		var nc: Color = VisualAssets.terrain_color(data, "night") if (pal as Dictionary).has("night") else Color("#101830")
+		var nc: Color = VisualAssets.terrain_color(data, "night") if (pal as Dictionary).has("night") else Color("#2a2219")
 		# Затемнение ТОЛЬКО по гексам острова: прямоугольник по габариту сектора
 		# давал вокруг «гекс-острова» видимую тёмную квадратную зону.
 		for y4: int in range(sector.height):
@@ -2893,11 +2907,11 @@ func _draw_grid() -> void:
 			var hw: float = px * 0.7
 			var hp_rect: Rect2 = Rect2(pos + Vector2(-hw * 0.5, -px * 0.55), Vector2(hw, 3.0))
 			gs.draw_rect(hp_rect, Color(0, 0, 0, 0.6))
-			gs.draw_rect(Rect2(hp_rect.position, Vector2(hw * clampf(u.hp / u.max_hp, 0.0, 1.0), 3.0)), Color("#d64545"))
+			gs.draw_rect(Rect2(hp_rect.position, Vector2(hw * clampf(u.hp / u.max_hp, 0.0, 1.0), 3.0)), Color("#b8432f"))
 
 	# --- 6) Тёплые огни поселений и готовых построек ночью (вид) ---
 	if night_f > 0.01:
-		var light_hex: Color = VisualAssets.terrain_color(data, "warm_light") if (data.visual_cfg("palette", {}) as Dictionary).has("warm_light") else Color("#ffc46e")
+		var light_hex: Color = VisualAssets.terrain_color(data, "warm_light") if (data.visual_cfg("palette", {}) as Dictionary).has("warm_light") else Color("#e0a050")
 		var radius_cells: float = float((data.visual_cfg("night", {}) as Dictionary).get("light_radius_cells", 3.0))
 		var lr: float = px * radius_cells
 		for colony2: Colony in w.colonies.values():
@@ -2962,10 +2976,10 @@ func _draw_weather(gs: Control, cal: Dictionary, world_seed: int, view: Rect2, n
 		for i: int in range(140):
 			_weather_dots.append(Vector3(rng.randf(), rng.randf(), 0.4 + rng.randf()))
 	if wid == "fog":
-		gs.draw_rect(view, Color(0.75, 0.8, 0.85, 0.10))
+		gs.draw_rect(view, Color(0.8, 0.74, 0.62, 0.10))
 		return
 	var rain: bool = wid == "rain"
-	var col: Color = Color(0.62, 0.78, 0.95, 0.45) if rain else Color(1, 1, 1, 0.75)
+	var col: Color = Color(0.72, 0.62, 0.45, 0.45) if rain else Color(1, 1, 1, 0.75)
 	for d: Vector3 in _weather_dots:
 		var sx: float = fposmod(d.x * view.size.x + _now * (260.0 if rain else 30.0), view.size.x)
 		var sy: float = fposmod(d.y * view.size.y + _now * (520.0 if rain else 70.0) * d.z, view.size.y)
@@ -2975,7 +2989,7 @@ func _draw_weather(gs: Control, cal: Dictionary, world_seed: int, view: Rect2, n
 			gs.draw_circle(Vector2(sx, sy), 1.4 + d.z, col)
 	# Ночью погода чуть темнее — без отдельной логики.
 	if night_f > 0.01:
-		gs.draw_rect(view, Color(0.02, 0.03, 0.08, 0.10 * night_f))
+		gs.draw_rect(view, Color(0.043, 0.035, 0.027, 0.10 * night_f))
 
 
 ## Подсказка под курсором: рельеф, ресурс, постройка или юнит (только чтение состояния).
@@ -3285,7 +3299,7 @@ func _build_tile_tooltip() -> PanelContainer:
 	var p: PanelContainer = PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.visible = false
-	p.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.028, 0.058, 0.08, 0.975), HudFx.C_BORDER_HOT, 9, 9, 6, 8))
+	p.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.063, 0.051, 0.039, 0.975), HudFx.C_BORDER_HOT, 9, 9, 6, 8))
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 1)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3661,6 +3675,35 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 	_last_click_time = _now
 	_last_click_cell = cell
 	if unit != null and (ctrl or is_double):
+		# v16: Ctrl+ЛКМ по участнику отряда — выделить ТОЛЬКО его (подгруппа/отдельный);
+		# двойной клик по-прежнему выбирает всех того же типа на экране.
+		if ctrl and not is_double:
+			var sq_ctrl: Variant = _squad_of_unit(unit.id)
+			if sq_ctrl != null:
+				selection.select_units([unit.id])
+				_pending_demolish_id = 0
+				_building_notice_text = ""
+				_refresh_card_info()
+				_refresh_building_actions()
+				if _world_overlay != null:
+					_world_overlay.queue_redraw()
+				_sync_building_menu()
+				return
+		# v16: двойной клик по участнику отряда выбирает весь отряд (а не всех того же
+		# типа на экране); Ctrl+двойной — по-прежнему все того же типа.
+		if is_double and not ctrl:
+			var sq_dbl: Variant = _squad_of_unit(unit.id)
+			if sq_dbl != null:
+				var mids_dbl: Array[int] = _squad_living_ids(sq_dbl)
+				selection.select_units(mids_dbl if mids_dbl.size() >= 2 else [unit.id])
+				_pending_demolish_id = 0
+				_building_notice_text = ""
+				_refresh_card_info()
+				_refresh_building_actions()
+				if _world_overlay != null:
+					_world_overlay.queue_redraw()
+				_sync_building_menu()
+				return
 		var ids: Array[int] = _units_of_type_on_screen(unit.type_id)
 		selection.select_units(ids)
 		_pending_demolish_id = 0
@@ -3701,7 +3744,16 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 	if shift:
 		selection.toggle_unit(unit.id)
 	else:
-		selection.select_units([unit.id])
+		# v16: обычный ЛКМ по участнику отряда выбирает ВЕСЬ отряд (2..10).
+		var sq_click: Variant = _squad_of_unit(unit.id)
+		if sq_click != null:
+			var mids: Array[int] = _squad_living_ids(sq_click)
+			if mids.size() >= 2:
+				selection.select_units(mids)
+			else:
+				selection.select_units([unit.id])
+		else:
+			selection.select_units([unit.id])
 	_pending_demolish_id = 0
 	_building_notice_text = ""
 	_refresh_card_info()
@@ -3735,6 +3787,177 @@ func _finish_drag_select(shift: bool) -> void:
 	_sync_building_menu()
 
 
+# ---------------------------------------------------------------- v16: отряды (Squad API combat-dev)
+
+const COMMAND_SCRIPT_PATH: String = "res://scripts/commands/command.gd"
+
+
+func _squad_of_unit(uid: int) -> Variant:
+	if session == null:
+		return null
+	var w: WorldState = session.world
+	if w.has_method("squad_of_unit"):
+		return w.call("squad_of_unit", uid)
+	var raw: Variant = w.get("squads")
+	if raw is Dictionary:
+		var u: Unit = w.units.get(uid, null) as Unit
+		if u != null:
+			var sid: int = int(u.get("squad_id"))
+			if sid > 0:
+				return (raw as Dictionary).get(sid, null)
+	return null
+
+
+## Живые участники отряда (по id); пусто, если API ещё недоступен.
+func _squad_living_ids(sq: Variant) -> Array[int]:
+	var out: Array[int] = []
+	if sq == null or session == null:
+		return out
+	var w: WorldState = session.world
+	if w.has_method("squad_members"):
+		var raw: Variant = w.call("squad_members", sq)
+		if raw is Array:
+			for u: Variant in (raw as Array):
+				if u is Unit and not (u as Unit).is_dead():
+					out.append(int((u as Unit).id))
+		return out
+	var ids_v: Variant = sq.get("member_ids")
+	if ids_v is Array:
+		for v: Variant in (ids_v as Array):
+			out.append(int(v))
+	return out
+
+
+## Отряд, если выделен ПОЛНЫЙ его состав (2..10 живых). Иначе null (обычное выделение/подгруппа).
+func _selected_squad() -> Variant:
+	if session == null or selection == null or selection.count() < 2:
+		return null
+	var first_sq: Variant = _squad_of_unit(int(selection.selected[0]))
+	if first_sq == null:
+		return null
+	var ids: Array[int] = _squad_living_ids(first_sq)
+	if ids.size() < 2 or ids.size() != selection.count():
+		return null
+	for uid: int in selection.selected:
+		if not ids.has(uid):
+			return null
+	return first_sq
+
+
+func _squad_hp_info(sq: Variant) -> Dictionary:
+	if sq == null or session == null:
+		return {}
+	if session.world.has_method("squad_hp"):
+		var r: Variant = session.world.call("squad_hp", sq)
+		if r is Dictionary:
+			return r as Dictionary
+	# Fallback: сумма по живым участникам (если helper ещё не добавлен combat-dev).
+	var ids: Array[int] = _squad_living_ids(sq)
+	var hp: float = 0.0
+	var mx: float = 0.0
+	for uid: int in ids:
+		var u: Unit = session.world.units.get(uid, null) as Unit
+		if u != null and not u.is_dead():
+			hp += u.hp
+			mx += u.max_hp
+	return {"hp": hp, "max_hp": mx, "frac": hp / maxf(mx, 0.001), "members": ids.size()}
+
+
+func _squad_in_combat(sq: Variant) -> bool:
+	if sq == null:
+		return false
+	if bool(sq.get("in_combat")):
+		return true
+	if session != null and session.world.has_method("squad_in_combat"):
+		return bool(session.world.call("squad_in_combat", int(sq.get("id"))))
+	return false
+
+
+## Вражеский юнит в клетке (для ПКМ/«Атака» → SQUAD_ATTACK); иначе null.
+func _enemy_unit_at(cell: Vector2i) -> Unit:
+	if session == null or cell.x < 0:
+		return null
+	var sec: Sector = session.world.get_sector(sector_id)
+	if sec == null:
+		return null
+	var c: SectorCell = sec.cell_at_vec(cell)
+	if c == null:
+		return null
+	for uid: int in c.unit_ids:
+		var u: Unit = session.world.units.get(uid, null) as Unit
+		if u != null and u.owner != LOCAL_PLAYER and not u.is_dead():
+			return u
+	return null
+
+
+## Отправить SQUAD_*-команду (динамически, чтобы UI работал до/после мержа combat-dev).
+func _enqueue_squad_cmd(factory: String, args: Array) -> bool:
+	if session == null:
+		return false
+	var cs: GDScript = load(COMMAND_SCRIPT_PATH) as GDScript
+	if cs == null or not cs.has_method(factory):
+		return false
+	var cmd_v: Variant = cs.callv(factory, args)
+	if cmd_v == null:
+		return false
+	session.commands.enqueue(cmd_v as Command)
+	return true
+
+
+func _toast(text_value: String) -> void:
+	if view_host != null and view_host.has_method("show_toast"):
+		view_host.show_toast(text_value, true, 2.6)
+
+
+## Нужна ли общая полоса HP: выбран полный отряд или есть свой отряд в бою в секторе.
+func _squad_bar_needed() -> bool:
+	if session == null:
+		return false
+	if _selected_squad() != null:
+		return true
+	var raw: Variant = session.world.get("squads")
+	if raw is Dictionary:
+		for k: Variant in (raw as Dictionary).keys():
+			var sq: Variant = (raw as Dictionary)[k]
+			if sq != null and int(sq.get("owner")) == LOCAL_PLAYER and int(sq.get("sector_id")) == sector_id and _squad_in_combat(sq):
+				return true
+	return false
+
+
+## Полоса отряда должна быть видна даже при выключенных индивидуальных полосках.
+func _refresh_health_overlay_visibility() -> void:
+	if _health_overlay == null:
+		return
+	var vis: bool = _show_health_bars or _squad_bar_needed()
+	if _health_overlay.visible != vis:
+		_health_overlay.visible = vis
+	if vis:
+		_health_overlay.queue_redraw()
+
+
+## ПКМ по своей клетке, где стоит 2..10 выбранных юнитов → FORM_SQUAD (не дублировать:
+## если кто-то уже в отряде — не формируем). Возвращает true, если отряд заказан.
+func _try_form_squad(cell: Vector2i) -> bool:
+	if session == null or selection == null:
+		return false
+	var n: int = selection.count()
+	if n < 2 or n > 10:
+		return false
+	for uid: int in selection.selected:
+		var u: Unit = session.world.units.get(uid, null) as Unit
+		if u == null or u.is_dead() or u.owner != LOCAL_PLAYER or u.sector_id != sector_id:
+			return false
+		if u.cell != cell:
+			return false
+		if int(u.get("squad_id")) != 0:
+			return false  # уже в отряде — не дублируем
+	if not _enqueue_squad_cmd("make_form_squad", [LOCAL_PLAYER, selection.selected]):
+		return false
+	_toast("Отряд сформирован")
+	# После исполнения команды (следующий тик) UI подтянет «Отряд №N · M/10 · HP …».
+	return true
+
+
 ## ПКМ по клетке: умное действие для выделенных — добыча по ресурсу, иначе движение.
 func _smart_right_click(cell: Vector2i) -> void:
 	if cell.x < 0 or selection.is_empty():
@@ -3745,6 +3968,31 @@ func _smart_right_click(cell: Vector2i) -> void:
 	var c: SectorCell = sector.cell_at_vec(cell)
 	if c == null:
 		return
+	# v16: 2..10 выбранных в ОДНОЙ клетке (ПКМ по своей клетке) → собрать отряд.
+	var sel_sq: Variant = _selected_squad()
+	if sel_sq == null and _try_form_squad(cell):
+		return
+	# Выбран полный отряд: ПКМ по врагу → SQUAD_ATTACK; иначе обычные назначения
+	# (здание/ресурс/охота) для всех участников, а по земле — SQUAD_MOVE.
+	if sel_sq != null:
+		var enemy: Unit = _enemy_unit_at(cell)
+		if enemy != null:
+			if _enqueue_squad_cmd("make_squad_attack", [LOCAL_PLAYER, int(sel_sq.get("id")), int(enemy.id), Vector2i(-1, -1)]):
+				_toast("Отряд №%d атакует" % int(sel_sq.get("id")))
+			return
+		var animal_hit: bool = not session.world.animals_at(sector_id, cell).is_empty() and session.world.has_tech("hunting", LOCAL_PLAYER)
+		var own_b: Building = null
+		if c.occupant_kind == "building":
+			own_b = session.world.get_building(c.occupant_id)
+			if own_b != null:
+				var oc: Colony = session.world.get_colony(own_b.colony_id)
+				if oc == null or oc.owner != LOCAL_PLAYER:
+					own_b = null
+		if not animal_hit and own_b == null and c.resource == "":
+			# Чистая земля → отряд идёт целиком (строй/назначения не теряются).
+			if _enqueue_squad_cmd("make_squad_move", [LOCAL_PLAYER, int(sel_sq.get("id")), cell, false]):
+				_toast("Отряд №%d идёт" % int(sel_sq.get("id")))
+			return
 	# Этап D: ПКМ по своему зданию — осмысленный приказ, а не движение в занятую клетку.
 	if c.occupant_kind == "building":
 		var b: Building = session.world.get_building(c.occupant_id)
@@ -3789,10 +4037,58 @@ func _update_build_preview() -> void:
 	# Любое здание из data/buildings.json: режим "build_<type_id>" (data-driven).
 	if _target_mode.begins_with("build_"):
 		type_id = _target_mode.trim_prefix("build_")
-	if type_id == "" or _hover_cell.x < 0:
-		_view3d.clear_build_preview()
+		if type_id == "" or _hover_cell.x < 0:
+			_view3d.clear_build_preview()
+			return
+		_view3d.set_build_preview(type_id, _hover_cell, _build_preview_valid(type_id, _hover_cell))
 		return
-	_view3d.set_build_preview(type_id, _hover_cell, _build_preview_valid(type_id, _hover_cell))
+	# v16: вне режимов стройки/переноса призрак и подсветка цели не нужны
+	# (иначе после Esc/отмены оставались висеть; выбор здания подсвечивает ground отдельно).
+	_view3d.clear_build_preview()
+
+
+## v16: 3D-подсветка гексов СНИЗУ (ColonyView3D.set_ground_highlight) — единая точка
+## синхронизации. Приоритет: hover стройки/переноса → демонтаж (взведён) → выбранное
+## здание → ничего. Вызывается каждый кадр, но API дёргается только при смене состояния.
+## Если lighting-API ещё не в сборке — тихо no-op (2D-контур в overlay остаётся fallback).
+func _sync_ground_highlight() -> void:
+	if _view3d == null or session == null:
+		return
+	if not _view3d.has_method("set_ground_highlight"):
+		return
+	var kind: String = ""
+	var cells: Array[Vector2i] = []
+	var valid: bool = true
+	var tm: String = _target_mode
+	if tm.begins_with("build_") and _hover_cell.x >= 0:
+		kind = "build"
+		cells = _footprint_cells(_hover_cell, tm.trim_prefix("build_"))
+		valid = _build_preview_valid(tm.trim_prefix("build_"), _hover_cell)
+	elif tm == "move_building" and _moving_building_id != 0 and _hover_cell.x >= 0:
+		var mb: Building = session.world.get_building(_moving_building_id)
+		if mb != null:
+			kind = "move"
+			cells = _footprint_cells(_hover_cell, mb.type_id)
+			valid = _building_move_reason(mb, _hover_cell) == ""
+	elif tm == "":
+		if _pending_demolish_id != 0 and Time.get_ticks_msec() <= _demolish_confirm_until:
+			var db: Building = session.world.get_building(_pending_demolish_id)
+			if db != null and db.sector_id == sector_id:
+				kind = "demolish"
+				cells = _building_cells(db)
+		if kind == "" and _selected_building_id != 0:
+			var sb: Building = session.world.get_building(_selected_building_id)
+			if sb != null and sb.sector_id == sector_id:
+				kind = "selected"
+				cells = _building_cells(sb)
+	var key: String = kind + "|" + ("1" if valid else "0") + "|" + str(cells)
+	if key == _ground_hl_key:
+		return
+	_ground_hl_key = key
+	if kind == "" or cells.is_empty():
+		_view3d.call("clear_ground_highlight")
+	else:
+		_view3d.call("set_ground_highlight", cells, kind, valid)
 
 
 ## Допустима ли клетка для проекта: свободна, проходима, в радиусе колонии, хватает средств.
@@ -3804,10 +4100,17 @@ func _build_preview_valid(type_id: String, cell: Vector2i) -> bool:
 func _run_command(cmd_id: String, shift: bool = false) -> void:
 	if session == null:
 		return
+	var sq: Variant = _selected_squad()
 	if cmd_id == "stop":
-		session.commands.enqueue(Command.make_stop(LOCAL_PLAYER, selection.selected))
+		if sq != null and _enqueue_squad_cmd("make_squad_stop", [LOCAL_PLAYER, int(sq.get("id"))]):
+			_toast("Отряд №%d остановлен" % int(sq.get("id")))
+		else:
+			session.commands.enqueue(Command.make_stop(LOCAL_PLAYER, selection.selected))
 	elif cmd_id == "hold":
-		session.commands.enqueue(Command.make_hold_position(LOCAL_PLAYER, selection.selected, shift))
+		if sq != null and _enqueue_squad_cmd("make_squad_hold", [LOCAL_PLAYER, int(sq.get("id"))]):
+			_toast("Отряд №%d держит позицию" % int(sq.get("id")))
+		else:
+			session.commands.enqueue(Command.make_hold_position(LOCAL_PLAYER, selection.selected, shift))
 	elif cmd_id == "idle_worker":
 		_select_idle_worker()
 	elif cmd_id == "same_type":
@@ -3838,11 +4141,24 @@ func _apply_target_cell(mode: String, cell: Vector2i, shift: bool) -> void:
 			if _target_label != null:
 				_target_label.text = "Нельзя построить: %s. Укажите другую клетку (ЛКМ), [Esc] — отмена." % _move_reason_text(why)
 			return
+	var sq_now: Variant = _selected_squad()
 	match mode:
 		"attack_move":
-			_issue_move(ids, cell, "attack_move", shift)
+			# v16: отряд — «Атака» по врагу = SQUAD_ATTACK, по земле = SQUAD_ATTACK_MOVE.
+			if sq_now != null:
+				var enemy: Unit = _enemy_unit_at(cell)
+				if enemy != null:
+					if _enqueue_squad_cmd("make_squad_attack", [LOCAL_PLAYER, int(sq_now.get("id")), int(enemy.id), Vector2i(-1, -1)]):
+						_toast("Отряд №%d атакует" % int(sq_now.get("id")))
+				elif _enqueue_squad_cmd("make_squad_attack_move", [LOCAL_PLAYER, int(sq_now.get("id")), cell]):
+					_toast("Отряд №%d атакует с марша" % int(sq_now.get("id")))
+			else:
+				_issue_move(ids, cell, "attack_move", shift)
 		"move":
-			_issue_move(ids, cell, "move", shift)
+			if sq_now != null and _enqueue_squad_cmd("make_squad_move", [LOCAL_PLAYER, int(sq_now.get("id")), cell, shift]):
+				_toast("Отряд №%d идёт" % int(sq_now.get("id")))
+			else:
+				_issue_move(ids, cell, "move", shift)
 		"patrol":
 			for uid: int in ids:
 				var u: Unit = session.world.units.get(uid, null) as Unit

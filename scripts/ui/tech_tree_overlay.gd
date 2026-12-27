@@ -12,9 +12,9 @@ const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 const DEFAULT_HINT: String = "Кликните по доступной технологии, чтобы начать исследование.  Колёсико — прокрутка, Ctrl+колесо — масштаб, перетаскивание — сдвиг."
 const LEGEND: Array[Dictionary] = [
-	{"title": "изучено", "color": Color("#6fcf97")},
-	{"title": "доступно", "color": Color("#7fb6e8")},
-	{"title": "изучается", "color": Color("#8bdbca")},
+	{"title": "изучено", "color": Color("#8a9a5c")},
+	{"title": "доступно", "color": Color("#c8a35a")},
+	{"title": "изучается", "color": Color("#c8a35a")},
 	{"title": "заблокировано", "color": Color("#7d8b99")},
 ]
 
@@ -48,7 +48,7 @@ func setup(p_screen, p_session: GameSession, p_data: GameData, p_faction: String
 
 func _build() -> void:
 	var dim: ColorRect = ColorRect.new()
-	dim.color = Color(0.01, 0.02, 0.04, 0.74)
+	dim.color = Color(0.043, 0.035, 0.027, 0.74)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -63,7 +63,7 @@ func _build() -> void:
 	_panel.offset_top = 32.0
 	_panel.offset_bottom = -32.0
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.065, 0.09, 0.985), Color(0.914, 0.875, 0.776, 0.3), 18, 20, 16, 20))
+	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.063, 0.051, 0.039, 0.985), Color(0.914, 0.875, 0.776, 0.3), 18, 20, 16, 20))
 	add_child(_panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -91,7 +91,7 @@ func _build() -> void:
 	var stock_chip: PanelContainer = PanelContainer.new()
 	stock_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stock_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0c1c2a"), Color(0.914, 0.875, 0.776, 0.22), 9, 12, 7, 0))
+	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#14110d"), Color(0.914, 0.875, 0.776, 0.22), 9, 12, 7, 0))
 	head.add_child(stock_chip)
 	_stock_label = UiTheme.label("Очередь исследований: 0", 13, HudFx.C_MINT)
 	stock_chip.add_child(_stock_label)

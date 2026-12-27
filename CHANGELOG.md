@@ -1,4 +1,89 @@
 # CHANGELOG — Planet Colony
+## Не выпущено после v1.0.0 — тёмное фэнтези, отряды и парные бои (v16)
+
+- **Тёмное фэнтези всего интерфейса и старта (dark-ui-dev + hud-architect + lighting-artist):**
+  новая палитра: уголь/тёмное дерево/камень, старая бронза и золото (#c8a35a), багрянец/кровь,
+  мох, пергамент/слоновая кость; serif-заголовки и меню, без бирюзового неона/sci-fi.
+  Переоформлены: главное меню (гербовый щит, «Хроники колонии»), мастер новой игры (шаг 1
+  «Свиток и мир», шаг 2 — 6 карточек-камей с печатями, происхождения/бонусы/дебаффы/очки),
+  сохранения, синхронизация, настройки, кооператив/лобби, загрузочный экран, пауза, старый
+  диалог, портреты; in-game HUD (27 файлов: верх/приказы/ресурсы/наука, карточка здания,
+  окна «Колония»/«Склад», стройка, древо, журнал, календарь, карта, карточка колониста).
+  Мир: тёмные болотно-зелёные луга/лес, бурая земля, холодная вода, плотнее туман/сумрачный
+  свет, тёмные дерево/камень/черепица, тёплые окна/фонари; `research_center` — каменная
+  башня-архив с шатровой кровлей (без тарелки/неона). Фон меню и логотип перегенерированы:
+  железный гекс-щит, крепость, кровавая луна, ели/мох, старая бронза. Без магии; орки/дворфы
+  как расы не добавлялись (позже). FPS меню 127.7; тёмный мир 271/HUD в чистом замере:
+  **avg 105–106, median 118.9–119.3, p5 61.4–62.1**.
+- **Подсветка/проекция/отмена — снизу, без точек, только контур (lighting + hud-architect):**
+  `ColonyView3D.set_ground_highlight(cells,kind,valid)` / `clear_ground_highlight()`;
+  ArrayMesh-подложка на земле/платформе ПОД моделями/призраком: выбранное здание — старое
+  золото/янтарь, стройка/перенос — мох (валидно)/багрянец (невалидно), снос — буро-красный;
+  заливка лёгкая + контур только по внешней границе footprint, 1–6 клеток, разная высота,
+  depth-test, без z-fight; пересборка только при смене cells/kind/valid. 2D-оверлей
+  `HudWorldOverlay` переписан: убраны верхняя заливка, свечение, пульсация, ВСЕ точки на углах
+  и ромб-маркер; остался тонкий внешний контур (fallback). Esc/отмена/снятие выбора/закрытие
+  карточки снимают ghost и подсветку. Исправлено: ghost мог оставаться после Esc.
+  Скриншоты: df_selection_ground.png, df_ghost_ground.png, df_ghost_red.png, df_cancel_clear.png.
+- **Лимиты: 10 юнитов на клетку, 200 собственных юнитов на владельца в секторе (combat-dev):**
+  `max_units_per_cell=10`, `max_units_per_sector=200`, `SectorCell.MAX_UNITS_PER_CELL=10`.
+  Спавн/найм/рост сверх лимита → null; вход в сектор с 200 блокируется (Movement/Travel/
+  FOUND_SETTLEMENT), полная клетка — ждут/обходят; player1 200 + player2 200 допустимо,
+  20 клеток×10=200, 201-й отклоняется; после освобождения места снова можно. HUD: hover
+  «В клетке N/10», в окне «Колония» — «Колонистов в секторе: N/200».
+- **Отряды и ПКМ-сбор (combat-dev + hud-architect):** `Squad` (`scripts/core/squad.gd`),
+  `world.squads`, `unit.squad_id`, `get_squad/squad_of/squad_members/squad_hp/squads_of/
+  squad_in_combat`; команды `FORM_SQUAD` (2..10 своих живых, один сектор; дубли/переформирование,
+  старые отряды <2), `DISBAND_SQUAD`, `SQUAD_MOVE`, `SQUAD_ATTACK_MOVE`, `SQUAD_ATTACK`
+  (unit id или cell), `SQUAD_STOP`, `SQUAD_HOLD`; `<2` живых → авто-роспуск; переход в сектор
+  разрывает отряд; STOP/MOVE = отступление из дуэли, HOLD остаётся. Сериализация squads/duels
+  и unit.squad_id в WorldSerializer/state_hash, save/load посреди боя.
+  **UI:** выбрать 2..10 своих юнитов в одной клетке → **ПКМ по своей клетке** → «Отряд сформирован»
+  (`FORM_SQUAD`); ЛКМ по участнику выбирает весь отряд, Ctrl — одного, Shift — toggle, двойной
+  клик — отряд; ПКМ по земле — идти отрядом, по врагу — `SQUAD_ATTACK`; кнопки Идти/Стоп/Держать/
+  Атака/Патруль работают с отрядом. **Общая HP-полоса** в `hud_health_overlay`: плашка-щит
+  «Отряд №N · HP 528/600 · 10/10», багряная заливка, латунная рамка, при бою — «Бой: N пар ·
+  резерв M» (`duel_summary`), до 4 отрядов; чип «Отряд №1 · 10/10 · HP … · бой».
+  Скриншоты: df_squad_selected.png, df_squad_hp.png, df_squad_attack.png.
+- **Парные бои 1×1, ротация <20%, кубики, навыки/бонусы/технологии/резисты (combat-dev):**
+  CombatSystem переписан с DPS на дуэли: стороны A/B — отряды целиком либо одиночки + союзники-
+  одиночки в радиусе 1, до 10×10; P=min(живых A, живых B, 10) пар, остальные резерв;
+  **10 vs 5 → 5 пар + 5 резервов A**, 5 vs 10 — наоборот. Раунд каждые 10 тиков (1 с), оба удара
+  пары бросаются/применяются одновременно (возможна обоюдная смерть). При смерти место занимает
+  следующий резерв. **При HP <20% активный меняется на свежего союзника из резерва** (если резерва
+  нет — продолжает; это замена союзником, НЕ переход на сторону врага). Бой «липкий» до
+  уничтожения/отступления; животные/охота не тронуты; одиночные ATTACK/ATTACK_MOVE и бой через
+  границу работают. **Кубики (DetRng combat, сохраняется/хешируется):** d20: 20 — авто-крит ×2,
+  1 — промах, иначе `roll + accuracy >= 10 + evasion`; d6 на урон. `accuracy = 4 + 0.5×навык
+  (melee/shooting) + трейты + технологии`; `stats.damage = (2 + оружие + rate×навык) × трейты ×
+  технологии × m(S)`; `урон = (damage + d6) × (крит?2:1) × (1−resist[тип]) − armor`, минимум 1.0.
+  **Типы урона:** slash — iron_sword/wood_axe, pierce — pickaxe, blunt — кулаки. **Резисты:**
+  iron_armor armor3 slash.20/pierce.35/blunt.10; leather .15/.10/.05; iron_helmet armor2;
+  mining_helmet armor1; work_boots armor1; сумма/clamp ≤.85. **Технологии:** metallurgy armor+1;
+  blacksmithing melee×1.10 armor+1; tools melee×1.10; engineering accuracy+1; hunting accuracy+1,
+  ranged×1.10 (задел под луки; луки не добавлялись); старые эффекты сохранены. **Трейты:**
+  quick_hands accuracy+1, bad_back evasion−1, hardy armor+1, gloomy evasion−1, strong_back armor+1,
+  bookworm accuracy−1, frail evasion−1, lone_wolf accuracy+1, strong_lungs evasion+1,
+  perfectionist accuracy+1, diligent damage×1.05. XP за урон, in_combat, дроп экипировки,
+  `last_log/last_round/duel_summary/get_pair_info/world.duels`.
+- **Проверка:** **167 наборов, 4193 проверки, 0 провалов**, `SCRIPT ERROR`/`Parse Error` 0,
+  smoke exit 0; ENet two-process smoke **59/59 PASS**; GUI-прогоны: dark-ui 38/38, HUD 38/38.
+  Новый `tests/test_combat_pairs.gd` — 13 наборов/453 проверки (лимиты, отряды, 10v5/5v10,
+  ротация/смерть/резерв, детерминированные кубики/криты/промахи, навыки/технологии/трейты,
+  типы/резисты/броня/крит, save/hash, 10-секундный бой). Обновлены test_core/test_footprint/
+  test_economy/test_network_local/run_tests. Скриншоты: main_menu_dark.png, new_game_step1_dark.png,
+  new_game_step2_dark.png, saves_dark.png, sync_dark.png, settings_dark.png, coop_dark.png,
+  lobby_dark.png, pause_menu_dark.png, loading_dark.png, df_hud_dark.png, df_building_selected.png,
+  df_build_preview_dark.png, df_build_preview_invalid_dark.png, df_cancel_no_highlight.png,
+  df_colony_window_dark.png, df_storage_dark.png, df_tech_tree_dark.png, df_build_menu_dark.png,
+  df_world_dark.png.
+- **Ограничения:** «союзный» при <20% = замена союзным резервом, не перебежчик; отряд только в
+  одном секторе, SQUAD_ATTACK только в своём секторе; отряд из 2 при потере одного распадается;
+  мирные одиночки рядом с целью могут втянуться в оборону; луков/стрелкового оружия пока нет
+  (shooting/ranged-множитель — задел); животные в парные дуэли не входят; патруль отряда —
+  по-юнитно; FPS тёмного мира под параллельной нагрузкой падал (39–47 avg), чистый замер —
+  avg 105–106/median 119; p5 ~61.
+
 ## Не выпущено после v1.0.0 — сектор 271 гекс, здания на 1–6 гексов, лимит 200 (v15)
 
 - **Сектор 19×19 = 271 гекс:** `data/config.json` sector.width/height=19; `_in_island` (радиус 9,

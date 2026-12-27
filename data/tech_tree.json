@@ -18,8 +18,8 @@
       "time": 60.0,
       "requires": [],
       "unlocks": ["resource:metal", "building:smelter", "recipe:smelt_iron"],
-      "effects": {"ore_mult": 1.15},
-      "description": "Открывает металлы и плавильню (2 железа + 1 уголь → 2 слитка). Руда: +15%."
+      "effects": {"ore_mult": 1.15, "armor_add": 1},
+      "description": "Открывает металлы и плавильню (2 железа + 1 уголь → 2 слитка). Руда: +15%. Воинам: +1 броня."
     },
     "agriculture": {
       "title": "Земледелие",
@@ -58,8 +58,8 @@
       "time": 80.0,
       "requires": ["metallurgy"],
       "unlocks": ["recipe:craft_iron_sword", "recipe:craft_iron_armor", "recipe:craft_iron_helmet"],
-      "effects": {"craft_quality_bonus": 0.10},
-      "description": "Открывает ковку меча, брони и железного шлема. Качество изделий мастерской +10%."
+      "effects": {"craft_quality_bonus": 0.10, "melee_damage_mult": 1.10, "armor_add": 1},
+      "description": "Открывает ковку меча, брони и железного шлема. Качество изделий мастерской +10%. Воинам: +10% урона ближнего боя и +1 броня."
     },
     "tools": {
       "title": "Инструменты",
@@ -68,8 +68,8 @@
       "time": 70.0,
       "requires": ["metallurgy"],
       "unlocks": ["effect:craft_yield_mult", "effect:build_speed_mult", "recipe:craft_pickaxe", "recipe:craft_wood_axe"],
-      "effects": {"craft_yield_mult": 1.10, "build_speed_mult": 1.15},
-      "description": "Мастерская: +10% выхода. Стройка: +15%. Открывает кирку и топор лесоруба."
+      "effects": {"craft_yield_mult": 1.10, "build_speed_mult": 1.15, "melee_damage_mult": 1.10},
+      "description": "Мастерская: +10% выхода. Стройка: +15%. Открывает кирку и топор лесоруба. Отточенные инструменты: +10% урона ближнего боя."
     },
     "engineering": {
       "title": "Инженерия",
@@ -78,8 +78,8 @@
       "time": 110.0,
       "requires": ["tools", "scholarship"],
       "unlocks": ["effect:build_speed_mult", "effect:research_speed_mult"],
-      "effects": {"build_speed_mult": 1.20, "research_speed_mult": 1.15},
-      "description": "Стройка ещё на 20% быстрее, исследования — на 15% быстрее. Венец инженерной мысли."
+      "effects": {"build_speed_mult": 1.20, "research_speed_mult": 1.15, "combat_accuracy_add": 1},
+      "description": "Стройка ещё на 20% быстрее, исследования — на 15% быстрее. Продуманные построения и осадные приспособления: +1 к меткости в бою."
     },
     "foraging": {
       "title": "Собирательство",
@@ -98,8 +98,8 @@
       "time": 45.0,
       "requires": [],
       "unlocks": ["building:hunter_hut", "recipe:smoke_meat", "recipe:tan_hides", "effect:hunt_yield_mult"],
-      "effects": {"hunt_yield_mult": 1.25},
-      "description": "Открывает охотничью хижину, копчение мяса и выделку шкур. Добыча с зайцев +25% (мясо и шкуры)."
+      "effects": {"hunt_yield_mult": 1.25, "combat_accuracy_add": 1, "ranged_damage_mult": 1.10},
+      "description": "Открывает охотничью хижину, копчение мяса и выделку шкур. Добыча с зайцев +25% (мясо и шкуры). Охотничий глаз: +1 к меткости и +10% урона дальнего боя (для луков и иного стрелкового оружия)."
     },
     "tailoring": {
       "title": "Кожевенное дело",

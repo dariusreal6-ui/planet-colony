@@ -284,7 +284,13 @@ func blocked_ticks() -> int:
 
 
 func max_units_per_cell() -> int:
-	return maxi(1, int((config.get("pathfinding", {}) as Dictionary).get("max_units_per_cell", 200)))
+	return maxi(1, int((config.get("pathfinding", {}) as Dictionary).get("max_units_per_cell", 10)))
+
+
+## v16: лимит юнитов ОДНОГО владельца в одном секторе (200). Считаются все юниты
+## владельца в секторе (колонисты, воины, резерв); у других владельцев свои 200.
+func max_units_per_sector() -> int:
+	return maxi(1, int((config.get("pathfinding", {}) as Dictionary).get("max_units_per_sector", 200)))
 
 
 # ---------- Этап 5: потребности, рецепты, предметы, бой ----------

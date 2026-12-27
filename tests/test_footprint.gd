@@ -1,6 +1,6 @@
 class_name TestFootprint
 extends RefCounted
-## 271 гекс в секторе (19x19, остров радиуса 9), лимит 200 юнитов на клетку,
+## 271 гекс в секторе (19x19, остров радиуса 9), лимит 10 юнитов на клетку (200 на сектор/владельца),
 ## многоcелочные здания 1..6: формы/валидация/занятость/BUILD/MOVE/DISMANTLE/UPGRADE/
 ## сериализация/state_hash.
 
@@ -10,7 +10,7 @@ const SEED_A: int = 20261225
 static func run_all() -> bool:
 	var ok: bool = true
 	ok = _test_271_cells_per_sector() and ok
-	ok = _test_limit_200() and ok
+	ok = _test_limit_10() and ok
 	ok = _test_shapes_and_table() and ok
 	ok = _test_build_move_dismantle() and ok
 	ok = _test_upgrade_footprint() and ok
@@ -98,45 +98,47 @@ static func _test_271_cells_per_sector() -> bool:
 	return t.finish()
 
 
-# ---------------------------------------------------------------- 2. Лимит 200 юнитов на клетку
+# ---------------------------------------------------------------- 2. Лимит 10 юнитов на клетку (v16)
 
-static func _test_limit_200() -> bool:
-	var t: MiniTest = MiniTest.new("Лимит 200 юнитов на клетку: 200 входят, 201-й нет")
+static func _test_limit_10() -> bool:
+	var t: MiniTest = MiniTest.new("Лимит 10 юнитов на клетку: 10 входят, 11-й нет")
 	var data: GameData = GameData.get_instance()
-	t.equal(data.max_units_per_cell(), 200, "GameData.max_units_per_cell() == 200")
-	t.equal(SectorCell.MAX_UNITS_PER_CELL, 200, "SectorCell.MAX_UNITS_PER_CELL == 200")
-	t.equal(int((data.config.get("pathfinding", {}) as Dictionary).get("max_units_per_cell", 0)), 200, "config.pathfinding.max_units_per_cell == 200")
+	t.equal(data.max_units_per_cell(), 10, "GameData.max_units_per_cell() == 10")
+	t.equal(SectorCell.MAX_UNITS_PER_CELL, 10, "SectorCell.MAX_UNITS_PER_CELL == 10")
+	t.equal(int((data.config.get("pathfinding", {}) as Dictionary).get("max_units_per_cell", 0)), 10, "config.pathfinding.max_units_per_cell == 10")
 	var cell: SectorCell = SectorCell.new()
 	cell.passable = true
 	cell.entry_blocked = false
-	for i: int in range(1, 201):
+	for i: int in range(1, 11):
 		if not cell.add_unit(i):
-			t.check(false, "юнит %d не вошёл в клетку (должно влезть 200)" % i)
-	t.equal(cell.unit_ids.size(), 200, "в клетке 200 юнитов")
-	t.check(not cell.can_unit_enter(), "200 юнитов: клетка полна (can_unit_enter == false)")
-	t.check(not cell.add_unit(201), "201-й юнит не входит в заполненную клетку")
+			t.check(false, "юнит %d не вошёл в клетку (должно влезть 10)" % i)
+	t.equal(cell.unit_ids.size(), 10, "в клетке 10 юнитов")
+	t.check(not cell.can_unit_enter(), "10 юнитов: клетка полна (can_unit_enter == false)")
+	t.check(not cell.add_unit(11), "11-й юнит не входит в заполненную клетку")
 	cell.remove_unit(1)
-	t.check(cell.can_unit_enter() and cell.add_unit(201, 200), "после ухода одного 201-й входит")
+	t.check(cell.can_unit_enter() and cell.add_unit(11, 10), "после ухода одного 11-й входит")
 	# Ограничение параметром limit (для UI/тестов): 6/7.
 	var c6: SectorCell = SectorCell.new()
 	c6.passable = true
 	for i: int in range(1, 7):
 		c6.add_unit(i, 6)
 	t.check(not c6.can_unit_enter(6) and not c6.add_unit(7, 6), "явный limit=6: седьмой не входит")
-	# WorldState.spawn_unit: 200 на клетку, 201-й не добавляется (лимит из data).
+	# WorldState.spawn_unit: 10 на клетку, 11-й не создаётся (лимит из data); в соседней клетке место есть.
 	var flat: GameSession = TestStage5._flat_session()
 	var w: WorldState = flat.world
 	var spot: Vector2i = Vector2i(8, 8)
-	for i2: int in range(200):
+	for i2: int in range(10):
 		w.spawn_unit(1, 0, spot, data)
 	var sc: SectorCell = w.get_sector(0).cell_at_vec(spot)
-	t.equal(sc.unit_ids.size(), 200, "spawn_unit: на клетке 200 юнитов")
-	w.spawn_unit(1, 0, spot, data)
-	t.equal(sc.unit_ids.size(), 200, "201-й spawn_unit не добавлен в клетку (лимит 200)")
-	# Здание + 200 юнитов: occupant остаётся building.
+	t.equal(sc.unit_ids.size(), 10, "spawn_unit: на клетке 10 юнитов")
+	t.check(w.spawn_unit(1, 0, spot, data) == null, "11-й spawn_unit отклонён (лимит клетки 10)")
+	t.equal(sc.unit_ids.size(), 10, "11-й spawn_unit не добавлен в клетку (лимит 10)")
+	var next_cell: Unit = w.spawn_unit(1, 0, Vector2i(9, 8), data)
+	t.check(next_cell != null and sc.unit_ids.size() == 10, "в соседней клетке спавн по-прежнему работает")
+	# Здание + 10 юнитов: occupant остаётся building.
 	sc.occupant_id = 77
 	sc.occupant_kind = "building"
-	t.equal(sc.unit_ids.size(), 200, "юниты в клетке со зданием — до 200")
+	t.equal(sc.unit_ids.size(), 10, "юниты в клетке со зданием — до 10")
 	return t.finish()
 
 

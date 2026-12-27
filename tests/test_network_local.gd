@@ -147,8 +147,17 @@ static func _test_command_roundtrip() -> bool:
 		Command.make_explore(1, 2),
 		Command.make_set_priority(1, 4, "mining", 3),
 		Command.make_set_schedule(1, 4, "weekday", 9, "work"),
+		# v16: отряды и парный бой — команды тоже сериализуются для сети/реплеев.
+		Command.make_form_squad(1, [1, 2, 3], "Щит"),
+		Command.make_disband_squad(1, 3),
+		Command.make_squad_move(1, 3, Vector2i(4, 5), true),
+		Command.make_squad_attack_move(1, 3, Vector2i(4, 5)),
+		Command.make_squad_attack(1, 3, 7),
+		Command.make_squad_attack(1, 3, 0, Vector2i(2, 2)),
+		Command.make_squad_stop(1, 3),
+		Command.make_squad_hold(1, 3),
 	]
-	t.check(cmds.size() >= 45, "покрыты все семейства команд (%d шт.)" % cmds.size())
+	t.check(cmds.size() >= 53, "покрыты все семейства команд, включая отряды (%d шт.)" % cmds.size())
 	var roundtrip_ok: bool = true
 	var seen_types: Dictionary = {}
 	for i: int in range(cmds.size()):
@@ -165,6 +174,11 @@ static func _test_command_roundtrip() -> bool:
 	t.check(seen_types.has(Command.MOVE) and seen_types.has(Command.SET_PRIORITY)
 		and seen_types.has(Command.TIME_CONTROL) and seen_types.has(Command.SET_RECIPE),
 		"в наборе есть MOVE/SET_PRIORITY/TIME_CONTROL/SET_RECIPE")
+	t.check(seen_types.has(Command.FORM_SQUAD) and seen_types.has(Command.DISBAND_SQUAD)
+		and seen_types.has(Command.SQUAD_MOVE) and seen_types.has(Command.SQUAD_ATTACK_MOVE)
+		and seen_types.has(Command.SQUAD_ATTACK) and seen_types.has(Command.SQUAD_STOP)
+		and seen_types.has(Command.SQUAD_HOLD),
+		"в наборе есть все 7 SQUAD-команд (FORM/DISBAND/MOVE/ATTACK_MOVE/ATTACK/STOP/HOLD)")
 
 	# Vector2i целиком, включая (-1,-1); вложенные params (массив точек, словарь ресурсов).
 	var patrol: Command = Command.make_patrol(1, [1], [Vector2i(1, 2), Vector2i(3, 4)], true)

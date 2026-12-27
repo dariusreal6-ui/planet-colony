@@ -51,6 +51,8 @@ static func to_dict(world: WorldState) -> Dictionary:
 	d["next_building_id"] = world.next_building_id
 	d["next_stockpile_id"] = world.next_stockpile_id
 	d["next_command_seq"] = world.next_command_seq
+	d["next_squad_id"] = world.next_squad_id
+	d["next_duel_id"] = world.next_duel_id
 	d["planet"] = _planet_to_dict(world.planet)
 
 	# Юниты (по возрастанию id).
@@ -62,6 +64,17 @@ static func to_dict(world: WorldState) -> Dictionary:
 		if u != null:
 			units.append(_unit_to_dict(u))
 	d["units"] = units
+
+	# v16: отряды (id -> Squad) и активные парные дуэли (id -> Dictionary).
+	var squads_arr: Array = []
+	var sq_ids: Array = world.squads.keys()
+	sq_ids.sort()
+	for skey: Variant in sq_ids:
+		var sq: Squad = world.squads[skey] as Squad
+		if sq != null:
+			squads_arr.append(sq.to_dict())
+	d["squads"] = squads_arr
+	d["duels"] = world.duels.duplicate(true)
 
 	# Животные: id -> словарь (cell может быть Vector2i).
 	var animals: Dictionary = {}
@@ -321,6 +334,8 @@ static func from_dict(d: Dictionary) -> WorldState:
 	world.next_building_id = int(d.get("next_building_id", 1))
 	world.next_stockpile_id = int(d.get("next_stockpile_id", 1))
 	world.next_command_seq = int(d.get("next_command_seq", 1))
+	world.next_squad_id = int(d.get("next_squad_id", 1))
+	world.next_duel_id = int(d.get("next_duel_id", 1))
 
 	var pd: Variant = d.get("planet", {})
 	world.planet = _planet_from_dict(pd as Dictionary) if pd is Dictionary and not (pd as Dictionary).is_empty() else null
@@ -427,6 +442,28 @@ static func from_dict(d: Dictionary) -> WorldState:
 			continue
 		var u: Unit = _unit_from_dict(raw_u as Dictionary)
 		world.units[u.id] = u
+
+	# v16: отряды — после юнитов; ссылки Unit.squad_id <-> Squad.member_ids восстанавливаются,
+	# битые/одиночные отряды распускаются.
+	for raw_sq: Variant in (d.get("squads", []) as Array):
+		if not (raw_sq is Dictionary):
+			continue
+		var sq2: Squad = Squad.new()
+		sq2.from_dict(raw_sq as Dictionary)
+		if sq2.id > 0:
+			world.squads[sq2.id] = sq2
+	world.rebuild_squad_links()
+	# v16: дуэли — после юнитов/отрядов; мёртвые/чужие id вычищаются.
+	var raw_duels: Variant = d.get("duels", {})
+	if raw_duels is Dictionary:
+		for dkey: Variant in (raw_duels as Dictionary).keys():
+			var raw_d: Variant = (raw_duels as Dictionary)[dkey]
+			if raw_d is Dictionary:
+				var duel: Dictionary = (raw_d as Dictionary).duplicate(true)
+				if not duel.has("id"):
+					duel["id"] = int(dkey)
+				world.duels[int(duel.get("id", int(dkey)))] = duel
+	world.rebuild_duels()
 
 	# Животные.
 	var animals: Variant = d.get("animals", {})

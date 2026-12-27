@@ -89,6 +89,8 @@ func _ready() -> void:
 # ---------------------------------------------------------------- Каркас
 
 func _build() -> void:
+	UiTheme.apply_menu_theme(self)
+	UiTheme.add_backdrop(self, "screen")
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 40)
@@ -104,14 +106,11 @@ func _build() -> void:
 	var head: HBoxContainer = HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	root.add_child(head)
-	var title: Label = UiTheme.label("НОВАЯ ИГРА", 25, Color("#eaf6f1"))
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	title.add_theme_constant_override("shadow_offset_x", 1)
-	title.add_theme_constant_override("shadow_offset_y", 2)
-	var df: Font = UiTheme.display_font()
-	if df != null:
-		title.add_theme_font_override("font", df)
+	var title: Label = UiTheme.heading("НОВАЯ ИГРА", 25, UiTheme.IVORY)
 	head.add_child(title)
+	var title_tag: Label = UiTheme.tagline("· Хроники колонии", 13, Color("#cdbb94"))
+	title_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(title_tag)
 	var sp: Control = Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
@@ -122,7 +121,7 @@ func _build() -> void:
 		pill.custom_minimum_size = Vector2(184, 32)
 		pill.add_theme_font_size_override("font_size", 12)
 		pill.toggle_mode = true
-		HudFx.outline_button(pill, 12)
+		HudFx.tab_button(pill, 12)
 		HudFx.wire_button(pill)
 		head.add_child(pill)
 		_step_pills.append(pill)
@@ -133,6 +132,7 @@ func _build() -> void:
 	close_x.custom_minimum_size = Vector2(34, 32)
 	close_x.add_theme_font_size_override("font_size", 18)
 	HudFx.outline_button(close_x, 18)
+	close_x.add_theme_font_override("font", UiTheme.serif_font(600))
 	HudFx.wire_button(close_x)
 	close_x.pressed.connect(_on_cancel_pressed)
 	head.add_child(close_x)
@@ -157,11 +157,40 @@ func _build() -> void:
 
 
 func _panel_style(accent: bool = false) -> StyleBoxFlat:
-	return HudFx.panel_style(Color(0.028, 0.06, 0.078, 0.93), Color(0.545, 0.863, 0.796, 0.36) if accent else Color(1, 1, 1, 0.10), 14, 14, 10, 12)
+	return HudFx.shield_style(accent, 16, 11, 10)
+
+
+## Карточка колониста: тёмный камень/дерево; выбранная — с золотой печатью-окантовкой.
+func _card_style(selected: bool) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = Color(0.105, 0.079, 0.055, 0.97) if selected else Color(0.063, 0.051, 0.039, 0.94)
+	sb.border_color = UiTheme.ACCENT if selected else Color(0.784, 0.639, 0.353, 0.22)
+	sb.set_border_width_all(1)
+	if selected:
+		sb.border_width_left = 3
+		sb.border_width_bottom = 2
+		sb.shadow_color = Color(0.784, 0.639, 0.353, 0.22)
+		sb.shadow_size = 9
+		sb.shadow_offset = Vector2(0.0, 2.0)
+	else:
+		sb.border_width_bottom = 2
+		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+		sb.shadow_size = 7
+		sb.shadow_offset = Vector2(0.0, 3.0)
+	sb.set_corner_radius_all(8)
+	sb.corner_detail = 5
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 7
+	sb.content_margin_bottom = 7
+	sb.anti_aliasing = true
+	return sb
 
 
 func _section_title(text_value: String) -> Label:
-	return UiTheme.label(text_value, 11, HudFx.C_MINT_DIM)
+	var l: Label = UiTheme.label(text_value, 12, UiTheme.ACCENT)
+	l.add_theme_font_override("font", UiTheme.serif_font(700))
+	return l
 
 
 # ---------------------------------------------------------------- Шаг 1
@@ -181,7 +210,8 @@ func _build_step1(parent: VBoxContainer) -> void:
 	var lc: VBoxContainer = VBoxContainer.new()
 	lc.add_theme_constant_override("separation", 6)
 	left.add_child(lc)
-	lc.add_child(_section_title("СОХРАНЕНИЕ И МИР"))
+	UiTheme.add_panel_frame(left)
+	lc.add_child(_section_title("СВИТОК И МИР"))
 	var name_lbl: Label = UiTheme.label("Название сохранения", 13, HudFx.C_TEXT)
 	lc.add_child(name_lbl)
 	_name_edit = LineEdit.new()
@@ -201,13 +231,13 @@ func _build_step1(parent: VBoxContainer) -> void:
 	var seed_row: HBoxContainer = HBoxContainer.new()
 	seed_row.add_theme_constant_override("separation", 8)
 	lc.add_child(seed_row)
-	var seed_lbl: Label = UiTheme.label("Сид мира", 13, HudFx.C_TEXT)
+	var seed_lbl: Label = UiTheme.label("Зерно мира (seed)", 13, HudFx.C_TEXT)
 	seed_lbl.custom_minimum_size = Vector2(132, 0)
 	seed_row.add_child(seed_lbl)
 	_seed_spin = _spin(0.0, 2147483000.0, 1.0, 0)
 	_seed_spin.value = float(_settings.world_seed)
 	_seed_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_seed_spin.tooltip_text = "Детерминированный seed генерации планеты; одинаковый seed даёт одинаковый мир."
+	_seed_spin.tooltip_text = "Детерминированное зерно генерации планеты: одинаковое зерно даёт один и тот же мир."
 	seed_row.add_child(_seed_spin)
 	var rnd_btn: Button = _small_button("Случайный", 100.0, "Сгенерировать случайный seed мира")
 	rnd_btn.pressed.connect(func() -> void:
@@ -242,10 +272,17 @@ func _build_step1(parent: VBoxContainer) -> void:
 	map_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	map_hint.custom_minimum_size = Vector2(0, 0)
 	lc.add_child(map_hint)
-	var start_hint: Label = UiTheme.label("Старт: 3 колониста, пустой склад. «Склад» — бесплатно в строительстве, затем его можно улучшить до Ратуши. Столица — случайная клетка у дерева, железа и ягод.", 11, HudFx.C_MINT_DIM)
+	var start_hint: Label = UiTheme.label("Старт: трое колонистов, пустой склад. «Склад» — бесплатно в строительстве, затем его можно возвести до Ратуши. Столица — случайная клетка у дерева, железа и ягод.", 11, Color("#b9a67c"))
 	start_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	start_hint.custom_minimum_size = Vector2(0, 0)
 	lc.add_child(start_hint)
+	var lsp: Control = Control.new()
+	lsp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lc.add_child(lsp)
+	lc.add_child(UiTheme.divider(0, Color(0.784, 0.639, 0.353, 0.30)))
+	var lquote: Label = UiTheme.tagline("«Кто держит слово — держит и землю»", 13, Color("#c8b58c"))
+	lquote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lc.add_child(lquote)
 	_map_mode = "small"
 	_map_value = 14
 	_update_map_buttons()
@@ -259,7 +296,8 @@ func _build_step1(parent: VBoxContainer) -> void:
 	var rc: VBoxContainer = VBoxContainer.new()
 	rc.add_theme_constant_override("separation", 4)
 	right.add_child(rc)
-	rc.add_child(_section_title("ГЕНЕРАЦИЯ МИРА · WorldGenSettings"))
+	UiTheme.add_panel_frame(right)
+	rc.add_child(_section_title("ЛЕТОПИСЬ МИРА · ГЕНЕРАЦИЯ"))
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
@@ -275,6 +313,13 @@ func _build_step1(parent: VBoxContainer) -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(0, 0)
 	rc.add_child(note)
+	var rsp: Control = Control.new()
+	rsp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rc.add_child(rsp)
+	rc.add_child(UiTheme.divider(0, Color(0.784, 0.639, 0.353, 0.30)))
+	var rquote: Label = UiTheme.tagline("«Мир строят не за день — его строят поколениями»", 13, Color("#c8b58c"))
+	rquote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rc.add_child(rquote)
 
 	_error1 = UiTheme.label("", 12, UiTheme.WARN)
 	_error1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -303,7 +348,7 @@ func _map_button(text_value: String, mode: String) -> Button:
 	b.custom_minimum_size = Vector2(0, 32)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", 11)
-	HudFx.outline_button(b, 11)
+	HudFx.tab_button(b, 11)
 	HudFx.wire_button(b)
 	b.pressed.connect(func() -> void: _set_map_mode(mode))
 	return b
@@ -392,7 +437,7 @@ func _refresh_name_status() -> void:
 			break
 	if taken:
 		_name_status.text = "Сохранение с таким именем уже есть — при старте оно будет перезаписано (старая версия уйдёт в backups)."
-		_name_status.add_theme_color_override("font_color", Color("#f0c27a"))
+		_name_status.add_theme_color_override("font_color", UiTheme.ACCENT_HOT)
 	else:
 		_name_status.text = "Имя свободно · файл: %s.sav" % _sanitize(raw)
 		_name_status.add_theme_color_override("font_color", HudFx.C_MINT)
@@ -467,15 +512,9 @@ func _build_step2(parent: VBoxContainer) -> void:
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_theme_constant_override("separation", 0)
 	top.add_child(info)
-	var title: Label = UiTheme.label("ВЫБОР КОЛОНИСТОВ", 19, Color("#eaf6f1"))
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	title.add_theme_constant_override("shadow_offset_x", 1)
-	title.add_theme_constant_override("shadow_offset_y", 1)
+	var title: Label = UiTheme.heading("ВЫБОР КОЛОНИСТОВ", 21, UiTheme.IVORY)
 	info.add_child(title)
-	var sub: Label = UiTheme.label("Выберите ровно 3 из 6 кандидатов и распределите свободные очки навыков у выбранных. Клик по карточке или «Выбрать»; +/− — навыки; бонусы зелёные, дебаффы красные (наведите — подробности).", 11, Color("#d6e6e0"))
-	sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	sub.add_theme_constant_override("shadow_offset_x", 1)
-	sub.add_theme_constant_override("shadow_offset_y", 1)
+	var sub: Label = UiTheme.label("Выберите ровно 3 из 6 кандидатов и распределите свободные очки навыков у выбранных. Клик по карточке или «Выбрать»; +/− — навыки; бонусы — мшистые, дебаффы — багряные (наведите — подробности).", 11, Color("#d3c4a4"))
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.custom_minimum_size = Vector2(600, 0)
 	info.add_child(sub)
@@ -498,7 +537,7 @@ func _build_step2(parent: VBoxContainer) -> void:
 	_cards_grid.add_theme_constant_override("v_separation", 7)
 	parent.add_child(_cards_grid)
 
-	_error2 = UiTheme.label("", 11, Color("#f0c27a"))
+	_error2 = UiTheme.label("", 11, UiTheme.WARN)
 	_error2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_error2.custom_minimum_size = Vector2(0, 16)
 	parent.add_child(_error2)
@@ -516,8 +555,7 @@ func _build_step2(parent: VBoxContainer) -> void:
 	var sp: Control = Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(sp)
-	_step2_hint = UiTheme.label("", 11, Color("#d6e6e0"))
-	_step2_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	_step2_hint = UiTheme.tagline("", 12, Color("#d9c79b"))
 	_step2_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	foot.add_child(_step2_hint)
 	_start_btn = _footer_button("Начать игру →", 210.0, true)
@@ -641,13 +679,13 @@ func _build_card(index: int, c: Dictionary) -> void:
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.05, 0.105, 0.12, 0.97) if selected else Color(0.028, 0.06, 0.078, 0.93), HudFx.C_MINT if selected else Color(1, 1, 1, 0.10), 12, 9, 7, 8))
+	panel.add_theme_stylebox_override("panel", _card_style(selected))
 	panel.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 			_toggle_candidate(cid))
 	_cards_grid.add_child(panel)
 	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 3)
+	col.add_theme_constant_override("separation", 2)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(col)
 
@@ -657,13 +695,13 @@ func _build_card(index: int, c: Dictionary) -> void:
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(hb)
 	var ph: Control = Control.new()
-	ph.custom_minimum_size = Vector2(50, 56)
+	ph.custom_minimum_size = Vector2(54, 60)
 	ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(ph)
 	var portrait: Control = ColonistPortrait.new()
 	portrait.custom_minimum_size = Vector2(78, 88)
-	portrait.scale = Vector2(0.6, 0.6)
-	portrait.position = Vector2(1.5, 3.0)
+	portrait.scale = Vector2(0.66, 0.66)
+	portrait.position = Vector2(1.0, 1.5)
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ph.add_child(portrait)
 	portrait.call("set_unit", _make_temp_unit(c, index))
@@ -673,7 +711,8 @@ func _build_card(index: int, c: Dictionary) -> void:
 	inf.add_theme_constant_override("separation", 0)
 	inf.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(inf)
-	var title: Label = UiTheme.label(String(c.get("title", "%s, %d" % [String(c.get("name", "Колонист")), int(c.get("age", 25))])), 14, HudFx.C_TEXT)
+	var title: Label = UiTheme.label(String(c.get("title", "%s, %d" % [String(c.get("name", "Колонист")), int(c.get("age", 25))])), 15, UiTheme.TEXT_HOT)
+	title.add_theme_font_override("font", UiTheme.serif_font(700))
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.clip_text = true
 	inf.add_child(title)
@@ -681,12 +720,6 @@ func _build_card(index: int, c: Dictionary) -> void:
 	origin_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	origin_lbl.clip_text = true
 	inf.add_child(origin_lbl)
-	var desc_lbl: Label = UiTheme.label(String(c.get("origin_desc", c.get("description", ""))), 10, HudFx.C_DIM)
-	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.max_lines_visible = 2
-	desc_lbl.custom_minimum_size = Vector2(0, 0)
-	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	inf.add_child(desc_lbl)
 	var sel_btn: Button = Button.new()
 	sel_btn.text = "✓ Выбран" if selected else "Выбрать"
 	sel_btn.toggle_mode = true
@@ -707,19 +740,27 @@ func _build_card(index: int, c: Dictionary) -> void:
 		_toggle_candidate(cid))
 	hb.add_child(sel_btn)
 
+	# Происхождение — отдельной строкой во всю ширину карточки (не обрезается).
+	var desc_lbl: Label = UiTheme.label(String(c.get("origin_desc", c.get("description", ""))), 10, HudFx.C_DIM)
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.max_lines_visible = 2
+	desc_lbl.custom_minimum_size = Vector2(0, 0)
+	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(desc_lbl)
+
 	# Бонусы (зелёные) и дебаффы (красные).
 	var bonus_arr: Array = c.get("bonuses", []) as Array
 	var penalty_arr: Array = c.get("penalties", []) as Array
-	var bonuses_text: String = "Бонусы: " + (_short_trait_list(bonus_arr) if not bonus_arr.is_empty() else "нет")
-	var penalties_text: String = "Дебаффы: " + (_short_trait_list(penalty_arr) if not penalty_arr.is_empty() else "нет")
+	var bonuses_text: String = _short_trait_list(bonus_arr) if not bonus_arr.is_empty() else "нет"
+	var penalties_text: String = _short_trait_list(penalty_arr) if not penalty_arr.is_empty() else "нет"
 	var tip: String = _traits_tooltip(c)
-	var bl: Label = UiTheme.label("＋ " + bonuses_text, 11, Color("#8fe3b0"))
+	var bl: Label = UiTheme.label("＋ " + bonuses_text, 11, Color("#b3c184"))
 	bl.clip_text = true
 	bl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	bl.tooltip_text = tip
 	bl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(bl)
-	var pl: Label = UiTheme.label("－ " + penalties_text, 11, Color("#f09a8f"))
+	var pl: Label = UiTheme.label("－ " + penalties_text, 11, Color("#d98c78"))
 	pl.clip_text = true
 	pl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	pl.tooltip_text = tip
@@ -742,17 +783,17 @@ func _build_card(index: int, c: Dictionary) -> void:
 		var add_v: int = int(alloc.get(skill_id, 0))
 		var cell: HBoxContainer = HBoxContainer.new()
 		cell.add_theme_constant_override("separation", 1)
-		cell.custom_minimum_size = Vector2(0, 18)
+		cell.custom_minimum_size = Vector2(0, 17)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		sk_grid.add_child(cell)
-		var nm: Label = UiTheme.label(String(SKILL_SHORT.get(skill_id, String(data.skill_entry(skill_id).get("title", skill_id)) if data != null else skill_id)), 11, Color("#c6d6d1"))
+		var nm: Label = UiTheme.label(String(SKILL_SHORT.get(skill_id, String(data.skill_entry(skill_id).get("title", skill_id)) if data != null else skill_id)), 11, Color("#cdbfa2"))
 		nm.custom_minimum_size = Vector2(78, 0)
 		nm.clip_text = true
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(nm)
-		var val: Label = UiTheme.label(str(base_v + add_v), 11, HudFx.C_MINT if add_v > 0 else HudFx.C_TEXT)
+		var val: Label = UiTheme.label(str(base_v + add_v), 11, UiTheme.ACCENT_HOT if add_v > 0 else UiTheme.TEXT)
 		val.custom_minimum_size = Vector2(18, 0)
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		val.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -803,14 +844,14 @@ func _skill_button(text_value: String, tip: String) -> Button:
 	b.text = text_value
 	b.tooltip_text = tip
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(18, 18)
+	b.custom_minimum_size = Vector2(18, 17)
 	b.add_theme_font_size_override("font_size", 12)
 	for st: String in ["normal", "hover", "pressed", "disabled"]:
 		var sb: StyleBoxFlat = StyleBoxFlat.new()
-		sb.bg_color = Color(1, 1, 1, 0.05) if st == "normal" else (Color(0.545, 0.863, 0.796, 0.18) if st == "hover" else Color(0.545, 0.863, 0.796, 0.28))
+		sb.bg_color = Color(0.086, 0.067, 0.05, 0.95) if st == "normal" else (Color("#3a2a1c") if st == "hover" else Color("#8f2f25"))
 		if st == "disabled":
-			sb.bg_color = Color(1, 1, 1, 0.02)
-		sb.border_color = Color(1, 1, 1, 0.08)
+			sb.bg_color = Color(0.055, 0.045, 0.035, 0.6)
+		sb.border_color = Color(0.784, 0.639, 0.353, 0.42) if st != "disabled" else Color(0.784, 0.639, 0.353, 0.10)
 		sb.set_border_width_all(1)
 		sb.set_corner_radius_all(4)
 		sb.content_margin_left = 0.0
@@ -819,9 +860,10 @@ func _skill_button(text_value: String, tip: String) -> Button:
 		sb.content_margin_bottom = 0.0
 		b.add_theme_stylebox_override(st, sb)
 	b.add_theme_color_override("font_color", HudFx.C_TEXT)
-	b.add_theme_color_override("font_hover_color", HudFx.C_MINT)
-	b.add_theme_color_override("font_pressed_color", HudFx.C_MINT)
-	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.22))
+	b.add_theme_color_override("font_hover_color", UiTheme.ACCENT_HOT)
+	b.add_theme_color_override("font_pressed_color", UiTheme.IVORY)
+	b.add_theme_color_override("font_hover_pressed_color", UiTheme.IVORY)
+	b.add_theme_color_override("font_disabled_color", Color(UiTheme.TEXT_MUTED, 0.55))
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	return b
 
@@ -867,7 +909,12 @@ func _traits_tooltip(c: Dictionary) -> String:
 	if not sb.is_empty():
 		lines.append("")
 		lines.append("Стартовый бонус: +%d свободных очков" % int(sb.get("free_points", 0)))
-		var eq: Array = sb.get("equipment", []) as Array
+		var eq_raw: Variant = sb.get("equipment", [])
+		var eq: Array = []
+		if eq_raw is Array:
+			eq = eq_raw as Array
+		elif eq_raw is Dictionary:
+			eq = (eq_raw as Dictionary).keys()
 		if not eq.is_empty():
 			lines.append("Снаряжение: " + ", ".join(PackedStringArray(eq)))
 	return "\n".join(lines)
@@ -941,7 +988,7 @@ func _update_selection_ui() -> void:
 			var pts: Label = ((_cards[cid] as Dictionary).get("points") as Label)
 			if pts != null:
 				pts.text = "Очки: %d / %d" % [spent, free]
-				pts.add_theme_color_override("font_color", HudFx.C_MINT if spent >= free else Color("#f0c27a"))
+				pts.add_theme_color_override("font_color", HudFx.C_MINT if spent >= free else UiTheme.ACCENT_HOT)
 	for cid2: Variant in _cards.keys():
 		if _selected.has(String(cid2)):
 			continue
@@ -955,17 +1002,17 @@ func _update_selection_ui() -> void:
 				rb.disabled = true
 	if _counter_label != null:
 		_counter_label.text = "Выбрано: %d / 3" % _selected.size()
-		_counter_label.add_theme_color_override("font_color", HudFx.C_MINT if _selected.size() == 3 else HudFx.C_TEXT)
+		_counter_label.add_theme_color_override("font_color", UiTheme.ACCENT_HOT if _selected.size() == 3 else HudFx.C_TEXT)
 	if _points_label != null:
 		_points_label.text = "Осталось очков: %d" % remaining
-		_points_label.add_theme_color_override("font_color", Color("#f0c27a") if remaining > 0 else HudFx.C_MINT)
+		_points_label.add_theme_color_override("font_color", UiTheme.ACCENT_HOT if remaining > 0 else UiTheme.MOSS_HOT)
 	var err: String = _validate_selection_text()
 	if _start_btn != null:
 		_start_btn.disabled = err != ""
 	if _error2 != null:
 		_error2.text = err
 	if _step2_hint != null:
-		_step2_hint.text = ("Готово к старту" if err == "" else "")
+		_step2_hint.text = ("Отряд собран · можно выступать" if err == "" else "")
 
 
 func _validate_selection_text() -> String:
@@ -1051,6 +1098,7 @@ func _spin(lo: float, hi: float, step: float, decimals: int) -> SpinBox:
 	sp.rounded = decimals == 0
 	sp.custom_minimum_size = Vector2(120, 30)
 	sp.add_theme_font_size_override("font_size", 13)
+	sp.add_theme_icon_override("updown", UiTheme.spin_arrows_icon())
 	return sp
 
 

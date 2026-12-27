@@ -32,9 +32,11 @@ func _process(delta: float) -> void:
 			queue_redraw()
 	# Пульс обводки/рамка drag — 30 Гц; статичные полосы прогресса — 15 Гц (плавности
 	# достаточно, а нагрузка на 2D-перерисовку вдвое ниже).
+	# v16: контур выбранного здания статичен (без пульсации) → 15 Гц; 30 Гц нужны
+	# только для рамки drag и следования превью за курсором. Тяжёлых перерисовок нет.
 	var interval: float = 1.0 / 30.0
 	var preview_active: bool = screen != null and (String(screen._target_mode).begins_with("build_") or String(screen._target_mode) == "move_building")
-	if screen == null or (screen._selected_building_id == 0 and not screen._dragging and not preview_active):
+	if screen == null or (not screen._dragging and not preview_active):
 		interval = 1.0 / 15.0
 	if _acc < interval:
 		return
@@ -151,18 +153,18 @@ func _progress_of(b: Building) -> Dictionary:
 	if not b.complete:
 		var need_c: float = maxf(b.work_required, 0.001)
 		var frac_c: float = clampf(b.work_done / need_c, 0.0, 1.0)
-		return {"frac": frac_c, "color": Color("#2f9fe6"), "color2": Color("#93e7ff")}
+		return {"frac": frac_c, "color": Color("#c8a35a"), "color2": Color("#d9c08a")}
 	if b.exhausted:
 		return {}
 	if b.type_id == "mine":
 		var frac_m: float = clampf(b.recipe_progress, 0.0, 1.0)
-		return {"frac": frac_m, "color": Color("#2c9a59"), "color2": Color("#8ff0a8")}
+		return {"frac": frac_m, "color": Color("#5e6b3f"), "color2": Color("#a7b57a")}
 	if b.recipe_id != "" and b.recipe_progress > 0.0:
 		var recipe: Dictionary = GameData.get_instance().recipe_entry(b.recipe_id)
 		if not recipe.is_empty():
 			var need: float = maxf(float(recipe.get("time", 1.0)), 0.001)
 			var frac_p: float = clampf(b.recipe_progress / need, 0.0, 1.0)
-			return {"frac": frac_p, "color": Color("#2c9a59"), "color2": Color("#8ff0a8")}
+			return {"frac": frac_p, "color": Color("#5e6b3f"), "color2": Color("#a7b57a")}
 	return {}
 
 
@@ -206,13 +208,13 @@ func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float, 
 	# кругами-торцами без StyleBoxFlat/draw_style_box (дешевле в Compatibility).
 	var cy: float = by + hbar * 0.5
 	var br: float = hbar * 0.5 + 3.0
-	draw_rect(Rect2(bx - 3.0 + br, by - 3.0, maxf(0.0, wbar + 6.0 - 2.0 * br), hbar + 6.0), Color(0.01, 0.025, 0.04, 0.82 * alpha))
-	draw_circle(Vector2(bx - 3.0 + br, cy), br, Color(0.01, 0.025, 0.04, 0.82 * alpha))
-	draw_circle(Vector2(bx + wbar + 3.0 - br, cy), br, Color(0.01, 0.025, 0.04, 0.82 * alpha))
+	draw_rect(Rect2(bx - 3.0 + br, by - 3.0, maxf(0.0, wbar + 6.0 - 2.0 * br), hbar + 6.0), Color(0.043, 0.035, 0.027, 0.82 * alpha))
+	draw_circle(Vector2(bx - 3.0 + br, cy), br, Color(0.043, 0.035, 0.027, 0.82 * alpha))
+	draw_circle(Vector2(bx + wbar + 3.0 - br, cy), br, Color(0.043, 0.035, 0.027, 0.82 * alpha))
 	var r: float = hbar * 0.5
-	draw_rect(Rect2(bx + r, by, maxf(0.0, wbar - 2.0 * r), hbar), Color(0.055, 0.10, 0.14, 0.97 * alpha))
-	draw_circle(Vector2(bx + r, cy), r, Color(0.055, 0.10, 0.14, 0.97 * alpha))
-	draw_circle(Vector2(bx + wbar - r, cy), r, Color(0.055, 0.10, 0.14, 0.97 * alpha))
+	draw_rect(Rect2(bx + r, by, maxf(0.0, wbar - 2.0 * r), hbar), Color(0.12, 0.095, 0.07, 0.97 * alpha))
+	draw_circle(Vector2(bx + r, cy), r, Color(0.12, 0.095, 0.07, 0.97 * alpha))
+	draw_circle(Vector2(bx + wbar - r, cy), r, Color(0.12, 0.095, 0.07, 0.97 * alpha))
 	# Тонкая рамка трека (верх/низ) для аккуратности.
 	draw_line(Vector2(bx + r, by), Vector2(bx + wbar - r, by), Color(1.0, 1.0, 1.0, 0.16 * alpha), 1.0, true)
 	draw_line(Vector2(bx + r, by + hbar), Vector2(bx + wbar - r, by + hbar), Color(0.0, 0.0, 0.0, 0.30 * alpha), 1.0, true)
@@ -240,7 +242,7 @@ func _draw_building_progress(v3, world: WorldState, b: Building, zscale: float, 
 	draw_line(Vector2(bx + r, by + 0.8), Vector2(bx + wbar - r, by + 0.8), Color(1.0, 1.0, 1.0, 0.22 * alpha), 1.0, true)
 	# Крупный читаемый процент по центру над полосой (тёмная обводка + светлый текст).
 	var tp: Vector2 = Vector2(cx - tw * 0.5, by - 5.0)
-	draw_string_outline(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.012, 0.03, 0.045, 0.96 * alpha))
+	draw_string_outline(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.043, 0.035, 0.027, 0.96 * alpha))
 	draw_string(font, tp, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.96, 0.99, 0.98, alpha))
 
 
@@ -285,55 +287,35 @@ func _boundary_edges(hexes: Array) -> Array:
 	return out
 
 
-## Заливка всех гексов + внешний контур объединения + маркеры углов.
-func _draw_hex_union(hexes: Array, fill: Color, glow: Color, main_col: Color, inner: Color, glow_w: float, main_w: float, dots: float, dot_col: Color, dot_r: float) -> void:
+## v16: тонкий контур объединения гексов БЕЗ заливки, свечения и точек на углах.
+## Тёмная тонкая подложка — только для читаемости линии на светлой траве/камне;
+## основная окраска гексов — 3D-подложка на земле (ColonyView3D.set_ground_highlight).
+func _draw_contour(hexes: Array, col: Color, width: float) -> void:
 	if hexes.is_empty():
 		return
-	for hp: Variant in hexes:
-		draw_colored_polygon(hp as PackedVector2Array, fill)
 	var edges: Array = _boundary_edges(hexes)
 	for e: Variant in edges:
 		var ed: Dictionary = e as Dictionary
 		var a: Vector2 = ed["a"] as Vector2
 		var b: Vector2 = ed["b"] as Vector2
-		if glow_w > 0.0:
-			draw_line(a, b, glow, glow_w, true)
-		draw_line(a, b, main_col, main_w, true)
-		draw_line(a, b, inner, 1.0, true)
-	if dots > 0.0:
-		var seen: Dictionary = {}
-		for e2: Variant in edges:
-			var ed2: Dictionary = e2 as Dictionary
-			for pv: Vector2 in [ed2["a"] as Vector2, ed2["b"] as Vector2]:
-				var pk: String = "%d,%d" % [roundi(pv.x * 2.0), roundi(pv.y * 2.0)]
-				if seen.has(pk):
-					continue
-				seen[pk] = true
-				draw_circle(pv, dots, Color(0.02, 0.05, 0.07, 0.86))
-				draw_circle(pv, dot_r, dot_col)
+		draw_line(a, b, Color(0.055, 0.043, 0.031, 0.88), width + 2.4, true)
+		draw_line(a, b, col, width, true)
 
 
-## Обводка выбранного здания: мятная заливка и пульсирующий контур ВСЕХ клеток footprint.
+## Выбранное здание: ТОЛЬКО тонкий золотой контур внешней границы footprint.
+## Никакой заливки/свечения/точек поверх модели — цвет снизу даёт 3D-подложка.
 func _draw_building_outline(v3, world: WorldState, b: Building, _zscale: float) -> void:
 	var cells: Array[Vector2i] = _building_cells(v3, world, b)
 	var hexes: Array = _hex_list(v3, world, cells)
 	if hexes.is_empty():
 		return
-	var pulse: float = 0.5 + 0.5 * sin(_time * 4.2)
-	var fill: Color = Color(HudFx.C_MINT, 0.085 + 0.065 * pulse)
-	var cc: Color = HudFx.C_MINT.lerp(Color("#eafffa"), 0.22 + 0.34 * pulse)
-	_draw_hex_union(hexes,
-		fill,
-		Color(HudFx.C_MINT, 0.16 + 0.10 * pulse),
-		Color(cc, 0.95),
-		Color(1.0, 1.0, 1.0, 0.24 + 0.22 * pulse),
-		7.0 + 1.6 * pulse, 2.6,
-		4.4 + 0.9 * pulse, cc, 2.5 + 0.6 * pulse)
+	# Тёплое старое золото/янтарь; без пульсации и без точек.
+	_draw_contour(hexes, Color("#d9b15f"), 2.4)
 
 
-## v15: 2D-подсветка footprint в режиме стройки/move: ВСЕ клетки зелёные (можно)
-## или красные (занято/вне острова/ресурс/вне радиуса/не хватает материалов и т.п.).
-## 3D-призрак остаётся один в центре; истина валидности — BuildingFootprint.
+## v16: превью стройки/move — только тонкий контур всех клеток footprint:
+## приглушённый мох (можно) / багрянец (нельзя). Без заливки, свечения, точек и ромбов.
+## Основная окраска гексов — 3D-подложка на земле; 3D-призрак остаётся один в центре.
 func _draw_footprint_preview(v3, world: WorldState, _zscale: float) -> void:
 	if screen == null or world == null or screen._hover_cell.x < 0:
 		return
@@ -360,24 +342,8 @@ func _draw_footprint_preview(v3, world: WorldState, _zscale: float) -> void:
 	var hexes: Array = _hex_list(v3, world, cells)
 	if hexes.is_empty():
 		return
-	var pulse: float = 0.5 + 0.5 * sin(_time * 4.6)
-	# Зелёный — можно строить/перенести; красный — хотя бы одна клетка footprint невалидна.
-	var base: Color = Color("#86e6a6") if valid else Color("#e86f5e")
-	var fill: Color = Color(base, 0.15 + 0.07 * pulse)
-	var glow: Color = Color(base, 0.20 + 0.10 * pulse)
-	var main_col: Color = Color(base.lightened(0.22), 0.96)
-	var inner: Color = Color(1.0, 1.0, 1.0, 0.34 + 0.12 * pulse)
-	_draw_hex_union(hexes, fill, glow, main_col, inner, 7.0 + 1.6 * pulse, 2.8, 4.2 + 0.8 * pulse, base.lightened(0.35), 2.4 + 0.5 * pulse)
-	# Метка центра footprint (простой ромб; без sci-fi-символики).
-	var cpts: PackedVector2Array = v3.cell_hex_screen(world, screen.sector_id, center)
-	if cpts.size() >= 6:
-		var cc0: Vector2 = Vector2.ZERO
-		for p: Vector2 in cpts:
-			cc0 += p
-		cc0 /= float(cpts.size())
-		var rr: float = 5.0 + 1.0 * pulse
-		draw_colored_polygon(PackedVector2Array([cc0 + Vector2(0, -rr), cc0 + Vector2(rr, 0), cc0 + Vector2(0, rr), cc0 + Vector2(-rr, 0)]), Color(0.02, 0.05, 0.07, 0.85))
-		draw_colored_polygon(PackedVector2Array([cc0 + Vector2(0, -rr * 0.62), cc0 + Vector2(rr * 0.62, 0), cc0 + Vector2(0, rr * 0.62), cc0 + Vector2(-rr * 0.62, 0)]), main_col)
+	var col: Color = Color("#8fa260") if valid else Color("#c24632")
+	_draw_contour(hexes, col, 2.8)
 
 
 # ---------------------------------------------------------------- Дикая природа (2D-маркеры)
@@ -399,7 +365,7 @@ func _draw_wildlife(v3, world: WorldState, zscale: float) -> void:
 		var r: float = clampf(box.size.y * 0.135, 6.0, 15.0)
 		_draw_berry_bush(center + Vector2(0.0, -r * 0.15), r, c.amount, c.max_amount)
 		_draw_wild_tag(center + Vector2(0.0, r * 1.55), ("Ягоды %d" % int(round(c.amount))) if c.amount > 0.5 else "Куст пуст",
-			Color("#ffd6e4") if c.amount > 0.5 else Color("#c9b8a8"), zscale)
+			Color("#ead8c4") if c.amount > 0.5 else Color("#c9b8a8"), zscale)
 	# 2) Норы зайцев.
 	for den: Dictionary in world.dens_in_sector(sid):
 		var dc: Vector2i = den.get("cell", Vector2i(-1, -1)) as Vector2i
@@ -410,7 +376,7 @@ func _draw_wildlife(v3, world: WorldState, zscale: float) -> void:
 		var dcenter: Vector2 = dbox.get_center() + Vector2(0.0, dbox.size.y * 0.12)
 		var dr: float = clampf(dbox.size.y * 0.12, 5.0, 13.0)
 		_draw_den(dcenter, dr, den, world, sid)
-		_draw_wild_tag(dcenter + Vector2(0.0, dr * 1.9), "Нора", Color("#f0d6b0"), zscale)
+		_draw_wild_tag(dcenter + Vector2(0.0, dr * 1.9), "Нора", Color("#e6d2ac"), zscale)
 	# 3) Зайцы.
 	for animal: Dictionary in world.animals_in_sector(sid):
 		if float(animal.get("hp", 0.0)) <= 0.0:
@@ -425,7 +391,7 @@ func _draw_wildlife(v3, world: WorldState, zscale: float) -> void:
 		var fleeing: bool = String(animal.get("state", "")) == "flee"
 		_draw_hare(acenter, ar, float(animal.get("hp", 0.0)), float(animal.get("max_hp", 1.0)), fleeing)
 		var hp_txt: String = "Заяц %d/%d" % [int(ceil(float(animal.get("hp", 0.0)))), int(ceil(float(animal.get("max_hp", 0.0))))]
-		_draw_wild_tag(acenter + Vector2(0.0, ar * 2.05), hp_txt, Color("#ffe0a8") if fleeing else Color("#fff1cf"), zscale)
+		_draw_wild_tag(acenter + Vector2(0.0, ar * 2.05), hp_txt, Color("#f0dca8") if fleeing else Color("#f2e8d2"), zscale)
 
 
 func _poly_bounds(pts: PackedVector2Array) -> Rect2:
@@ -444,7 +410,7 @@ func _draw_wild_tag(pos: Vector2, text: String, col: Color, zscale: float) -> vo
 	var box: Rect2 = Rect2(pos.x - tw * 0.5 - 5.0, pos.y - 8.0, tw + 10.0, 16.0)
 	if box.position.y < 30.0 or box.position.y > size.y - 6.0 or box.end.x < 0.0 or box.position.x > size.x:
 		return
-	draw_rect(box, Color(0.012, 0.03, 0.035, 0.76))
+	draw_rect(box, Color(0.043, 0.035, 0.027, 0.76))
 	draw_rect(box, Color(1.0, 1.0, 1.0, 0.13), false, 1.0)
 	draw_string(font, Vector2(box.position.x + 5.0, box.position.y + 12.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
@@ -465,20 +431,20 @@ func _draw_berry_bush(center: Vector2, r: float, amount: float, max_amount: floa
 		return
 	# Крона: несколько перекрывающихся кругов + тёмная обводка для читаемости на любом фоне.
 	for off: Vector2 in [Vector2(-r * 0.62, r * 0.05), Vector2(r * 0.62, r * 0.05), Vector2(0.0, -r * 0.45), Vector2(0.0, r * 0.35)]:
-		draw_circle(center + off, r * 0.84 + 1.2, Color(0.02, 0.07, 0.035, 0.9))
+		draw_circle(center + off, r * 0.84 + 1.2, Color(0.18, 0.21, 0.12, 0.9))
 	for off2: Vector2 in [Vector2(-r * 0.58, r * 0.08), Vector2(r * 0.58, r * 0.08), Vector2(0.0, -r * 0.42), Vector2(0.0, r * 0.32)]:
-		draw_circle(center + off2, r * 0.8, Color("#2f6f42"))
+		draw_circle(center + off2, r * 0.8, Color("#4a5632"))
 	for off3: Vector2 in [Vector2(-r * 0.35, -r * 0.25), Vector2(r * 0.3, -r * 0.32), Vector2(-r * 0.1, r * 0.2)]:
-		draw_circle(center + off3, r * 0.42, Color("#4f9b5d"))
+		draw_circle(center + off3, r * 0.42, Color("#6e7d49"))
 	# Ягоды: чем больше запас, тем больше гроздей (от 2 до 7).
 	var frac: float = clampf(amount / maxf(max_amount, 1.0), 0.0, 1.0)
 	var count: int = clampi(2 + int(round(frac * 5.0)), 2, 7)
 	var seeds: Array[Vector2] = [Vector2(-0.48, 0.05), Vector2(0.42, 0.12), Vector2(-0.12, -0.38), Vector2(0.16, 0.38), Vector2(-0.55, 0.5), Vector2(0.55, -0.28), Vector2(0.02, 0.02)]
 	for i: int in range(count):
 		var p: Vector2 = center + seeds[i] * r
-		draw_circle(p, r * 0.3 + 1.2, Color("#5a1630"))
-		draw_circle(p, r * 0.28, Color("#cf3b6e"))
-		draw_circle(p + Vector2(-r * 0.08, -r * 0.09), r * 0.1, Color("#ffb1c9"))
+		draw_circle(p, r * 0.3 + 1.2, Color("#3a1f1a"))
+		draw_circle(p, r * 0.28, Color("#a8392f"))
+		draw_circle(p + Vector2(-r * 0.08, -r * 0.09), r * 0.1, Color("#d8b09a"))
 
 
 func _draw_den(center: Vector2, r: float, den: Dictionary, world: WorldState, sid: int) -> void:
@@ -492,18 +458,18 @@ func _draw_den(center: Vector2, r: float, den: Dictionary, world: WorldState, si
 	draw_circle(center + Vector2(0.0, r * 0.36), r * 0.48, Color("#120c08"))
 	# Травинки по краю.
 	for dx: float in [-1.05, -0.75, 0.78, 1.05]:
-		draw_line(center + Vector2(dx * r, r * 0.45), center + Vector2(dx * r * 1.2, r * 0.05), Color("#6da35e"), maxf(1.4, r * 0.14), true)
+		draw_line(center + Vector2(dx * r, r * 0.45), center + Vector2(dx * r * 1.2, r * 0.05), Color("#8a9a5c"), maxf(1.4, r * 0.14), true)
 	# Индикатор кулдауна выпуска: маленькая точка (зелёная — заяц скоро, серая — лимит).
 	var hare_cfg: Dictionary = GameData.get_instance().wildlife.get("hare", {}) as Dictionary
 	var max_h: int = int(hare_cfg.get("max_per_sector", 5))
 	var at_limit: bool = world.animals_in_sector(sid).size() >= max_h
 	var soon: bool = float(den.get("spawn_timer", 0.0)) <= 0.0 and not at_limit
 	draw_circle(center + Vector2(r * 0.95, -r * 0.95), r * 0.25, Color("#1b2b24"))
-	draw_circle(center + Vector2(r * 0.95, -r * 0.95), r * 0.16, Color("#7be3a4") if soon else (Color("#6a7680") if at_limit else Color("#e2b95d")))
+	draw_circle(center + Vector2(r * 0.95, -r * 0.95), r * 0.16, Color("#8a9a5c") if soon else (Color("#7d735f") if at_limit else Color("#d9b15f")))
 
 
 func _draw_hare(center: Vector2, r: float, hp: float, max_hp: float, fleeing: bool) -> void:
-	var body: Color = Color("#f4e6cb") if not fleeing else Color("#f6d6a8")
+	var body: Color = Color("#efe3c8") if not fleeing else Color("#e6d2ac")
 	var outline: Color = Color("#3b2a1b")
 	draw_circle(center + Vector2(0.0, r * 0.95), r * 0.94, Color(0.01, 0.02, 0.02, 0.3))
 	# Уши (два вытянутых уха с розовой серединой).
@@ -512,24 +478,24 @@ func _draw_hare(center: Vector2, r: float, hp: float, max_hp: float, fleeing: bo
 		var tip: Vector2 = center + Vector2((ex + (0.08 if ex > 0.0 else -0.08)) * r, -r * 1.65)
 		draw_line(base, tip, outline, maxf(4.0, r * 0.8), true)
 		draw_line(base, tip, body, maxf(2.4, r * 0.52), true)
-		draw_line(base + Vector2(0.0, -r * 0.12), tip + Vector2(0.0, r * 0.12), Color("#e7a7a0"), maxf(1.2, r * 0.24), true)
+		draw_line(base + Vector2(0.0, -r * 0.12), tip + Vector2(0.0, r * 0.12), Color("#d6b5a0"), maxf(1.2, r * 0.24), true)
 	# Тело, голова, хвост.
 	draw_circle(center + Vector2(0.0, r * 0.2), r * 0.92 + 1.6, outline)
 	draw_circle(center + Vector2(0.0, r * 0.2), r * 0.9, body)
 	draw_circle(center + Vector2(r * 0.62, -r * 0.12), r * 0.56 + 1.5, outline)
 	draw_circle(center + Vector2(r * 0.62, -r * 0.12), r * 0.54, body)
 	draw_circle(center + Vector2(-r * 0.84, r * 0.42), r * 0.34 + 1.2, outline)
-	draw_circle(center + Vector2(-r * 0.84, r * 0.42), r * 0.32, Color("#fffaf0"))
+	draw_circle(center + Vector2(-r * 0.84, r * 0.42), r * 0.32, Color("#f6eedf"))
 	# Глаз и носик.
 	draw_circle(center + Vector2(r * 0.82, -r * 0.2), maxf(1.2, r * 0.15), Color("#1c1510"))
-	draw_circle(center + Vector2(r * 1.08, r * 0.02), maxf(1.0, r * 0.1), Color("#c87b7b"))
+	draw_circle(center + Vector2(r * 1.08, r * 0.02), maxf(1.0, r * 0.1), Color("#c99a86"))
 	# Мини-полоска HP, если заяц ранен.
 	if hp < max_hp - 1e-6:
 		var bw: float = maxf(22.0, r * 3.2)
 		var bx: float = center.x - bw * 0.5
 		var by: float = center.y - r * 2.15
-		draw_rect(Rect2(bx - 1.0, by - 1.0, bw + 2.0, 5.0), Color(0.01, 0.02, 0.03, 0.85))
-		draw_rect(Rect2(bx, by, bw * clampf(hp / maxf(max_hp, 0.01), 0.0, 1.0), 3.0), Color("#e9b95e") if not fleeing else Color("#ff9d6b"))
+		draw_rect(Rect2(bx - 1.0, by - 1.0, bw + 2.0, 5.0), Color(0.043, 0.035, 0.027, 0.85))
+		draw_rect(Rect2(bx, by, bw * clampf(hp / maxf(max_hp, 0.01), 0.0, 1.0), 3.0), Color("#d9b15f") if not fleeing else Color("#e0a050"))
 
 
 func _draw_drag_rect() -> void:
@@ -556,6 +522,6 @@ func _draw_drag_rect() -> void:
 	var fs: int = 11
 	var tw: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var lp: Vector2 = Vector2(clampf(r.position.x + 8.0, 8.0, size.x - tw - 20.0), clampf(r.position.y - 22.0, 8.0, size.y - 26.0))
-	draw_rect(Rect2(lp.x - 5.0, lp.y - 2.0, tw + 12.0, 18.0), Color(0.02, 0.06, 0.09, 0.86))
+	draw_rect(Rect2(lp.x - 5.0, lp.y - 2.0, tw + 12.0, 18.0), Color(0.063, 0.051, 0.039, 0.86))
 	draw_rect(Rect2(lp.x - 5.0, lp.y - 2.0, tw + 12.0, 18.0), Color(mint, 0.35), false, 1.0)
 	draw_string(font, lp + Vector2(0.0, 12.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, HudFx.C_TEXT)

@@ -47,23 +47,23 @@
   "traits": {
     "quick_hands": {
       "title": "Ловкие руки",
-      "description": "Сноровистая работа: собирает добычу быстрее и строит чуть быстрее.",
-      "effects": {"gather_speed_mult": 1.15, "build_speed_mult": 1.05}
+      "description": "Сноровистая работа: собирает добычу быстрее и строит чуть быстрее. В бою +1 к меткости.",
+      "effects": {"gather_speed_mult": 1.15, "build_speed_mult": 1.05, "accuracy_add": 1}
     },
     "bad_back": {
       "title": "Слабая спина",
-      "description": "Тяжёлые мешки даются с трудом: переносит на 1 меньше и здоровье чуть слабее.",
-      "effects": {"carry_capacity_add": -1, "max_hp_add": -4}
+      "description": "Тяжёлые мешки даются с трудом: переносит на 1 меньше и здоровье чуть слабее. В бою −1 к уклонению.",
+      "effects": {"carry_capacity_add": -1, "max_hp_add": -4, "evasion_add": -1}
     },
     "hardy": {
       "title": "Крепкое здоровье",
-      "description": "Закалка в забое: +10 к максимальному здоровью.",
-      "effects": {"max_hp_add": 10}
+      "description": "Закалка в забое: +10 к максимальному здоровью и +1 к броне.",
+      "effects": {"max_hp_add": 10, "armor_add": 1}
     },
     "gloomy": {
       "title": "Угрюмый",
-      "description": "Редко улыбается: −8 к радости.",
-      "effects": {"joy_bonus": -8}
+      "description": "Редко улыбается: −8 к радости. Мрачность мешает в бою: −1 к уклонению.",
+      "effects": {"joy_bonus": -8, "evasion_add": -1}
     },
     "gourmand": {
       "title": "Гурман",
@@ -72,38 +72,38 @@
     },
     "strong_back": {
       "title": "Крепкая спина",
-      "description": "Переносит на 1 больше и работает чуть быстрее.",
-      "effects": {"carry_capacity_add": 1, "work_speed_mult": 1.05}
+      "description": "Переносит на 1 больше и работает чуть быстрее. Крепкая спина держит удар: +1 к броне.",
+      "effects": {"carry_capacity_add": 1, "work_speed_mult": 1.05, "armor_add": 1}
     },
     "bookworm": {
       "title": "Книжный червь",
-      "description": "Учёные изыскания идут быстрее (+20%), но физическая добыча даётся хуже (−8%).",
-      "effects": {"research_speed_mult": 1.2, "gather_speed_mult": 0.92}
+      "description": "Учёные изыскания идут быстрее (+20%), но физическая добыча даётся хуже (−8%). В бою −1 к меткости.",
+      "effects": {"research_speed_mult": 1.2, "gather_speed_mult": 0.92, "accuracy_add": -1}
     },
     "frail": {
       "title": "Хрупкое здоровье",
-      "description": "Здоровье слабее обычного: −10 к максимальному здоровью.",
-      "effects": {"max_hp_add": -10}
+      "description": "Здоровье слабее обычного: −10 к максимальному здоровью и −1 к уклонению.",
+      "effects": {"max_hp_add": -10, "evasion_add": -1}
     },
     "lone_wolf": {
       "title": "Нелюдим",
-      "description": "Не любит шумных компаний: −5 к радости, но привычен к одиночным вылазкам.",
-      "effects": {"joy_bonus": -5, "movement_speed_mult": 1.05}
+      "description": "Не любит шумных компаний: −5 к радости, но привычен к одиночным вылазкам. Одинокий стрелок: +1 к меткости.",
+      "effects": {"joy_bonus": -5, "movement_speed_mult": 1.05, "accuracy_add": 1}
     },
     "strong_lungs": {
       "title": "Выносливый",
-      "description": "Долгие переходы не проблема: +8% к скорости работы и +5% к скорости передвижения.",
-      "effects": {"work_speed_mult": 1.08, "movement_speed_mult": 1.05}
+      "description": "Долгие переходы не проблема: +8% к скорости работы и +5% к скорости передвижения. В бою +1 к уклонению.",
+      "effects": {"work_speed_mult": 1.08, "movement_speed_mult": 1.05, "evasion_add": 1}
     },
     "perfectionist": {
       "title": "Перфекционист",
-      "description": "Делает на совесть, но не любит спешку: −8% к скорости стройки, +6% к прочей работе.",
-      "effects": {"build_speed_mult": 0.92, "work_speed_mult": 1.06}
+      "description": "Делает на совесть, но не любит спешку: −8% к скорости стройки, +6% к прочей работе. Выверенный удар: +1 к меткости.",
+      "effects": {"build_speed_mult": 0.92, "work_speed_mult": 1.06, "accuracy_add": 1}
     },
     "diligent": {
       "title": "Усердный",
-      "description": "Работает с огоньком: +10% к скорости работы, но −4 к радости от переработок.",
-      "effects": {"work_speed_mult": 1.1, "joy_bonus": -4}
+      "description": "Работает с огоньком: +10% к скорости работы, но −4 к радости от переработок. В бою +5% к урону.",
+      "effects": {"work_speed_mult": 1.1, "joy_bonus": -4, "damage_mult": 1.05}
     }
   }
 }

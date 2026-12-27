@@ -49,25 +49,25 @@ func _paint() -> void:
 	var bg: Color = Color(1.0, 1.0, 1.0, 0.035)
 	var border: Color = Color(1.0, 1.0, 1.0, 0.06)
 	var fg: Color = HudFx.C_TEXT
-	var icol: Color = Color("#c9d8d4")
+	var icol: Color = Color("#c9bca4")
 	if accent:
 		bg = HudFx.C_TEAL
 		border = Color(1.0, 1.0, 1.0, 0.1)
-		fg = Color("#f2fffb")
-		icol = Color("#e7fff9")
+		fg = Color("#f4eedf")
+		icol = Color("#f0e7d2")
 		if hovered:
 			bg = HudFx.C_TEAL_HOT
 			border = Color(HudFx.C_MINT, 0.7)
 		if down:
-			bg = Color("#1e4b46")
+			bg = Color("#2b3322")
 	else:
 		if hovered:
-			bg = Color("#162d37")
+			bg = Color("#1a1510")
 			border = HudFx.C_BORDER_HOT
-			fg = Color("#f5fffc")
+			fg = Color("#f5efdf")
 			icol = HudFx.C_MINT
 		if down:
-			bg = Color("#1d404a")
+			bg = Color("#2a2219")
 			border = HudFx.C_MINT_DIM
 	if disabled:
 		bg = Color(1.0, 1.0, 1.0, 0.02)

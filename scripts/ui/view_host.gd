@@ -178,46 +178,62 @@ func open_game_menu() -> void:
 	_game_menu = Control.new()
 	_game_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_game_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	_game_menu.theme = UiTheme.menu_theme()
 	add_child(_game_menu)
 
 	var dim: ColorRect = ColorRect.new()
-	dim.color = Color(0.02, 0.03, 0.07, 0.62)
+	dim.color = Color(0.02, 0.016, 0.012, 0.58)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_game_menu.add_child(dim)
+	var veil: Control = UiTheme.backdrop("overlay")
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_game_menu.add_child(veil)
 
 	var center: CenterContainer = CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_game_menu.add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(360, 0)
+	panel.custom_minimum_size = Vector2(408, 0)
+	panel.add_theme_stylebox_override("panel", HudFx.shield_style(true, 22, 16, 24))
+	UiTheme.add_panel_frame(panel)
 	center.add_child(panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
+	col.add_theme_constant_override("separation", 8)
 	panel.add_child(col)
 
-	var title: Label = UiTheme.label("Меню игры", 28, UiTheme.TEXT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
+	var head: HBoxContainer = HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	col.add_child(head)
+	var crest: Control = UiTheme.crest(42.0)
+	crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(crest)
+	var hcol: VBoxContainer = VBoxContainer.new()
+	hcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hcol.add_theme_constant_override("separation", 0)
+	head.add_child(hcol)
+	hcol.add_child(UiTheme.heading("Меню игры", 26, UiTheme.IVORY, false))
+	hcol.add_child(UiTheme.tagline("Передышка · Хроники колонии", 13, Color("#cdbb94")))
+	col.add_child(UiTheme.divider(0, Color(0.784, 0.639, 0.353, 0.34)))
 
-	col.add_child(_menu_button("Продолжить", close_game_menu))
+	col.add_child(_menu_button("Продолжить", close_game_menu, "accent"))
 	col.add_child(_menu_button("Сохранить игру  ·  F5", func() -> void:
 		if _save_notice != null:
 			_save_notice.text = "Сохранение…"
 			_save_notice.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
-		save_requested.emit()))
+		save_requested.emit(), "outline"))
 	col.add_child(_menu_button("Сохранить и выйти", func() -> void:
 		if _save_notice != null:
 			_save_notice.text = "Сохранение…"
-		save_and_exit_requested.emit()))
-	col.add_child(_menu_button("Настройки", open_settings_overlay))
+		save_and_exit_requested.emit(), "outline"))
+	col.add_child(_menu_button("Настройки", open_settings_overlay, "outline"))
 	col.add_child(_menu_button("В главное меню", func() -> void:
 		close_game_menu()
-		menu_requested.emit()))
+		menu_requested.emit(), "outline"))
 	col.add_child(_menu_button("Выход из игры", func() -> void:
-		get_tree().quit()))
+		get_tree().quit(), "danger"))
 	_save_notice = UiTheme.label("", 12, HudFx.C_MINT)
 	_save_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_save_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -240,7 +256,7 @@ func show_toast(text_value: String, ok: bool = true, seconds: float = 2.6) -> vo
 		_toast = null
 	_toast = PanelContainer.new()
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_toast.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.025, 0.055, 0.072, 0.96), HudFx.C_BORDER_HOT if ok else UiTheme.WARN, 12, 16, 9, 10))
+	_toast.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.075, 0.06, 0.045, 0.97), UiTheme.ACCENT if ok else UiTheme.WARN, 8, 16, 9, 10))
 	add_child(_toast)
 	var lbl: Label = UiTheme.label(text_value, 13, HudFx.C_MINT if ok else UiTheme.WARN)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -258,10 +274,16 @@ func _process(_delta: float) -> void:
 		_toast_until = 0
 
 
-func _menu_button(text: String, handler: Callable) -> Button:
+func _menu_button(text: String, handler: Callable, kind: String = "outline") -> Button:
 	var b: Button = UiTheme.button(text, 44)
-	b.custom_minimum_size = Vector2(320, 44)
+	b.custom_minimum_size = Vector2(364, 44)
 	b.focus_mode = Control.FOCUS_NONE
+	if kind == "accent":
+		HudFx.accent_button(b, 15)
+	elif kind == "danger":
+		HudFx.danger_button(b, 14)
+	else:
+		HudFx.outline_button(b, 14)
 	b.pressed.connect(handler)
 	return b
 

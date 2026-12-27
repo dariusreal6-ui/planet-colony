@@ -35,11 +35,13 @@ func setup(p_data: GameData) -> void:
 	_sync_script = load(SYNC_PATH) as GDScript if ResourceLoader.exists(SYNC_PATH) else null
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	UiTheme.apply_menu_theme(self)
 	_build()
 	refresh()
 
 
 func _build() -> void:
+	UiTheme.add_backdrop(self, "screen")
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 56)
@@ -58,18 +60,9 @@ func _build() -> void:
 	tcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tcol.add_theme_constant_override("separation", 2)
 	head.add_child(tcol)
-	var title: Label = UiTheme.label("СИНХРОНИЗАЦИЯ СОХРАНЕНИЙ", 25, Color("#eaf6f1"))
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	title.add_theme_constant_override("shadow_offset_x", 1)
-	title.add_theme_constant_override("shadow_offset_y", 2)
-	var df: Font = UiTheme.display_font()
-	if df != null:
-		title.add_theme_font_override("font", df)
+	var title: Label = UiTheme.heading("СИНХРОНИЗАЦИЯ СОХРАНЕНИЙ", 25, UiTheme.IVORY)
 	tcol.add_child(title)
-	var sub: Label = UiTheme.label("Локальная синхронизация (папка) · без облака и аккаунта · файлы копируются между папкой сохранений и папкой синхронизации на этом компьютере или сетевом диске.", 12, Color("#d6e6e0"))
-	sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	sub.add_theme_constant_override("shadow_offset_x", 1)
-	sub.add_theme_constant_override("shadow_offset_y", 1)
+	var sub: Label = UiTheme.label("Локальная синхронизация (папка) · без облака и аккаунта · свитки копируются между папкой сохранений и папкой синхронизации на этом компьютере или сетевом диске.", 12, Color("#d3c4a4"))
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tcol.add_child(sub)
 	var back: Button = _btn("← Назад в меню", 176.0, false)
@@ -79,12 +72,13 @@ func _build() -> void:
 
 	# --- Статус.
 	var sp: PanelContainer = PanelContainer.new()
-	sp.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.028, 0.06, 0.078, 0.94), Color(0.545, 0.863, 0.796, 0.28), 15, 16, 11, 12))
+	sp.add_theme_stylebox_override("panel", HudFx.shield_style(false, 18, 12, 12))
 	root.add_child(sp)
 	var sc: VBoxContainer = VBoxContainer.new()
 	sc.add_theme_constant_override("separation", 5)
 	sp.add_child(sc)
-	sc.add_child(UiTheme.label("СОСТОЯНИЕ", 11, HudFx.C_MINT_DIM))
+	UiTheme.add_panel_frame(sp)
+	sc.add_child(UiTheme.section("СОСТОЯНИЕ"))
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 14)
@@ -108,12 +102,13 @@ func _build() -> void:
 
 	# --- Выбор папки синхронизации.
 	var pp: PanelContainer = PanelContainer.new()
-	pp.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.028, 0.06, 0.078, 0.94), Color(1, 1, 1, 0.10), 15, 16, 10, 12))
+	pp.add_theme_stylebox_override("panel", HudFx.shield_style(false, 18, 11, 12))
 	root.add_child(pp)
 	var pc: VBoxContainer = VBoxContainer.new()
 	pc.add_theme_constant_override("separation", 5)
 	pp.add_child(pc)
-	pc.add_child(UiTheme.label("ПАПКА СИНХРОНИЗАЦИИ (необязательно менять)", 11, HudFx.C_MINT_DIM))
+	UiTheme.add_panel_frame(pp)
+	pc.add_child(UiTheme.section("ПАПКА СИНХРОНИЗАЦИИ (необязательно менять)"))
 	var prow: HBoxContainer = HBoxContainer.new()
 	prow.add_theme_constant_override("separation", 8)
 	pc.add_child(prow)
@@ -122,6 +117,7 @@ func _build() -> void:
 	_path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_path_edit.placeholder_text = "user://saves_sync"
 	_path_edit.add_theme_font_size_override("font_size", 13)
+	_path_edit.add_theme_font_override("font", UiTheme.ui_font(500))
 	prow.add_child(_path_edit)
 	_apply_btn = _btn("Применить папку", 150.0, false)
 	_apply_btn.tooltip_text = "Сохранить путь папки синхронизации в user://sync.cfg (SyncService.set_sync_dir)"
@@ -131,7 +127,7 @@ func _build() -> void:
 	_reset_btn.tooltip_text = "Вернуть папку синхронизации по умолчанию (user://saves_sync)"
 	_reset_btn.pressed.connect(_on_reset_dir)
 	prow.add_child(_reset_btn)
-	var phint: Label = UiTheme.label("Путь можно изменить на папку этой же машины или сетевой диск (например, C:/Users/…/Sync/PlanetColony). Это не облако: ничего не отправляется в интернет.", 11, HudFx.C_DIM)
+	var phint: Label = UiTheme.label("Путь можно указать на папку этой же машины или сетевой диск (например, C:/Users/…/Sync/PlanetColony). Это не облако: ничего не отправляется в интернет.", 11, HudFx.C_DIM)
 	phint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pc.add_child(phint)
 
@@ -154,12 +150,13 @@ func _build() -> void:
 
 	var rp: PanelContainer = PanelContainer.new()
 	rp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rp.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0d1c25"), Color(1, 1, 1, 0.08), 14, 14, 10, 12))
+	rp.add_theme_stylebox_override("panel", HudFx.shield_style(false, 18, 12, 12))
 	root.add_child(rp)
 	var rc: VBoxContainer = VBoxContainer.new()
 	rc.add_theme_constant_override("separation", 5)
 	rp.add_child(rc)
-	rc.add_child(UiTheme.label("РЕЗУЛЬТАТ ПОСЛЕДНЕЙ СИНХРОНИЗАЦИИ", 11, HudFx.C_MINT_DIM))
+	UiTheme.add_panel_frame(rp)
+	rc.add_child(UiTheme.section("РЕЗУЛЬТАТ ПОСЛЕДНЕЙ СИНХРОНИЗАЦИИ"))
 	_result = UiTheme.label("Синхронизация ещё не запускалась в этой сессии. Нажмите «Синхронизировать сейчас».", 13, HudFx.C_TEXT)
 	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rc.add_child(_result)
@@ -170,7 +167,7 @@ func _build() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rc.add_child(note)
 
-	var hint: Label = UiTheme.label("Esc — назад · настройка папки хранится в user://sync.cfg", 11, Color("#cfe0da"))
+	var hint: Label = UiTheme.label("Esc — назад · настройка папки хранится в user://sync.cfg", 11, Color("#bfae8b"))
 	hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
 	hint.add_theme_constant_override("shadow_offset_x", 1)
 	hint.add_theme_constant_override("shadow_offset_y", 1)

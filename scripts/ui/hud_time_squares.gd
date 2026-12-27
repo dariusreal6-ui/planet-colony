@@ -190,16 +190,16 @@ func _draw() -> void:
 		var kind: String = KINDS[i]
 		var r: Rect2 = _rects[i]
 		var hovered: bool = i == _hover
-		var bg: Color = Color("#11222b")
+		var bg: Color = Color("#14110d")
 		var border: Color = Color(1.0, 1.0, 1.0, 0.08)
 		if kind == "pause" and paused:
 			bg = HudFx.C_RED
-			border = Color("#e68980")
+			border = Color("#d98f7a")
 		elif kind != "pause" and kind != "date" and not paused and is_equal_approx(speed, float(SPEEDS[kind])):
-			bg = Color("#2f7a5d")
-			border = Color("#66c798")
+			bg = Color("#5e6b3f")
+			border = Color("#a7b57a")
 		elif hovered:
-			bg = Color("#1b333d")
+			bg = Color("#2a2219")
 			border = Color(HudFx.C_MINT, 0.45)
 		if hovered and not (kind == "pause" and paused):
 			bg = bg.lightened(0.08)
@@ -219,8 +219,8 @@ func _draw() -> void:
 					])
 					draw_colored_polygon(tri, Color("#fff7f4"))
 				else:
-					draw_rect(Rect2(c + Vector2(-5.5, -6.5), Vector2(3.6, 13.0)), Color("#dbe7e2"))
-					draw_rect(Rect2(c + Vector2(1.9, -6.5), Vector2(3.6, 13.0)), Color("#dbe7e2"))
+					draw_rect(Rect2(c + Vector2(-5.5, -6.5), Vector2(3.6, 13.0)), Color("#d8ccb4"))
+					draw_rect(Rect2(c + Vector2(1.9, -6.5), Vector2(3.6, 13.0)), Color("#d8ccb4"))
 			"x1", "x2", "x4":
 				var active: bool = not paused and is_equal_approx(speed, float(SPEEDS[kind]))
 				var fg: Color = Color("#f4fffa") if active else HudFx.C_DIM
@@ -230,7 +230,7 @@ func _draw() -> void:
 				draw_string(font, Vector2(c.x - tw * 0.5, c.y + 4.5), kind, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, fg)
 			"date":
 				# Векторная иконка календаря + число дня.
-				var icol: Color = HudFx.C_MINT if hovered else Color("#cfdedb")
+				var icol: Color = HudFx.C_MINT if hovered else Color("#c9bca4")
 				var ic: Vector2 = Vector2(r.position.x + 14.0, c.y)
 				draw_rect(Rect2(ic + Vector2(-6.0, -5.5), Vector2(12.0, 11.5)), icol, false, 1.4)
 				draw_line(ic + Vector2(-6.0, -2.0), ic + Vector2(6.0, -2.0), icol, 1.2)
@@ -241,7 +241,7 @@ func _draw() -> void:
 				if session != null and data != null and session.world != null:
 					var cal: Dictionary = GameCalendar.info(data, session.world.planet.seed_value if session.world.planet != null else 0, session.world.tick)
 					day_text = str(int(cal.get("day", 1)))
-				draw_string(font, Vector2(r.position.x + 27.0, c.y + 4.5), day_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HudFx.C_TEXT if hovered else Color("#cfdedb"))
+				draw_string(font, Vector2(r.position.x + 27.0, c.y + 4.5), day_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HudFx.C_TEXT if hovered else Color("#c9bca4"))
 	# Тонкий разделитель между скоростями и календарём.
 	if _rects.size() == KINDS.size():
 		var dx: float = _rects[4].position.x - 4.5

@@ -67,6 +67,17 @@ const TRAVEL: String = "travel"
 const DISMANTLE_BUILDING: String = "dismantle_building"
 ## Этап R2: перенести своё готовое здание на свободную клетку (без потери типа/рецепта/прогресса).
 const MOVE_BUILDING: String = "move_building"
+## v16: отряды (2..10 юнитов одного владельца в одном секторе).
+## FORM_SQUAD — собрать/переформировать отряд из unit_ids; DISBAND_SQUAD — распустить;
+## SQUAD_MOVE / SQUAD_ATTACK_MOVE / SQUAD_ATTACK / SQUAD_STOP / SQUAD_HOLD — приказы отряду
+## (params["squad_id"]; у атаки — params["target_unit_id"] и/или target_cell).
+const FORM_SQUAD: String = "form_squad"
+const DISBAND_SQUAD: String = "disband_squad"
+const SQUAD_MOVE: String = "squad_move"
+const SQUAD_ATTACK_MOVE: String = "squad_attack_move"
+const SQUAD_ATTACK: String = "squad_attack"
+const SQUAD_STOP: String = "squad_stop"
+const SQUAD_HOLD: String = "squad_hold"
 
 ## Типы целей команды (target_type) для проверки авторитета (раздел 2.3).
 const TARGET_UNIT: String = "unit"
@@ -285,6 +296,87 @@ static func make_move_building(player_id: int, building_id: int, cell: Vector2i)
 	c.target_type = TARGET_BUILDING
 	c.target_cell = cell
 	c.params["building_id"] = building_id
+	return c
+
+
+# ---------------------------------------------------------------- v16: отряды
+
+## Собрать отряд из 2..10 своих живых юнитов одного сектора (желательно одной клетки).
+## name — необязательное имя отряда. Результат: {ok, squad_id, ...}.
+static func make_form_squad(player_id: int, units: Array, name: String = "") -> Command:
+	var c: Command = Command.new()
+	c.type = FORM_SQUAD
+	c.player = player_id
+	c.unit_ids = _to_ids(units)
+	c.params["name"] = name
+	return c
+
+
+## Распустить свой отряд squad_id (участники остаются соло, их приказы не меняются).
+static func make_disband_squad(player_id: int, squad_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = DISBAND_SQUAD
+	c.player = player_id
+	c.target_id = squad_id
+	c.params["squad_id"] = squad_id
+	return c
+
+
+## Приказ отряду идти в клетку cell (append=true — поставить в очередь каждому участнику).
+static func make_squad_move(player_id: int, squad_id: int, cell: Vector2i, append: bool = false) -> Command:
+	var c: Command = Command.new()
+	c.type = SQUAD_MOVE
+	c.player = player_id
+	c.target_cell = cell
+	c.target_id = squad_id
+	c.params["squad_id"] = squad_id
+	if append:
+		c.params["append"] = true
+	return c
+
+
+## Атака-марш отряда: все участники идут к клетке cell и атакуют встреченных врагов.
+static func make_squad_attack_move(player_id: int, squad_id: int, cell: Vector2i) -> Command:
+	var c: Command = Command.new()
+	c.type = SQUAD_ATTACK_MOVE
+	c.player = player_id
+	c.target_cell = cell
+	c.target_id = squad_id
+	c.params["squad_id"] = squad_id
+	return c
+
+
+## Атака отрядом. target_unit_id > 0 — конкретный враг (все участники получают ORDER_ATTACK;
+## его отряд/соседи становятся второй стороной дуэли). target_unit_id == 0 и cell задана —
+## атаковать ближайшего врага в клетке/рядом, иначе attack-move к клетке.
+static func make_squad_attack(player_id: int, squad_id: int, target_unit_id: int = 0, cell: Vector2i = Vector2i(-1, -1)) -> Command:
+	var c: Command = Command.new()
+	c.type = SQUAD_ATTACK
+	c.player = player_id
+	c.target_id = target_unit_id
+	c.target_cell = cell
+	c.params["squad_id"] = squad_id
+	c.params["target_unit_id"] = target_unit_id
+	return c
+
+
+## Остановить отряд: все участники получают STOP (очистка приказов и пути).
+static func make_squad_stop(player_id: int, squad_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = SQUAD_STOP
+	c.player = player_id
+	c.target_id = squad_id
+	c.params["squad_id"] = squad_id
+	return c
+
+
+## Удержание позиции отрядом: все участники получают ORDER_HOLD.
+static func make_squad_hold(player_id: int, squad_id: int) -> Command:
+	var c: Command = Command.new()
+	c.type = SQUAD_HOLD
+	c.player = player_id
+	c.target_id = squad_id
+	c.params["squad_id"] = squad_id
 	return c
 
 

@@ -8,6 +8,7 @@ extends Control
 signal back_pressed
 signal saved
 
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const SLIDER_STEP: float = 0.01
 const UI_SCALE_STEP: float = 0.05
 
@@ -48,6 +49,8 @@ func setup(p_settings: GameSettings, p_data: GameData) -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiTheme.apply_menu_theme(self)
+	UiTheme.add_backdrop(self, "screen")
 	if settings == null:
 		settings = GameSettings.new()
 	if data == null:
@@ -58,20 +61,33 @@ func _ready() -> void:
 	add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(640, 0)
+	panel.custom_minimum_size = Vector2(700, 0)
+	panel.add_theme_stylebox_override("panel", HudFx.shield_style(true, 26, 18, 24))
+	UiTheme.add_panel_frame(panel)
 	center.add_child(panel)
 
 	var outer: VBoxContainer = VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 10)
 	panel.add_child(outer)
 
-	var title: Label = UiTheme.label("Настройки", 32, UiTheme.TEXT)
-	outer.add_child(title)
+	var head: HBoxContainer = HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	outer.add_child(head)
+	var crest: Control = UiTheme.crest(42.0)
+	crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(crest)
+	var hcol: VBoxContainer = VBoxContainer.new()
+	hcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hcol.add_theme_constant_override("separation", 0)
+	head.add_child(hcol)
+	hcol.add_child(UiTheme.heading("Настройки", 31, UiTheme.IVORY, false))
+	hcol.add_child(UiTheme.tagline("Свиток уклада · Хроники колонии", 13, Color("#cdbb94")))
+	outer.add_child(UiTheme.divider(0, Color(0.784, 0.639, 0.353, 0.34)))
 
 	# Прокрутка: с настройками клавиш экран не влезает в небольшие окна —
 	# теперь содержимое прокручивается, а кнопки всегда видны внизу.
 	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(576, 430)
+	scroll.custom_minimum_size = Vector2(636, 388)
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -209,6 +225,7 @@ func _ready() -> void:
 	key_buttons.alignment = BoxContainer.ALIGNMENT_END
 	var reset_btn: Button = UiTheme.button("Сбросить клавиши", 38)
 	reset_btn.custom_minimum_size = Vector2(220, 38)
+	HudFx.outline_button(reset_btn, 13)
 	reset_btn.pressed.connect(_on_reset_keys_pressed)
 	key_buttons.add_child(reset_btn)
 	root.add_child(key_buttons)
@@ -225,22 +242,25 @@ func _ready() -> void:
 	var apply_btn: Button = UiTheme.button("Применить", 44)
 	apply_btn.custom_minimum_size = Vector2(160, 44)
 	apply_btn.focus_mode = Control.FOCUS_NONE
+	HudFx.outline_button(apply_btn, 15)
 	apply_btn.pressed.connect(_on_apply_pressed)
 	buttons.add_child(apply_btn)
 
 	var save_btn: Button = UiTheme.button("Сохранить", 44)
 	save_btn.custom_minimum_size = Vector2(180, 44)
+	HudFx.accent_button(save_btn, 15)
 	save_btn.pressed.connect(_on_save_pressed)
 	buttons.add_child(save_btn)
 
 	var back_btn: Button = UiTheme.button("Назад", 44)
 	back_btn.custom_minimum_size = Vector2(160, 44)
+	HudFx.outline_button(back_btn, 15)
 	back_btn.pressed.connect(func() -> void: back_pressed.emit())
 	buttons.add_child(back_btn)
 
 
 func _section(text: String) -> Label:
-	var l: Label = UiTheme.label(text, 18, UiTheme.ACCENT)
+	var l: Label = UiTheme.heading(text, 18, UiTheme.ACCENT, false)
 	return l
 
 

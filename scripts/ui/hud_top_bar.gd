@@ -100,7 +100,7 @@ func _build() -> void:
 	left_card.offset_top = 9.0
 	left_card.offset_bottom = 47.0
 	left_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left_card.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.94), HudFx.C_BORDER, 11, 10, 5, 8))
+	left_card.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.063, 0.051, 0.039, 0.94), HudFx.C_BORDER, 11, 10, 5, 8))
 	host.add_child(left_card)
 
 	var date_col: VBoxContainer = VBoxContainer.new()

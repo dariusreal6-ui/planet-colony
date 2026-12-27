@@ -28,11 +28,13 @@ func setup(p_data: GameData) -> void:
 	_save_script = load(SAVE_PATH) as GDScript if ResourceLoader.exists(SAVE_PATH) else null
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	UiTheme.apply_menu_theme(self)
 	_build()
 	refresh()
 
 
 func _build() -> void:
+	UiTheme.add_backdrop(self, "screen")
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 48)
@@ -51,18 +53,9 @@ func _build() -> void:
 	tcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tcol.add_theme_constant_override("separation", 2)
 	head.add_child(tcol)
-	var title: Label = UiTheme.label("ЗАГРУЗИТЬ ИГРУ", 26, Color("#eaf6f1"))
-	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	title.add_theme_constant_override("shadow_offset_x", 1)
-	title.add_theme_constant_override("shadow_offset_y", 2)
-	var df: Font = UiTheme.display_font()
-	if df != null:
-		title.add_theme_font_override("font", df)
+	var title: Label = UiTheme.heading("ЗАГРУЗИТЬ ИГРУ", 26, UiTheme.IVORY)
 	tcol.add_child(title)
-	var sub: Label = UiTheme.label("Сохранения колонии на этом компьютере. Новая игра сохраняется автоматически под выбранным именем.", 13, Color("#d6e6e0"))
-	sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	sub.add_theme_constant_override("shadow_offset_x", 1)
-	sub.add_theme_constant_override("shadow_offset_y", 1)
+	var sub: Label = UiTheme.label("Свитки минувших походов. Сохранения колонии на этом компьютере; новая игра сохраняется автоматически под выбранным именем.", 13, Color("#d3c4a4"))
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tcol.add_child(sub)
 	_count_label = UiTheme.label("", 12, HudFx.C_MINT)
@@ -75,12 +68,13 @@ func _build() -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.028, 0.06, 0.078, 0.94), Color(0.545, 0.863, 0.796, 0.28), 16, 14, 12, 14))
+	panel.add_theme_stylebox_override("panel", HudFx.shield_style(false, 16, 13, 14))
 	root.add_child(panel)
 	var holder: Control = Control.new()
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(holder)
+	UiTheme.add_panel_frame(panel)
 
 	_scroll = ScrollContainer.new()
 	_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -98,10 +92,13 @@ func _build() -> void:
 	_empty_box.add_theme_constant_override("separation", 8)
 	_empty_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(_empty_box)
+	var ecrest: Control = UiTheme.crest(58.0)
+	ecrest.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_empty_box.add_child(ecrest)
 	var etitle: Label = UiTheme.label("Сохранений пока нет", 22, HudFx.C_TEXT)
 	etitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_box.add_child(etitle)
-	var ehint: Label = UiTheme.label("Начните новую игру — она автоматически сохранится под выбранным именем.\nСюда же попадут сохранения из локальной синхронизации.", 13, HudFx.C_DIM)
+	var ehint: Label = UiTheme.label("Начните новый поход — летопись сохранится под выбранным именем.\nСюда же попадут свитки из локальной синхронизации.", 13, HudFx.C_DIM)
 	ehint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ehint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_empty_box.add_child(ehint)
@@ -111,7 +108,7 @@ func _build() -> void:
 	_notice.custom_minimum_size = Vector2(0, 18)
 	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_notice)
-	var hint: Label = UiTheme.label("ЛКМ — выбрать сохранение · «Удалить» требует второго клика-подтверждения · Esc — назад", 11, Color("#cfe0da"))
+	var hint: Label = UiTheme.label("ЛКМ — выбрать свиток · «Удалить» требует второго клика-подтверждения · Esc — назад", 11, Color("#bfae8b"))
 	hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
 	hint.add_theme_constant_override("shadow_offset_x", 1)
 	hint.add_theme_constant_override("shadow_offset_y", 1)
@@ -163,9 +160,10 @@ func _add_row(s: Dictionary) -> void:
 	var name_text: String = String(s.get("name", s.get("save_name", "—")))
 	var row: PanelContainer = PanelContainer.new()
 	row.custom_minimum_size = Vector2(0, 78)
-	row.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0d1c25"), Color(1, 1, 1, 0.08), 11, 12, 7, 8))
+	row.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.085, 0.067, 0.05, 0.96), Color(0.784, 0.639, 0.353, 0.24), 8, 12, 7, 7))
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	_list_box.add_child(row)
+	HudFx.wire_panel(row, Color(1.06, 1.04, 0.98, 1.0))
 	var hb: HBoxContainer = HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 12)
 	row.add_child(hb)
@@ -190,14 +188,14 @@ func _add_row(s: Dictionary) -> void:
 		var cols: Variant = meta.get("colonists", null)
 		if cols is Array:
 			players = (cols as Array).size()
-	var line1: String = "Seed %s · Карта: %s · Сохранено: %s" % [str(s.get("seed", "—")), str(s.get("map_size", "%s секторов" % str(s.get("sector_count", "—")))), str(s.get("saved_at_text", s.get("date", "—")))]
-	var tick_text: String = "Тик %s" % str(s.get("tick", "—"))
+	var line1: String = "Зерно %s · Карта: %s · Сохранено: %s" % [str(s.get("seed", "—")), str(s.get("map_size", "%s секторов" % str(s.get("sector_count", "—")))), str(s.get("saved_at_text", s.get("date", "—")))]
+	var tick_text: String = "Ход %s" % str(s.get("tick", "—"))
 	var line2: String = "Колонисты: %d · %s" % [players, tick_text]
 	if s.has("playtime_seconds"):
 		var sec: int = int(s.get("playtime_seconds", 0))
 		if sec > 0:
 			line2 += " · в игре %d мин" % maxi(1, roundi(float(sec) / 60.0))
-	var l1: Label = UiTheme.label(line1, 12, Color("#c6d6d1"))
+	var l1: Label = UiTheme.label(line1, 12, Color("#c9bca0"))
 	l1.clip_text = true
 	info.add_child(l1)
 	var l2: Label = UiTheme.label(line2, 11, HudFx.C_DIM)
@@ -210,6 +208,7 @@ func _add_row(s: Dictionary) -> void:
 	var del_btn: Button = _btn("Удалить", 96.0, false)
 	del_btn.tooltip_text = "Удалить сохранение (потребуется подтверждение)"
 	del_btn.pressed.connect(_on_delete_pressed.bind(name_text))
+	HudFx.danger_button(del_btn, 13)
 	hb.add_child(del_btn)
 	_rows[name_text] = {"row": row, "load": load_btn, "delete": del_btn}
 
@@ -264,11 +263,17 @@ class _SaveBadge:
 	extends Control
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
-		draw_circle(c, 20.0, Color(0.08, 0.17, 0.2, 0.95))
-		draw_arc(c, 20.0, 0.0, TAU, 28, Color(0.545, 0.863, 0.796, 0.35), 1.4, true)
-		var r: Rect2 = Rect2(c + Vector2(-10, -10), Vector2(20, 20))
-		draw_rect(r, Color("#cfe0da"))
-		draw_rect(Rect2(r.position + Vector2(3, 2), Vector2(9, 6)), Color("#34505c"))
-		draw_rect(Rect2(r.position + Vector2(11, 2), Vector2(5, 6)), Color("#8bdbca"))
-		draw_rect(Rect2(r.position + Vector2(4, 12), Vector2(12, 6)), Color("#f4fbf8"))
-		draw_line(r.position + Vector2(5, 15), r.position + Vector2(14, 15), Color("#5d7b85"), 1.2)
+		# Восковая печать с гербом-свитком.
+		draw_circle(c + Vector2(0, 2), 20.0, Color(0, 0, 0, 0.45))
+		draw_circle(c, 19.0, Color("#2a1d15"))
+		draw_circle(c, 17.0, Color("#7a2a21"))
+		draw_arc(c, 17.0, 0.0, TAU, 28, Color(0.886, 0.765, 0.478, 0.85), 1.5, true)
+		draw_arc(c, 13.2, 0.0, TAU, 24, Color(0.784, 0.639, 0.353, 0.38), 1.0, true)
+		# Свиток пергамента.
+		var r: Rect2 = Rect2(c + Vector2(-8, -9), Vector2(16, 18))
+		draw_rect(Rect2(r.position + Vector2(1.4, 1.4), r.size), Color(0, 0, 0, 0.4))
+		draw_rect(r, Color("#d8c7a2"))
+		draw_rect(r, Color("#5e4a2c"), false, 1.2)
+		for i: int in range(3):
+			draw_line(r.position + Vector2(3, 5 + i * 4), r.position + Vector2(13, 5 + i * 4), Color("#5e4a2c"), 1.4, true)
+		draw_line(r.position + Vector2(5, 15), r.position + Vector2(11, 15), Color("#8f2f25"), 1.6, true)

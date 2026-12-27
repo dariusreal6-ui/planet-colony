@@ -37,7 +37,7 @@ var _handle_hover: bool = false
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = MIN_SIZE
-	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.96), HudFx.C_BORDER, 13, 9, 7, 12))
+	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.063, 0.051, 0.039, 0.96), HudFx.C_BORDER, 13, 9, 7, 12))
 
 	_root = Control.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE

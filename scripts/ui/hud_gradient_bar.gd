@@ -1,9 +1,9 @@
 extends Control
-## Полоса-градиент для «Радости»: слева красный (#e05a4f) → оранжевый (#e69a3a)
-## → зелёный (#58b96a) по всей ширине; заполнение показывает процент (слева направо).
+## Полоса-градиент для «Радости»: слева красный (#b8432f) → оранжевый (#e69a3a)
+## → зелёный (#8a9a5c) по всей ширине; заполнение показывает процент (слева направо).
 ## Рисуется кодом, без фона/картинок. value в [0, 1]; 100% = счастлив.
 
-const STOPS: Array[Color] = [Color("#e05a4f"), Color("#e69a3a"), Color("#58b96a")]
+const STOPS: Array[Color] = [Color("#b8432f"), Color("#e69a3a"), Color("#8a9a5c")]
 
 var value: float = 0.5:
 	set(v):
@@ -11,7 +11,7 @@ var value: float = 0.5:
 		queue_redraw()
 ## Цвета градиента по всей ширине: здоровье (зелёный), голод (коричневый),
 ## радость (красный → оранжевый → зелёный). По умолчанию — радость.
-var stops: Array = [Color("#e05a4f"), Color("#e69a3a"), Color("#58b96a")]
+var stops: Array = [Color("#b8432f"), Color("#e69a3a"), Color("#8a9a5c")]
 
 
 func _ready() -> void:
@@ -36,7 +36,7 @@ func _draw() -> void:
 		return
 	# Тёмная подложка-трек со скруглением.
 	var track: StyleBoxFlat = StyleBoxFlat.new()
-	track.bg_color = Color("#07131b")
+	track.bg_color = Color("#0b0907")
 	track.border_color = Color(1.0, 1.0, 1.0, 0.08)
 	track.set_border_width_all(1)
 	track.set_corner_radius_all(5)

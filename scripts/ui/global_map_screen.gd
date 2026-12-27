@@ -456,7 +456,7 @@ func _draw_map() -> void:
 
 		# --- Затемнение неразведанного (туман) ---
 		if not known:
-			gs.draw_colored_polygon(pts, Color(0.02, 0.03, 0.07, 0.62))
+			gs.draw_colored_polygon(pts, Color(0.043, 0.035, 0.027, 0.62))
 
 		# --- Граница фракции владельца (цвет из factions.json) ---
 		if sec.owner != 0:
@@ -474,7 +474,7 @@ func _draw_map() -> void:
 			gs.draw_texture_rect(mk, Rect2(center - Vector2(18, 18), Vector2(36, 36)), false)
 			gs.draw_string(font, Vector2(center.x - 110.0, center.y + maxf(46.0, s * 0.68)),
 				colony.name if colony.name != "" else "Поселение %d" % colony.id, HORIZONTAL_ALIGNMENT_CENTER,
-				220.0, 13, Color("#ffe8a3"))
+				220.0, 13, Color("#f0dca8"))
 		# --- Этап D: на гексе видны колонисты (цветные точки фракций) и постройки (квадраты) ---
 		if known:
 			_draw_sector_occupants(gs, center, sec, w, colony)
@@ -577,10 +577,10 @@ func _draw_sector_occupants(gs: Control, center: Vector2, sec: Sector, w: WorldS
 		gs.draw_arc(Vector2(cursor + 2.5, y + 9.0), 3.4, 0.0, TAU, 12, Color(1, 1, 1, 0.55), 1.0, true)
 		cursor += dot_w
 	for j: int in range(shown_b):
-		gs.draw_rect(Rect2(cursor + 1.0, y + 5.5, 6.5, 7.0), Color("#ffd98a"))
+		gs.draw_rect(Rect2(cursor + 1.0, y + 5.5, 6.5, 7.0), Color("#e3c37a"))
 		cursor += sq_w
 	for k: int in range(shown_s):
-		gs.draw_rect(Rect2(cursor + 1.0, y + 5.5, 6.5, 7.0), Color("#8d98a8"))
+		gs.draw_rect(Rect2(cursor + 1.0, y + 5.5, 6.5, 7.0), Color("#b6a98d"))
 		cursor += sq_w
 	if extra > 0:
 		gs.draw_string(ThemeDB.fallback_font, Vector2(cursor - 1.0, y + 13.0), "+%d" % extra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiTheme.TEXT)

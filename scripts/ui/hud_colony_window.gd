@@ -16,10 +16,10 @@ const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
 const GradientBar = preload("res://scripts/ui/hud_gradient_bar.gd")
 const ColonistPortrait = preload("res://scripts/ui/colonist_portrait.gd")
 
-const CYAN_STOPS: Array = [Color("#2f9fe6"), Color("#93e7ff")]
-const GREEN_STOPS: Array = [Color("#2c9a59"), Color("#8ff0a8")]
-const BLUE_STOPS: Array = [Color("#4f7fd8"), Color("#9fd0ff")]
-const MINT_STOPS: Array = [Color("#2f8f5c"), Color("#a4efb5")]
+const CYAN_STOPS: Array = [Color("#c8a35a"), Color("#d9c08a")]
+const GREEN_STOPS: Array = [Color("#5e6b3f"), Color("#a7b57a")]
+const BLUE_STOPS: Array = [Color("#9a7a3f"), Color("#c8b88f")]
+const MINT_STOPS: Array = [Color("#5e6b3f"), Color("#b8c48a")]
 const WORK_KINDS: Array = ["build", "mine", "produce", "haul", "sleep", "gather", "rest"]
 
 var screen = null
@@ -30,6 +30,7 @@ var _tab: String = "buildings"
 var _panel: PanelContainer = null
 var _tabs: Dictionary = {}
 var _selected_label: Label = null
+var _sector_label: Label = null
 var _notice: Label = null
 var _buildings_scroll: ScrollContainer = null
 var _buildings_list: VBoxContainer = null
@@ -78,7 +79,7 @@ func close() -> void:
 
 func _build() -> void:
 	var dim: ColorRect = ColorRect.new()
-	dim.color = Color(0.01, 0.02, 0.04, 0.66)
+	dim.color = Color(0.043, 0.035, 0.027, 0.66)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -93,7 +94,7 @@ func _build() -> void:
 	_panel.offset_top = -280.0
 	_panel.offset_bottom = 280.0
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.032, 0.064, 0.086, 0.99), HudFx.C_BORDER_HOT, 16, 18, 12, 16))
+	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.078, 0.063, 0.047, 0.99), HudFx.C_BORDER_HOT, 16, 18, 12, 16))
 	add_child(_panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -120,6 +121,11 @@ func _build() -> void:
 	_selected_label = UiTheme.label("Выбрано: 0", 12, HudFx.C_MINT)
 	_selected_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_selected_label)
+	# v16: лимит 200 на владельца в секторе (10 на клетку) — счётчик в шапке окна.
+	_sector_label = UiTheme.label("", 12, HudFx.C_DIM)
+	_sector_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sector_label.tooltip_text = "Лимит: 10 юнитов на клетку, 200 юнитов владельца в секторе."
+	head.add_child(_sector_label)
 	var close_btn: Button = Button.new()
 	close_btn.text = "×"
 	close_btn.tooltip_text = "Закрыть окно [Esc]"
@@ -334,6 +340,18 @@ func refresh() -> void:
 	if not visible or session == null or data == null:
 		return
 	var world: WorldState = session.world
+	if _sector_label != null:
+		var sec_limit: int = 200
+		if world.has_method("max_units_per_sector"):
+			sec_limit = int(world.call("max_units_per_sector", data))
+		var sec_units: int = 0
+		if world.has_method("owner_units_in_sector"):
+			sec_units = int(world.call("owner_units_in_sector", player_id, screen.sector_id))
+		else:
+			for uu: Unit in world.units_in_sector(screen.sector_id, player_id):
+				if uu != null and not uu.is_dead():
+					sec_units += 1
+		_sector_label.text = "Колонистов в секторе: %d / %d" % [sec_units, sec_limit]
 	var colony: Colony = _colony(world)
 	var sel_n: int = 0
 	if screen != null and screen.selection != null:
@@ -450,7 +468,7 @@ func _mini(text_value: String, width: float, tip: String = "") -> Button:
 
 
 func _row_style() -> StyleBoxFlat:
-	return HudFx.panel_style(Color("#0d1c25"), Color(1, 1, 1, 0.08), 10, 9, 6, 8)
+	return HudFx.panel_style(Color("#1a1510"), Color(1, 1, 1, 0.08), 10, 9, 6, 8)
 
 
 func _rebuild_buildings(buildings: Array[Building], colony: Colony, world: WorldState) -> void:
@@ -572,7 +590,7 @@ func _rebuild_colonists(units: Array[Unit]) -> void:
 		bg.position = Vector2.ZERO
 		bg.size = Vector2(42, 46)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bg.add_theme_stylebox_override("panel", UiTheme.box(Color("#0d1a23"), Color("#263b46"), 8))
+		bg.add_theme_stylebox_override("panel", UiTheme.box(Color("#100d0a"), Color("#263b46"), 8))
 		ph.add_child(bg)
 		var portrait: Control = ColonistPortrait.new()
 		portrait.custom_minimum_size = Vector2(78, 88)

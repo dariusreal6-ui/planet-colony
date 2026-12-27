@@ -26,10 +26,10 @@ const ROLE_FALLBACK: Dictionary = {
 	"house": "Жилец", "farm": "Фермер", "workshop": "Ремесленник",
 	"research_center": "Учёный", "mine": "Шахтёр",
 }
-const CYAN_STOPS: Array = [Color("#2f9fe6"), Color("#93e7ff")]
-const GREEN_STOPS: Array = [Color("#2c9a59"), Color("#8ff0a8")]
-const BLUE_STOPS: Array = [Color("#4f7fd8"), Color("#9fd0ff")]
-const MINT_STOPS: Array = [Color("#2f8f5c"), Color("#a4efb5")]
+const CYAN_STOPS: Array = [Color("#c8a35a"), Color("#d9c08a")]
+const GREEN_STOPS: Array = [Color("#5e6b3f"), Color("#a7b57a")]
+const BLUE_STOPS: Array = [Color("#9a7a3f"), Color("#c8b88f")]
+const MINT_STOPS: Array = [Color("#5e6b3f"), Color("#b8c48a")]
 const SHORT_RES: Dictionary = {
 	"wood": "дерево", "planks": "доски", "iron": "железо", "iron_ingot": "слитки", "metal": "металлы",
 	"coal": "уголь", "gold": "золото", "food": "еда", "berries": "ягоды", "meat": "мясо", "hides": "шкуры",
@@ -96,7 +96,7 @@ func setup(p_session: GameSession, p_data: GameData, p_player: int = 1) -> void:
 	anchor_bottom = 0.0
 	custom_minimum_size = Vector2(CARD_W, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.032, 0.065, 0.088, 0.985), HudFx.C_BORDER_HOT, 14, 12, 10, 14))
+	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.078, 0.063, 0.047, 0.985), HudFx.C_BORDER_HOT, 14, 12, 10, 14))
 	visible = false
 	_build()
 
@@ -250,7 +250,7 @@ func _build() -> void:
 
 	_context_menu = PopupMenu.new()
 	_context_menu.add_theme_font_size_override("font_size", 12)
-	_context_menu.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0e1c25"), HudFx.C_BORDER, 9, 8, 6, 8))
+	_context_menu.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#1a1510"), HudFx.C_BORDER, 9, 8, 6, 8))
 	_context_menu.id_pressed.connect(_on_context_id)
 	add_child(_context_menu)
 
@@ -1000,7 +1000,7 @@ func _rebuild_slots(b: Building, count: int) -> void:
 		bg.position = Vector2.ZERO
 		bg.size = Vector2(40, 46)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bg.add_theme_stylebox_override("panel", UiTheme.box(Color("#0d1a23"), Color("#263b46"), 8))
+		bg.add_theme_stylebox_override("panel", UiTheme.box(Color("#100d0a"), Color("#263b46"), 8))
 		holder.add_child(bg)
 		var portrait: Control = ColonistPortrait.new()
 		portrait.custom_minimum_size = Vector2(78, 88)

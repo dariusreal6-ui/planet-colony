@@ -1,8 +1,26 @@
 {
   "base_damage": 2.0,
   "range_melee": 1.0,
-  "armor_absorb": 1.0,
-  "min_damage_ratio": 0.15,
   "attack_move_range": 1.0,
-  "xp_per_damage": 1.0
+  "xp_per_damage": 1.0,
+
+  "round_ticks": 10,
+  "max_pairs": 10,
+  "engagement_radius": 1,
+  "rotation_hp_ratio": 0.2,
+
+  "dice_sides": 20,
+  "miss_face": 1,
+  "crit_face": 20,
+  "crit_multiplier": 2.0,
+  "damage_dice": 6,
+  "hit_dc": 10,
+  "accuracy_base": 4.0,
+  "skill_accuracy_per_level": 0.5,
+  "evasion_base": 0.0,
+
+  "armor_absorb": 1.0,
+  "min_damage": 1.0,
+  "base_damage_type": "blunt",
+  "max_resistance": 0.85
 }

@@ -1006,15 +1006,64 @@ func _read_seed_arg() -> int:
 ## Экран загрузки: фон меню + надпись, пока строится мир.
 var _loading: Control = null
 
+## Тёмный экран загрузки: гербовая эмблема, летописный титул, полоса-блик и совет.
 func _show_loading(text_value: String = "Формирование планеты…") -> void:
 	if _loading != null:
 		return
-	_loading = MenuBackground.new()
+	_loading = Control.new()
 	_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var lb: Label = UiTheme.label(text_value, 28, UiTheme.TEXT)
-	lb.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
-	_loading.add_child(lb)
-	add_child(_loading)
+	_loading.theme = UiTheme.menu_theme()
+	_loading.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Экран загрузки — поверх CanvasLayer с меню/игрой (у layer слой 1, у main — 0).
+	if _screen_root != null and _screen_root.get_parent() != null:
+		_screen_root.get_parent().add_child(_loading)
+	else:
+		add_child(_loading)
+
+	var bg: MenuBackground = MenuBackground.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loading.add_child(bg)
+
+	var veil: Control = UiTheme.backdrop("loading")
+	_loading.add_child(veil)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_loading.add_child(center)
+
+	var col: VBoxContainer = VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 8)
+	center.add_child(col)
+
+	var crest: Control = UiTheme.crest(112.0)
+	crest.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(crest)
+
+	var title: Label = UiTheme.heading("PLANET COLONY", 42, UiTheme.IVORY, true)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+
+	var tag: Label = UiTheme.tagline("Хроники колонии · На границе миров", 17, Color("#dcc99c"))
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(tag)
+
+	var dv: Control = UiTheme.divider(430, Color(0.784, 0.639, 0.353, 0.42))
+	dv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(dv)
+
+	var status: Label = UiTheme.label(text_value, 19, UiTheme.TEXT_HOT)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(status)
+
+	var bar: Control = UiTheme.loading_bar(520.0, 14.0)
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(bar)
+
+	var tip: Label = UiTheme.tagline("«Терпение и труд — вот и весь герб колонии»", 14, Color("#bda97f"))
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(tip)
 
 func _hide_loading() -> void:
 	if _loading != null:

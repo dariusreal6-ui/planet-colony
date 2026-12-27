@@ -47,6 +47,10 @@ func tick(world: WorldState, _dt: float) -> void:
 		var u: Unit = world.units[key] as Unit
 		if u == null or not u.is_colonist() or u.is_dead():
 			continue
+		# v16: участник боя (включая резерв дуэли) не получает приказов по расписанию,
+		# пока идёт бой; после боя расписание снова работает как обычно.
+		if u.in_combat:
+			continue
 		_tick_unit(world, u)
 
 

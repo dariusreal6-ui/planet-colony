@@ -15,39 +15,39 @@ extends RefCounted
 ## c — albedo (hex), r — roughness, m — metalness, e/ee — emission, u — unshaded, a — alpha.
 static var PALETTE: Dictionary = {
 	# камень и стройка
-	"stone": {"c": "8d908b", "r": 0.95},
-	"stone_dark": {"c": "5d6266", "r": 0.95},
-	"stone_light": {"c": "b9b6a9", "r": 0.9},
-	"plaster": {"c": "e8d8b8", "r": 0.9},
-	"cream": {"c": "f4ead2", "r": 0.85},
+	"stone": {"c": "6c6d66", "r": 0.95},
+	"stone_dark": {"c": "3e4244", "r": 0.95},
+	"stone_light": {"c": "8f8b7b", "r": 0.9},
+	"plaster": {"c": "a89373", "r": 0.9},
+	"cream": {"c": "c0b08e", "r": 0.85},
 	"rock": {"c": "6d7073", "r": 0.98},
 	"ice": {"c": "d8e5ec", "r": 0.62},
 	"teal": {"c": "2f7b8a", "r": 0.6},
 	"teal_light": {"c": "6bcbd8", "r": 0.5},
 	"steel_blue": {"c": "3f607d", "r": 0.7},
 	# дерево и крыши
-	"wood": {"c": "8f6538", "r": 0.9},
-	"wood_dark": {"c": "563b25", "r": 0.9},
-	"wood_light": {"c": "c7995c", "r": 0.85},
-	"brick": {"c": "94624a", "r": 0.9},
-	"brick_dark": {"c": "6b4636", "r": 0.92},
-	"roof_red": {"c": "b04d38", "r": 0.82},
-	"roof_red_dark": {"c": "7f372b", "r": 0.85},
-	"roof_slate": {"c": "3a4a55", "r": 0.72, "m": 0.15},
-	"roof_cream": {"c": "e8e0cd", "r": 0.85},
-	"red_barn": {"c": "a84433", "r": 0.88},
-	"copper_roof": {"c": "5b9b93", "r": 0.55, "m": 0.35},
+	"wood": {"c": "57402a", "r": 0.9},
+	"wood_dark": {"c": "30231a", "r": 0.9},
+	"wood_light": {"c": "7c5f3f", "r": 0.85},
+	"brick": {"c": "684536", "r": 0.9},
+	"brick_dark": {"c": "443027", "r": 0.92},
+	"roof_red": {"c": "763226", "r": 0.82},
+	"roof_red_dark": {"c": "4e231d", "r": 0.85},
+	"roof_slate": {"c": "262e36", "r": 0.72, "m": 0.15},
+	"roof_cream": {"c": "8f8775", "r": 0.85},
+	"red_barn": {"c": "6f3028", "r": 0.88},
+	"copper_roof": {"c": "365d58", "r": 0.55, "m": 0.35},
 	"solar": {"c": "233e63", "r": 0.3, "m": 0.5},
 	# окна, огонь, свет
-	"window": {"c": "ffd884", "r": 0.35, "e": "ffc966", "ee": 0.55},
-	"window_cool": {"c": "a6e9ff", "r": 0.3, "e": "7fd9ff", "ee": 0.6},
-	"window_dark": {"c": "23323d", "r": 0.35},
+	"window": {"c": "f0c477", "r": 0.35, "e": "ffb24a", "ee": 0.7},
+	"window_cool": {"c": "d8b273", "r": 0.35, "e": "ffc16a", "ee": 0.45},
+	"window_dark": {"c": "182026", "r": 0.35},
 	"black": {"c": "07090b", "r": 1.0, "u": true},
 	"void": {"c": "05070a", "r": 1.0, "u": true},
-	"forge": {"c": "ffa33d", "r": 0.4, "e": "ff8a2a", "ee": 1.2, "u": true},
+	"forge": {"c": "f29a48", "r": 0.4, "e": "ff7d28", "ee": 1.3, "u": true},
 	"forge_dark": {"c": "2b1b14", "r": 0.95},
 	"beacon": {"c": "ff5a45", "r": 0.4, "e": "ff3b25", "ee": 1.2, "u": true},
-	"lamp": {"c": "fff0b0", "r": 0.4, "e": "ffe08a", "ee": 1.0, "u": true},
+	"lamp": {"c": "f3d998", "r": 0.4, "e": "ffc86a", "ee": 1.0, "u": true},
 	"smoke": {"c": "c8d6df", "r": 1.0, "a": 0.36, "u": true},
 	# металлы
 	"metal": {"c": "98a3ad", "r": 0.45, "m": 0.55},
@@ -57,14 +57,14 @@ static var PALETTE: Dictionary = {
 	"brass": {"c": "c9a24d", "r": 0.38, "m": 0.55},
 	"gold": {"c": "e3b641", "r": 0.32, "m": 0.55},
 	# ферма
-	"soil": {"c": "6e4d31", "r": 1.0},
+	"soil": {"c": "463323", "r": 1.0},
 	"soil_dark": {"c": "4c3522", "r": 1.0},
-	"leaf": {"c": "4f8c3f", "r": 0.95},
-	"leaf_dark": {"c": "37662f", "r": 0.95},
+	"leaf": {"c": "3b5731", "r": 0.95},
+	"leaf_dark": {"c": "243a25", "r": 0.95},
 	"crop_gold": {"c": "d9b54a", "r": 0.9},
 	"crop_green": {"c": "79b449", "r": 0.9},
 	"crop_pumpkin": {"c": "d9802f", "r": 0.85},
-	"hay": {"c": "d9b66b", "r": 0.95},
+	"hay": {"c": "a58a52", "r": 0.95},
 	# новые производства и дикая природа
 	"berry_red": {"c": "c53b45", "r": 0.45},
 	"berry_blue": {"c": "3c59bf", "r": 0.45},
@@ -86,14 +86,14 @@ static var PALETTE: Dictionary = {
 	# одежда колонистов
 	"boot": {"c": "262b31", "r": 0.9},
 	"leather": {"c": "5d4029", "r": 0.9},
-	"blue_cloth": {"c": "3f6fae", "r": 0.82},
-	"navy": {"c": "2d3d55", "r": 0.85},
-	"rust_orange": {"c": "cd6a39", "r": 0.85},
-	"highvis": {"c": "f2d04a", "r": 0.65},
-	"olive": {"c": "5d7b49", "r": 0.9},
-	"brown_cloth": {"c": "7d5b3d", "r": 0.9},
-	"white": {"c": "f0f0ea", "r": 0.85},
-	"white_coat": {"c": "e8eef1", "r": 0.8},
+	"blue_cloth": {"c": "34537a", "r": 0.82},
+	"navy": {"c": "253346", "r": 0.85},
+	"rust_orange": {"c": "ae5932", "r": 0.85},
+	"highvis": {"c": "d4b04a", "r": 0.65},
+	"olive": {"c": "4a5b38", "r": 0.9},
+	"brown_cloth": {"c": "634a33", "r": 0.9},
+	"white": {"c": "d2cdbd", "r": 0.85},
+	"white_coat": {"c": "cbc3ae", "r": 0.8},
 	"apron": {"c": "9e7449", "r": 0.9},
 	"apron_red": {"c": "b84a3f", "r": 0.85},
 	"medic_teal": {"c": "3c9697", "r": 0.8},
@@ -447,7 +447,7 @@ static func build_building(type_id: String, complete: bool) -> Node3D:
 	elif t.find("workshop") >= 0:
 		_build_workshop(g, complete)
 	elif t.find("research") >= 0:
-		_build_research(g, complete)
+		_build_archive(g, complete)
 	elif t.find("farm") >= 0:
 		_build_farm(g, complete)
 	elif t.find("sawmill") >= 0:
@@ -1040,6 +1040,48 @@ static func build_stump() -> Node3D:
 
 
 # ---------------------------------------------------------------- ферма
+
+## Архив/башня учёных в тёмно-фэнтезийном духе: каменная башня с шатровой
+## кровлей, тёплыми окнами, пристроенный фахверковый архив, труба с дымом.
+## Никаких тарелок/антенн/холодного неона (замена прежней «обсерватории»).
+static func _build_archive(g: Node3D, complete: bool) -> void:
+	if not complete:
+		_build_site(g, Vector2(0.88, 0.82))
+		return
+	_box(g, Vector3(0.88, 0.07, 0.82), Vector3(0.0, 0.035, 0.0), "stone_dark")
+	_box(g, Vector3(0.82, 0.10, 0.76), Vector3(0.0, 0.085, 0.0), "stone")
+	# пристроенный архив (тёмное дерево + камень)
+	_box(g, Vector3(0.42, 0.34, 0.40), Vector3(-0.20, 0.30, 0.06), "wood")
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_box(g, Vector3(0.05, 0.38, 0.05), Vector3(-0.20 + 0.20 * sx, 0.30, 0.06 + 0.19 * sz), "wood_dark")
+	_prism(g, Vector3(0.52, 0.22, 0.48), Vector3(-0.20, 0.58, 0.06), Vector3(0.0, 90.0, 0.0), "roof_slate")
+	_box(g, Vector3(0.46, 0.035, 0.05), Vector3(-0.20, 0.70, 0.06), "wood_dark")
+	_add_window(g, Vector3(-0.20, 0.34, 0.265), Vector2(0.14, 0.15), "z", "wood_dark", "window", "wood_dark")
+	_box(g, Vector3(0.16, 0.27, 0.035), Vector3(-0.36, 0.27, 0.26), "wood_dark")
+	# каменная башня-архив
+	_cyl(g, 0.19, 0.23, 0.95, Vector3(0.20, 0.56, -0.06), "stone", 10)
+	for i: int in range(8):
+		var a: float = TAU * float(i) / 8.0
+		_box(g, Vector3(0.085, 0.075, 0.085), Vector3(0.20 + cos(a) * 0.205, 1.04, -0.06 + sin(a) * 0.205), "stone_dark")
+	_cyl(g, 0.02, 0.30, 0.34, Vector3(0.20, 1.28, -0.06), "roof_slate", 10)
+	_cyl(g, 0.008, 0.012, 0.22, Vector3(0.20, 1.56, -0.06), "metal_dark", 6)
+	_cyl(g, 0.19, 0.20, 0.045, Vector3(0.20, 1.10, -0.06), "wood_dark", 10)
+	# тёплые окна башни (реальный огонь, не магия)
+	for wy: float in [0.42, 0.72]:
+		for ang: float in [-0.7, 0.6]:
+			_box(g, Vector3(0.07, 0.13, 0.035), Vector3(0.20 + sin(ang) * 0.205, wy, -0.06 + cos(ang) * 0.205), "window", Vector3(0.0, rad_to_deg(ang), 0.0))
+	_box(g, Vector3(0.08, 0.15, 0.04), Vector3(0.20, 0.31, 0.145), "wood_dark")
+	_box(g, Vector3(0.055, 0.10, 0.025), Vector3(0.20, 0.36, 0.17), "window")
+	# труба с дымом
+	_box(g, Vector3(0.11, 0.34, 0.11), Vector3(-0.34, 0.78, -0.16), "stone")
+	_box(g, Vector3(0.15, 0.04, 0.15), Vector3(-0.34, 0.97, -0.16), "stone_dark")
+	_add_smoke(g, Vector3(-0.34, 1.03, -0.16), 3)
+	# книги/свитки у входа и фонарь
+	for i2: int in range(3):
+		_box(g, Vector3(0.10, 0.035, 0.07), Vector3(-0.36 + 0.02 * float(i2), 0.14 + 0.04 * float(i2), 0.34), "cream" if i2 % 2 == 0 else "hide_dark", Vector3(0.0, 8.0 * float(i2), 0.0))
+	_cyl(g, 0.018, 0.022, 0.30, Vector3(-0.42, 0.34, 0.22), "wood_dark", 6)
+	_sphere(g, 0.045, 0.075, Vector3(-0.42, 0.52, 0.22), "lamp", 8, 5)
 
 static func _build_farm(g: Node3D, complete: bool) -> void:
 	if not complete:

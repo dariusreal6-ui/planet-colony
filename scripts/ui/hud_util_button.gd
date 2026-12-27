@@ -31,22 +31,22 @@ func _paint() -> void:
 	var r: Rect2 = Rect2(Vector2.ZERO, size)
 	var hovered: bool = is_hovered() and not disabled
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
-	sb.bg_color = Color("#17303b") if hovered else Color(0.035, 0.07, 0.092, 0.94)
-	sb.border_color = Color("#6fc3b2") if hovered else Color(1, 1, 1, 0.07)
+	sb.bg_color = Color("#1a1510") if hovered else Color(0.063, 0.051, 0.039, 0.94)
+	sb.border_color = Color("#c8a35a") if hovered else Color(1, 1, 1, 0.07)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(9)
 	draw_style_box(sb, r)
-	var col: Color = HudFx.C_MINT.lerp(Color("#f0d5a8"), 0.35) if hovered else Color("#d7e4df")
+	var col: Color = HudFx.C_MINT.lerp(Color("#e6d2ac"), 0.35) if hovered else Color("#d8ccb4")
 	var cx: float = size.x * 0.5
 	var cy: float = size.y * 0.5
 	if glyph == "colony":
 		# Силуэт поселения: три домика/башни с крышами и флажок.
 		draw_colored_polygon(PackedVector2Array([Vector2(cx - 13, cy + 2), Vector2(cx - 7, cy - 5), Vector2(cx - 1, cy + 2)]), col)
 		draw_rect(Rect2(cx - 11.0, cy + 2.0, 8.0, 9.0), col)
-		draw_rect(Rect2(cx - 8.4, cy + 5.0, 2.6, 3.6), Color("#12262e"))
+		draw_rect(Rect2(cx - 8.4, cy + 5.0, 2.6, 3.6), Color("#1a1510"))
 		draw_colored_polygon(PackedVector2Array([Vector2(cx - 2, cy - 1), Vector2(cx + 4, cy - 8), Vector2(cx + 10, cy - 1)]), col)
 		draw_rect(Rect2(cx + 0.2, cy - 1.0, 7.6, 12.0), col)
-		draw_rect(Rect2(cx + 2.6, cy + 4.0, 2.8, 4.2), Color("#12262e"))
+		draw_rect(Rect2(cx + 2.6, cy + 4.0, 2.8, 4.2), Color("#1a1510"))
 		draw_line(Vector2(cx + 4, cy - 8), Vector2(cx + 4, cy - 11), col, 1.6, true)
 		draw_colored_polygon(PackedVector2Array([Vector2(cx + 4, cy - 11), Vector2(cx + 9, cy - 9.4), Vector2(cx + 4, cy - 8)]), col)
 		draw_line(Vector2(cx - 13, cy + 12), Vector2(cx + 13, cy + 12), Color(col, 0.45), 1.6, true)

@@ -8,6 +8,7 @@ signal back_pressed
 signal host_requested(nickname: String)
 signal join_requested(nickname: String, address: String)
 
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const DEFAULT_PORT: int = 7777
 
 var settings: GameSettings = null
@@ -27,6 +28,8 @@ func setup(p_settings: GameSettings) -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiTheme.apply_menu_theme(self)
+	UiTheme.add_backdrop(self, "screen")
 	if settings == null:
 		settings = GameSettings.new()
 
@@ -35,15 +38,31 @@ func _ready() -> void:
 	add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(620, 0)
+	panel.custom_minimum_size = Vector2(680, 0)
+	panel.add_theme_stylebox_override("panel", HudFx.shield_style(true, 26, 20, 22))
+	UiTheme.add_panel_frame(panel)
 	center.add_child(panel)
 
 	var root: VBoxContainer = VBoxContainer.new()
-	root.add_theme_constant_override("separation", 14)
+	root.add_theme_constant_override("separation", 11)
 	panel.add_child(root)
 
-	root.add_child(UiTheme.label("Кооператив", 32, UiTheme.TEXT))
-	root.add_child(UiTheme.label("Игра на 2–4 игроков на одной планете. Выберите роль: хост создаёт лобби, остальные подключаются.", 15, UiTheme.TEXT_DIM))
+	var head: HBoxContainer = HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	root.add_child(head)
+	var crest: Control = UiTheme.crest(44.0)
+	crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(crest)
+	var hcol: VBoxContainer = VBoxContainer.new()
+	hcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hcol.add_theme_constant_override("separation", 2)
+	head.add_child(hcol)
+	hcol.add_child(UiTheme.heading("Кооператив", 31, UiTheme.IVORY, false))
+	hcol.add_child(UiTheme.tagline("Общее знамя · Хроники колонии", 13, Color("#cdbb94")))
+	var sub_lbl: Label = UiTheme.label("Игра на 2–4 игроков на одной планете. Выберите роль: хозяин создаёт лобби, остальные подключаются.", 14, UiTheme.TEXT_DIM)
+	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hcol.add_child(sub_lbl)
+	root.add_child(UiTheme.divider(0, Color(0.784, 0.639, 0.353, 0.34)))
 
 	# --- Ник ---
 	var nick_row: HBoxContainer = HBoxContainer.new()
@@ -60,13 +79,14 @@ func _ready() -> void:
 	root.add_child(nick_row)
 
 	# --- Хост ---
-	root.add_child(UiTheme.label("Создать игру", 18, UiTheme.ACCENT))
+	root.add_child(UiTheme.section("СОЗДАТЬ ИГРУ"))
 	_host_btn = UiTheme.button("Создать лобби", 48)
+	HudFx.accent_button(_host_btn, 15)
 	_host_btn.pressed.connect(_on_host_pressed)
 	root.add_child(_host_btn)
 
 	# --- Подключение ---
-	root.add_child(UiTheme.label("Подключиться к игре", 18, UiTheme.ACCENT))
+	root.add_child(UiTheme.section("ПОДКЛЮЧИТЬСЯ К ИГРЕ"))
 	var addr_row: HBoxContainer = HBoxContainer.new()
 	addr_row.add_theme_constant_override("separation", 12)
 	var addr_label: Label = UiTheme.label("Адрес хоста", 16, UiTheme.TEXT_DIM)
@@ -89,6 +109,8 @@ func _ready() -> void:
 	root.add_child(addr_row)
 
 	_join_btn = UiTheme.button("Подключиться", 48)
+	HudFx.outline_button(_join_btn, 15)
+	_join_btn.add_theme_font_override("font", UiTheme.serif_font(600))
 	_join_btn.pressed.connect(_on_join_pressed)
 	root.add_child(_join_btn)
 
@@ -97,7 +119,7 @@ func _ready() -> void:
 	_status.custom_minimum_size = Vector2(560, 0)
 	root.add_child(_status)
 
-	_hint = UiTheme.label("ENet-сеть: хост открывает порт, клиент подключается по адресу. Оба играют за одну колонию (co-op).", 14, UiTheme.TEXT_DIM)
+	_hint = UiTheme.label("Сеть ENet: хозяин открывает порт, остальные подключаются по адресу. Все играют за одну колонию.", 13, UiTheme.TEXT_DIM)
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hint.custom_minimum_size = Vector2(560, 0)
 	root.add_child(_hint)
@@ -107,6 +129,7 @@ func _ready() -> void:
 	root.add_child(buttons)
 	var back_btn: Button = UiTheme.button("Назад", 44)
 	back_btn.custom_minimum_size = Vector2(160, 44)
+	HudFx.outline_button(back_btn, 14)
 	back_btn.pressed.connect(func() -> void: back_pressed.emit())
 	buttons.add_child(back_btn)
 

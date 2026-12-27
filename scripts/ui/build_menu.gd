@@ -79,7 +79,7 @@ func setup(p_screen, p_session: GameSession, p_data: GameData, p_faction: String
 
 func _build() -> void:
 	var dim: ColorRect = ColorRect.new()
-	dim.color = Color(0.01, 0.02, 0.04, 0.72)
+	dim.color = Color(0.043, 0.035, 0.027, 0.72)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -92,7 +92,7 @@ func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.custom_minimum_size = Vector2(1236, 0)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.985), HudFx.C_BORDER, 18, 22, 16, 20))
+	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.063, 0.051, 0.039, 0.985), HudFx.C_BORDER, 18, 22, 16, 20))
 	center.add_child(_panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -120,7 +120,7 @@ func _build() -> void:
 	var stock_chip: PanelContainer = PanelContainer.new()
 	stock_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stock_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0d1e28"), HudFx.C_BORDER, 9, 12, 7, 0))
+	stock_chip.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#1a1510"), HudFx.C_BORDER, 9, 12, 7, 0))
 	head.add_child(stock_chip)
 	# Склад-здание теперь бесплатно на старте; список ресурсов — в отдельном окне «Склад».
 	_stock_label = UiTheme.label("Склад — бесплатно", 13, HudFx.C_MINT)
@@ -291,7 +291,7 @@ func _make_card(type_id: String) -> void:
 	badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge_box.add_theme_stylebox_override("panel", _badge_style(true))
 	foot.add_child(badge_box)
-	var badge: Label = UiTheme.label("ДОСТУПНО", 9, Color("#c9f3e7"))
+	var badge: Label = UiTheme.label("ДОСТУПНО", 9, Color("#ece2cb"))
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge_box.add_child(badge)
 	var spacer: Control = Control.new()
@@ -320,7 +320,7 @@ func _make_tip_card() -> void:
 	card.custom_minimum_size = Vector2(0, 150)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0b1820"), HudFx.C_BORDER, 12, 14, 10, 0))
+	card.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#14110d"), HudFx.C_BORDER, 12, 14, 10, 0))
 	_grid.add_child(card)
 	var v: VBoxContainer = VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
@@ -340,8 +340,8 @@ func _make_tip_card() -> void:
 
 func _badge_style(ok: bool) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
-	sb.bg_color = Color("#173b33") if ok else Color("#3c2224")
-	sb.border_color = Color("#4d9d82") if ok else Color("#8f4b48")
+	sb.bg_color = Color("#2b3322") if ok else Color("#3a1f1a")
+	sb.border_color = Color("#9a7a3f") if ok else Color("#8f2f25")
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(6)
 	sb.content_margin_left = 7
@@ -352,14 +352,14 @@ func _badge_style(ok: bool) -> StyleBoxFlat:
 
 
 func _card_style(available: bool, hovered: bool) -> StyleBoxFlat:
-	var bg: Color = Color("#0f222c") if available else Color("#0b161e")
+	var bg: Color = Color("#14110d") if available else Color("#14110d")
 	var border: Color = HudFx.C_BORDER if available else Color(1.0, 1.0, 1.0, 0.05)
 	if hovered:
 		if available:
-			bg = Color("#15313b")
+			bg = Color("#2a2219")
 			border = HudFx.C_BORDER_HOT
 		else:
-			bg = Color("#0f1c25")
+			bg = Color("#14110d")
 			border = Color(1.0, 1.0, 1.0, 0.12)
 	return HudFx.panel_style(bg, border, 12, 14, 10, 6)
 
@@ -473,7 +473,7 @@ func refresh(world: WorldState, sector_id: int, player_id: int = 1) -> void:
 		var reason: Label = card.get("reason") as Label
 		var btn: Button = card.get("btn") as Button
 		badge.text = "ДОСТУПНО" if ok else "НЕДОСТУПНО"
-		badge.add_theme_color_override("font_color", Color("#c9f3e7") if ok else Color("#ffd1cc"))
+		badge.add_theme_color_override("font_color", Color("#ece2cb") if ok else Color("#f0c8b8"))
 		badge_box.add_theme_stylebox_override("panel", _badge_style(ok))
 		icon.modulate = Color(1, 1, 1, 1) if ok else Color(1, 1, 1, 0.45)
 		title.add_theme_color_override("font_color", HudFx.C_TEXT if ok else HudFx.C_DIM)

@@ -45,7 +45,7 @@ func _build() -> void:
 	_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_panel.custom_minimum_size = Vector2(344, 0)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.985), HudFx.C_BORDER, 14, 16, 14, 16))
+	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.063, 0.051, 0.039, 0.985), HudFx.C_BORDER, 14, 16, 14, 16))
 	add_child(_panel)
 
 	var col: VBoxContainer = VBoxContainer.new()
@@ -185,7 +185,7 @@ func _refresh(force: bool) -> void:
 	_weather_label.text = String(cal.get("weather", "—"))
 	var phase_text: String = GameCalendar.phase_label(cal)
 	_phase_label.text = phase_text
-	_phase_label.add_theme_color_override("font_color", HudFx.C_MINT if phase_text != "Ночь" else Color("#9db7e0"))
+	_phase_label.add_theme_color_override("font_color", HudFx.C_MINT if phase_text != "Ночь" else Color("#c8b88f"))
 	var share: float = clampf(float(cal.get("light_share", 0.6)), 0.05, 0.95)
 	_light_label.text = "%d%% суток · сейчас %s" % [roundi(share * 100.0), phase_text.to_lower()]
 	var cfg: Dictionary = data.calendar_cfg()

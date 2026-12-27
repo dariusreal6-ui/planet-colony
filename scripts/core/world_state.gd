@@ -16,6 +16,12 @@ var tick: int = 0
 ## Юниты: id -> Unit.
 var units: Dictionary = {}
 var next_unit_id: int = 1
+## v16: отряды: id -> Squad (см. scripts/core/squad.gd). Юнит состоит максимум в одном отряде.
+var squads: Dictionary = {}
+var next_squad_id: int = 1
+## v16: активные парные дуэли: id -> Dictionary (см. CombatSystem). Входят в state_hash и сейв.
+var duels: Dictionary = {}
+var next_duel_id: int = 1
 ## Дикая природа: животные id -> {id, species, sector_id, cell: Vector2i, den_id,
 ## state, hp, max_hp, timer, hop_timer}. Норы живут в Sector.dens (генерируются с картой).
 var animals: Dictionary = {}
@@ -649,6 +655,19 @@ func found_failure(player_id: int, sector_id: int, cost: Dictionary, sector_min_
 # ---------------------------------------------------------------- Спавн и удаление юнитов
 
 func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = null) -> Unit:
+	# v16: лимиты — не больше 10 юнитов в клетке и не больше 200 юнитов ОДНОГО владельца
+	# в секторе. Если спавн нарушил бы лимит — юнит не создаётся (возвращаем null,
+	# next_unit_id не расходуется). У разных владельцев счётчики сектора раздельные.
+	var sector_pre: Sector = get_sector(sector_id)
+	if sector_pre == null:
+		return null
+	var c_pre: SectorCell = sector_pre.cell_at_vec(cell)
+	if c_pre == null or not c_pre.passable or c_pre.entry_blocked:
+		return null
+	if not c_pre.can_unit_enter(max_units_per_cell(data)):
+		return null
+	if not can_owner_enter_sector(owner, sector_id, data):
+		return null
 	var u: Unit = Unit.new()
 	u.id = next_unit_id
 	next_unit_id += 1
@@ -659,18 +678,47 @@ func spawn_unit(owner: int, sector_id: int, cell: Vector2i, data: GameData = nul
 	if data != null:
 		u.satiety = float(data.needs_cfg("satiety").get("start", 1.0))
 	units[u.id] = u
-	var sector: Sector = get_sector(sector_id)
-	if sector != null:
-		var c: SectorCell = sector.cell_at_vec(cell)
-		if c != null and c.can_unit_enter(max_units_per_cell(data)):
-			c.add_unit(u.id, max_units_per_cell(data))
+	c_pre.add_unit(u.id, max_units_per_cell(data))
 	return u
 
 
 func max_units_per_cell(data: GameData = null) -> int:
 	if data == null:
 		data = GameData.get_instance()
-	return data.max_units_per_cell() if data != null else 200
+	return data.max_units_per_cell() if data != null else 10
+
+
+func max_units_per_sector(data: GameData = null) -> int:
+	if data == null:
+		data = GameData.get_instance()
+	return data.max_units_per_sector() if data != null else 200
+
+
+## v16: сколько живых юнитов владельца owner_id находится в секторе sector_id.
+func owner_units_in_sector(owner_id: int, sector_id: int) -> int:
+	var count: int = 0
+	for key: Variant in units.keys():
+		var u: Unit = units[key] as Unit
+		if u != null and u.owner == owner_id and u.sector_id == sector_id and not u.is_dead():
+			count += 1
+	return count
+
+
+## v16: можно ли владельцу owner_id добавить ещё одного юнита в сектор sector_id.
+## Лимит 200 на (владелец, сектор); юниты других владельцев не считаются.
+## exclude_unit_id — не считать этого юнита (для перехода/переноса уже находящегося там).
+func can_owner_enter_sector(owner_id: int, sector_id: int, data: GameData = null, exclude_unit_id: int = 0) -> bool:
+	var count: int = 0
+	for key: Variant in units.keys():
+		var u: Unit = units[key] as Unit
+		if u == null or u.is_dead() or u.owner != owner_id or u.sector_id != sector_id:
+			continue
+		if exclude_unit_id > 0 and u.id == exclude_unit_id:
+			continue
+		count += 1
+		if count >= max_units_per_sector(data):
+			return false
+	return true
 
 
 ## Спавн колониста: поля из colonists.json (type_id), стартовые навыки из colonists.json.
@@ -690,6 +738,8 @@ func spawn_colonist(owner: int, sector_id: int, cell: Vector2i, data: GameData, 
 		type_id = ids[0]
 	var entry: Dictionary = data.colonist_entry(type_id)
 	var u: Unit = spawn_unit(owner, sector_id, cell, data)
+	if u == null:
+		return null  # v16: клетка/сектор заполнены (10 на клетку, 200 на владельца в секторе)
 	u.type_id = type_id
 	u.max_hp = float(entry.get("hp", 60.0))
 	u.hp = u.max_hp
@@ -738,6 +788,8 @@ func _assign_profile(u: Unit, entry: Dictionary, data: GameData, profile_index: 
 func remove_unit(unit: Unit, drop_items: bool = true) -> void:
 	if unit == null:
 		return
+	# v16: смерть/удаление участника чистит отряд (отряд <2 участников распускается).
+	detach_from_squad(unit)
 	var sector: Sector = get_sector(unit.sector_id)
 	if sector != null:
 		var c: SectorCell = sector.cell_at_vec(unit.cell)
@@ -759,6 +811,452 @@ func units_of(owner: int) -> Array[Unit]:
 		if u.owner == owner:
 			out.append(u)
 	return out
+
+
+# ---------------------------------------------------------------- v16: отряды
+
+func get_squad(squad_id_value: int) -> Squad:
+	return squads.get(squad_id_value, null) as Squad
+
+
+## Отряд юнита по его id (null — юнит без отряда/не найден).
+func squad_of_unit(unit_id: int) -> Squad:
+	var u: Unit = units.get(unit_id, null) as Unit
+	if u == null or u.squad_id == 0:
+		return null
+	var s: Squad = squads.get(u.squad_id, null) as Squad
+	if s == null or not s.member_ids.has(unit_id):
+		return null
+	return s
+
+
+## Универсальный хелпер: принимает Unit, Squad или id юнита. null — отряда нет.
+func squad_of(unit_or_id: Variant) -> Squad:
+	if unit_or_id is Squad:
+		return squads.get((unit_or_id as Squad).id, null) as Squad
+	if unit_or_id is Unit:
+		return squad_of_unit((unit_or_id as Unit).id)
+	if unit_or_id is int or unit_or_id is float:
+		return squad_of_unit(int(unit_or_id))
+	return null
+
+
+func _resolve_squad(squad_or_id: Variant) -> Squad:
+	if squad_or_id is Squad:
+		var s0: Squad = squad_or_id as Squad
+		return squads.get(s0.id, null) as Squad
+	if squad_or_id is int or squad_or_id is float:
+		return squads.get(int(squad_or_id), null) as Squad
+	return null
+
+
+## Живые участники отряда (по возрастанию id). Мёртвые/пропавшие пропускаются.
+func squad_members(squad_or_id: Variant) -> Array[Unit]:
+	var out: Array[Unit] = []
+	var s: Squad = _resolve_squad(squad_or_id)
+	if s == null:
+		return out
+	var ids: Array[int] = []
+	for raw: Variant in s.member_ids:
+		ids.append(int(raw))
+	ids.sort()
+	for mid: int in ids:
+		var u: Unit = units.get(mid, null) as Unit
+		if u != null and not u.is_dead() and u.owner == s.owner and u.squad_id == s.id:
+			out.append(u)
+	return out
+
+
+## Общая полоса HP отряда: сумма живых участников. {hp, max_hp, frac(0..1), members}.
+func squad_hp(squad_or_id: Variant) -> Dictionary:
+	var members: Array[Unit] = squad_members(squad_or_id)
+	var hp_sum: float = 0.0
+	var max_sum: float = 0.0
+	for u: Unit in members:
+		hp_sum += maxf(u.hp, 0.0)
+		max_sum += maxf(u.max_hp, 0.0)
+	return {
+		"hp": hp_sum,
+		"max_hp": max_sum,
+		"frac": (hp_sum / max_sum) if max_sum > 0.0 else 0.0,
+		"members": members.size(),
+	}
+
+
+func squads_of(owner_id: int) -> Array[Squad]:
+	var out: Array[Squad] = []
+	var ids: Array = squads.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var s: Squad = squads[key] as Squad
+		if s != null and s.owner == owner_id:
+			out.append(s)
+	return out
+
+
+func squad_in_combat(squad_id_value: int) -> bool:
+	var s: Squad = get_squad(squad_id_value)
+	return s != null and s.in_combat
+
+
+## Проверка состава для FORM_SQUAD. "" — можно; иначе понятная причина отказа.
+## 2..10 своих ЖИВЫХ юнитов; допустим только один сектор (одна клетка желательна, не обязательна).
+func form_squad_failure(owner_id: int, unit_ids: Array) -> String:
+	if unit_ids.size() > 10:
+		return "too many units"
+	var seen: Array[int] = []
+	for raw: Variant in unit_ids:
+		var uid: int = int(raw)
+		if not seen.has(uid):
+			seen.append(uid)
+	if seen.size() < 2:
+		return "not enough units"
+	var sector_set: int = -1
+	for uid2: int in seen:
+		var u: Unit = units.get(uid2, null) as Unit
+		if u == null or u.owner != owner_id:
+			return "not your unit"
+		if u.is_dead():
+			return "dead unit"
+		if sector_set == -1:
+			sector_set = u.sector_id
+		elif u.sector_id != sector_set:
+			return "different sector"
+	return ""
+
+
+## Сформировать (или переформировать) отряд. Вызывающий уже проверил form_squad_failure().
+## Юниты вынимаются из прежних отрядов; опустевшие/одиночные старые отряды распускаются.
+func form_squad(owner_id: int, unit_ids: Array, squad_name: String = "") -> Squad:
+	var ids: Array[int] = []
+	for raw: Variant in unit_ids:
+		var uid: int = int(raw)
+		if not ids.has(uid):
+			ids.append(uid)
+	for uid0: int in ids:
+		detach_from_squad(units.get(uid0, null))
+	var s: Squad = Squad.new()
+	s.id = next_squad_id
+	next_squad_id += 1
+	s.owner = owner_id
+	s.member_ids.assign(ids)
+	s.leader_id = ids[0]
+	s.name = squad_name
+	var leader: Unit = units.get(ids[0], null) as Unit
+	if leader != null:
+		s.sector_id = leader.sector_id
+		s.cell = leader.cell
+	for uid1: int in ids:
+		var u: Unit = units.get(uid1, null) as Unit
+		if u != null:
+			u.squad_id = s.id
+	squads[s.id] = s
+	return s
+
+
+## Убрать юнита из отряда. Если осталось <2 участников — отряд распускается (оставшиеся соло).
+func detach_from_squad(unit_or_id: Variant) -> void:
+	var u: Unit = null
+	if unit_or_id is Unit:
+		u = unit_or_id as Unit
+	elif unit_or_id is int or unit_or_id is float:
+		u = units.get(int(unit_or_id), null) as Unit
+	if u == null:
+		return
+	var sid: int = u.squad_id
+	if sid == 0:
+		return
+	u.squad_id = 0
+	var s: Squad = squads.get(sid, null) as Squad
+	if s == null:
+		return
+	s.member_ids.erase(u.id)
+	if s.leader_id == u.id:
+		s.leader_id = 0
+	_fix_squad_leader(s)
+	if s.member_ids.size() < 2:
+		_dissolve_squad(s)
+
+
+## Переход в другой сектор разрывает отряд (отряд существует только в одном секторе).
+func leave_squad_on_sector_change(unit: Unit) -> void:
+	if unit != null and unit.squad_id != 0:
+		detach_from_squad(unit)
+
+
+func _dissolve_squad(s: Squad) -> void:
+	if s == null:
+		return
+	for raw: Variant in s.member_ids:
+		var m: Unit = units.get(int(raw), null) as Unit
+		if m != null and m.squad_id == s.id:
+			m.squad_id = 0
+	s.member_ids.clear()
+	s.leader_id = 0
+	squads.erase(s.id)
+
+
+## Почистить состав отряда: убрать мёртвых/пропавших, выбрать лидера, обновить клетку.
+## Возвращает true, если отряд ещё жив (>=2 участников).
+func _fix_squad_leader(s: Squad) -> bool:
+	if s == null:
+		return false
+	var alive: Array[int] = []
+	for raw: Variant in s.member_ids:
+		var mid: int = int(raw)
+		var u: Unit = units.get(mid, null) as Unit
+		if u != null and not u.is_dead() and u.owner == s.owner and not alive.has(mid):
+			alive.append(mid)
+	s.member_ids = alive
+	if s.member_ids.is_empty():
+		s.leader_id = 0
+		return false
+	if s.leader_id == 0 or not s.member_ids.has(s.leader_id):
+		s.leader_id = s.member_ids[0]
+	var leader: Unit = units.get(s.leader_id, null) as Unit
+	if leader != null:
+		s.sector_id = leader.sector_id
+		s.cell = leader.cell
+	return s.member_ids.size() >= 2
+
+
+## Пересчитать агрегированные поля всех отрядов (order_kind/cell/target, лидер, клетка).
+## Вызывается после команд и каждый тик боя; не трогает in_combat и не меняет мир иначе.
+func refresh_all_squad_orders() -> void:
+	var ids: Array = squads.keys()
+	ids.sort()
+	for key: Variant in ids:
+		var s: Squad = squads.get(key, null) as Squad
+		if s == null:
+			continue
+		if not _fix_squad_leader(s):
+			_dissolve_squad(s)
+			continue
+		_refresh_squad_order(s)
+
+
+func _refresh_squad_order(s: Squad) -> void:
+	var n_attack: int = 0
+	var n_attack_move: int = 0
+	var n_move: int = 0
+	var n_hold: int = 0
+	var attack_target: int = 0
+	var attack_cell: Vector2i = Vector2i(-1, -1)
+	var am_cell: Vector2i = Vector2i(-1, -1)
+	var move_cell: Vector2i = Vector2i(-1, -1)
+	for raw: Variant in s.member_ids:
+		var u: Unit = units.get(int(raw), null) as Unit
+		if u == null or u.is_dead():
+			continue
+		if u.order_kind == Unit.ORDER_ATTACK:
+			n_attack += 1
+			if attack_target == 0:
+				attack_target = u.order_task_id
+				attack_cell = u.order_cell
+		elif u.order_kind == Unit.ORDER_ATTACK_MOVE:
+			if n_attack_move == 0:
+				am_cell = u.order_cell
+			n_attack_move += 1
+		elif u.order_kind == Unit.ORDER_MOVE:
+			if n_move == 0:
+				move_cell = u.order_cell
+			n_move += 1
+		elif u.order_kind == Unit.ORDER_HOLD:
+			n_hold += 1
+	if n_attack > 0:
+		s.order_kind = Unit.ORDER_ATTACK
+		s.target_unit_id = attack_target
+		s.order_cell = attack_cell
+	elif n_attack_move > 0:
+		s.order_kind = Unit.ORDER_ATTACK_MOVE
+		s.target_unit_id = 0
+		s.order_cell = am_cell
+	elif n_move > 0:
+		s.order_kind = Unit.ORDER_MOVE
+		s.target_unit_id = 0
+		s.order_cell = move_cell
+	elif n_hold > 0:
+		s.order_kind = Unit.ORDER_HOLD
+		s.target_unit_id = 0
+		s.order_cell = s.cell
+	else:
+		s.order_kind = ""
+		s.target_unit_id = 0
+		s.order_cell = Vector2i(-1, -1)
+
+
+## v16: отступление из боя (STOP / новый MOVE / TRAVEL): убрать юнитов из ростеров дуэлей.
+## Если сторона опустела — дуэль завершается. in_combat пересчитывается по оставшимся дуэлям.
+func withdraw_units_from_duels(unit_ids: Array) -> void:
+	if unit_ids.is_empty() or duels.is_empty():
+		return
+	var ids: Array[int] = []
+	for raw: Variant in unit_ids:
+		ids.append(int(raw))
+	var keys: Array = duels.keys()
+	keys.sort()
+	for key: Variant in keys:
+		var raw_d: Variant = duels.get(key)
+		if not (raw_d is Dictionary):
+			continue
+		var duel: Dictionary = raw_d as Dictionary
+		var changed: bool = false
+		for side: String in ["a", "b"]:
+			var okey: String = "order_a" if side == "a" else "order_b"
+			var order: Array = duel.get(okey, []) as Array
+			for i: int in range(order.size() - 1, -1, -1):
+				if ids.has(int(order[i])):
+					order.remove_at(i)
+					changed = true
+			duel[okey] = order
+		if not changed:
+			continue
+		if (duel.get("order_a", []) as Array).is_empty() or (duel.get("order_b", []) as Array).is_empty():
+			duels.erase(key)
+		else:
+			fill_duel_views(duel)
+			duels[key] = duel
+	# Полный пересчёт флагов «в бою» по оставшимся дуэлям и отрядам.
+	for ukey: Variant in units.keys():
+		var u: Unit = units.get(ukey, null) as Unit
+		if u != null:
+			u.in_combat = false
+	for skey: Variant in squads.keys():
+		var s: Squad = squads.get(skey, null) as Squad
+		if s != null:
+			s.in_combat = false
+	var dkeys: Array = duels.keys()
+	dkeys.sort()
+	for dk: Variant in dkeys:
+		var d: Dictionary = duels.get(dk, {}) as Dictionary
+		for raw_a: Variant in (d.get("order_a", []) as Array):
+			var ua: Unit = units.get(int(raw_a), null) as Unit
+			if ua != null:
+				ua.in_combat = true
+		for raw_b: Variant in (d.get("order_b", []) as Array):
+			var ub: Unit = units.get(int(raw_b), null) as Unit
+			if ub != null:
+				ub.in_combat = true
+	for skey2: Variant in squads.keys():
+		var s2: Squad = squads.get(skey2, null) as Squad
+		if s2 == null:
+			continue
+		for raw_m: Variant in s2.member_ids:
+			var m: Unit = units.get(int(raw_m), null) as Unit
+			if m != null and m.in_combat:
+				s2.in_combat = true
+				break
+
+
+## Восстановить двусторонние ссылки Unit.squad_id <-> Squad.member_ids после загрузки.
+## Битая/одиночная ссылка отряда распускается; next_squad_id поднимается выше max id.
+func rebuild_squad_links() -> void:
+	for key: Variant in units.keys():
+		var u0: Unit = units[key] as Unit
+		if u0 != null:
+			u0.squad_id = 0
+	var max_id: int = 0
+	var sids: Array = squads.keys()
+	sids.sort()
+	for key2: Variant in sids:
+		var s: Squad = squads[key2] as Squad
+		if s == null:
+			squads.erase(key2)
+			continue
+		var alive: Array[int] = []
+		for raw: Variant in s.member_ids:
+			var mid: int = int(raw)
+			var u: Unit = units.get(mid, null) as Unit
+			if u == null or u.is_dead() or u.owner != s.owner or alive.has(mid):
+				continue
+			if u.squad_id != 0:
+				continue  # уже занят другим (восстановленным ранее) отрядом
+			alive.append(mid)
+		if alive.size() < 2:
+			squads.erase(key2)
+			continue
+		s.member_ids = alive
+		if not alive.has(s.leader_id):
+			s.leader_id = alive[0]
+		var leader: Unit = units.get(s.leader_id, null) as Unit
+		if leader != null:
+			s.sector_id = leader.sector_id
+			s.cell = leader.cell
+		for mid2: int in alive:
+			var m: Unit = units.get(mid2, null) as Unit
+			if m != null:
+				m.squad_id = s.id
+		max_id = maxi(max_id, s.id)
+	next_squad_id = maxi(next_squad_id, max_id + 1)
+
+
+## Пересчитать представление дуэли (active/reserve/pairs) из order_a/order_b.
+## Пары позиционные: active_a[i] против active_b[i]; P = min(живых A, живых B, 10).
+func fill_duel_views(duel: Dictionary) -> void:
+	var oa: Array = duel.get("order_a", []) as Array
+	var ob: Array = duel.get("order_b", []) as Array
+	var p: int = mini(mini(oa.size(), ob.size()), 10)
+	var active_a: Array[int] = []
+	var active_b: Array[int] = []
+	var reserve_a: Array[int] = []
+	var reserve_b: Array[int] = []
+	var pairs: Array = []
+	for i: int in range(oa.size()):
+		var uid: int = int(oa[i])
+		if i < p:
+			active_a.append(uid)
+		else:
+			reserve_a.append(uid)
+	for j: int in range(ob.size()):
+		var uid2: int = int(ob[j])
+		if j < p:
+			active_b.append(uid2)
+		else:
+			reserve_b.append(uid2)
+	for k: int in range(p):
+		pairs.append({"a": active_a[k], "b": active_b[k]})
+	duel["active_a"] = active_a
+	duel["active_b"] = active_b
+	duel["reserve_a"] = reserve_a
+	duel["reserve_b"] = reserve_b
+	duel["pairs"] = pairs
+
+
+## Восстановить/почистить дуэли после загрузки (мёртвые и чужие id убираются).
+func rebuild_duels() -> void:
+	var keys: Array = duels.keys()
+	keys.sort()
+	var max_id: int = 0
+	for key: Variant in keys:
+		var raw: Variant = duels.get(key)
+		if not (raw is Dictionary):
+			duels.erase(key)
+			continue
+		var duel: Dictionary = raw as Dictionary
+		var did: int = int(duel.get("id", int(key)))
+		var oa: Array[int] = []
+		for raw_a: Variant in (duel.get("order_a", []) as Array):
+			var uid: int = int(raw_a)
+			var u: Unit = units.get(uid, null) as Unit
+			if u != null and not u.is_dead() and u.owner == int(duel.get("owner_a", -1)) and not oa.has(uid):
+				oa.append(uid)
+		var ob: Array[int] = []
+		for raw_b: Variant in (duel.get("order_b", []) as Array):
+			var uid2: int = int(raw_b)
+			var u2: Unit = units.get(uid2, null) as Unit
+			if u2 != null and not u2.is_dead() and u2.owner == int(duel.get("owner_b", -1)) and not ob.has(uid2):
+				ob.append(uid2)
+		if oa.is_empty() or ob.is_empty():
+			duels.erase(key)
+			continue
+		duel["id"] = did
+		duel["order_a"] = oa
+		duel["order_b"] = ob
+		fill_duel_views(duel)
+		duels.erase(key)
+		duels[did] = duel
+		max_id = maxi(max_id, did)
+	next_duel_id = maxi(next_duel_id, max_id + 1)
 
 
 # ---------------------------------------------------------------- ГПСЧ систем и хеш состояния
@@ -833,16 +1331,30 @@ func player_state_hash(player_id: int) -> int:
 		var xp: Dictionary = {}
 		for k: Variant in u.skill_xp.keys():
 			xp[String(k)] = float(u.skill_xp[k])
-		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d carry=%s:%d/%d travel=%d:%d hides=%d cd=%.4f" % [
+		lines.append("u %d sect=%d cell=%d:%d owner=%d hp=%.4f s=%.4f skills=%s xp=%s eq=%s order=%s at=%s in_combat=%d squad=%d job=%s skill=%s prof=%s sched=%s week=%s prio=%s auto=%d carry=%s:%d/%d travel=%d:%d hides=%d cd=%.4f" % [
 			u.id, u.sector_id, u.cell.x, u.cell.y, u.owner, u.hp, u.satiety,
 			canonical(sk), canonical(xp), canonical(u.equipment), u.order_kind,
 			"%d:%d" % [u.order_cell.x, u.order_cell.y], 1 if u.in_combat else 0,
+			u.squad_id,
 			u.order_job, u.order_skill,
 			"%s|%s|%d" % [u.name, u.gender, u.age], canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities),
 			1 if u.auto_order else 0, u.carry_type, u.carry_amount, u.carry_capacity, u.travel_target_sector, u.travel_target_cell.x,
 			u.hunt_hides_pending, u.hunt_cooldown])
 		lines.append("u_origin %d origin=%s traits=%s tp=%d" % [
 			u.id, u.origin_id, ",".join(PackedStringArray(u.traits)), u.trait_points])
+	# v16: отряды игрока (порядок участников важен для ротации в бою).
+	var squad_keys: Array = squads.keys()
+	squad_keys.sort()
+	for key: Variant in squad_keys:
+		var s: Squad = squads[key] as Squad
+		if s == null or s.owner != player_id:
+			continue
+		var mem_parts: PackedStringArray = PackedStringArray()
+		for raw_mid: Variant in s.member_ids:
+			mem_parts.append(str(int(raw_mid)))
+		lines.append("squad %d owner=%d sector=%d leader=%d cell=%d:%d members=%s name=%s order=%s at=%d:%d target=%d in_combat=%d" % [
+			s.id, s.owner, s.sector_id, s.leader_id, s.cell.x, s.cell.y, ",".join(mem_parts), s.name,
+			s.order_kind, s.order_cell.x, s.order_cell.y, s.target_unit_id, 1 if s.in_combat else 0])
 	for sp: Stockpile in stockpiles_of(player_id):
 		lines.append("stockpile %d colony=%d %s" % [sp.id, sp.colony_id, canonical(sp.stock)])
 	for key: Variant in colonies.keys():
@@ -903,13 +1415,45 @@ func state_hash() -> int:
 	uids.sort()
 	for key: Variant in uids:
 		var u: Unit = units[key]
-		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f joy=%.4f type=%s carry=%s:%d hides=%d hunt_cd=%.4f" % [
+		lines.append("unit %d owner=%d sector=%d cell=%d:%d hp=%.4f s=%.4f joy=%.4f type=%s squad=%d in_combat=%d carry=%s:%d hides=%d hunt_cd=%.4f" % [
 			u.id, u.owner, u.sector_id, u.cell.x, u.cell.y, u.hp, u.satiety, u.joy, u.type_id,
+			u.squad_id, 1 if u.in_combat else 0,
 			u.carry_type, u.carry_amount, u.hunt_hides_pending, u.hunt_cooldown])
 		lines.append("unit_extra %d prof=%s|%s|%d sched=%s week=%s prio=%s" % [
 			u.id, u.name, u.gender, u.age, canonical(u.schedule), canonical(u.weekly_schedule), canonical(u.priorities)])
 		lines.append("unit_origin %d origin=%s traits=%s tp=%d" % [
 			u.id, u.origin_id, ",".join(PackedStringArray(u.traits)), u.trait_points])
+	# v16: отряды и парные дуэли — состояние симуляции (входят в state_hash и сейв).
+	var squad_keys: Array = squads.keys()
+	squad_keys.sort()
+	for key: Variant in squad_keys:
+		var s: Squad = squads[key] as Squad
+		if s == null:
+			continue
+		var mem_parts: PackedStringArray = PackedStringArray()
+		for raw_mid: Variant in s.member_ids:
+			mem_parts.append(str(int(raw_mid)))
+		lines.append("squad %d owner=%d sector=%d leader=%d cell=%d:%d members=%s name=%s order=%s at=%d:%d target=%d in_combat=%d" % [
+			s.id, s.owner, s.sector_id, s.leader_id, s.cell.x, s.cell.y, ",".join(mem_parts), s.name,
+			s.order_kind, s.order_cell.x, s.order_cell.y, s.target_unit_id, 1 if s.in_combat else 0])
+	var duel_keys: Array = duels.keys()
+	duel_keys.sort()
+	for key: Variant in duel_keys:
+		var duel: Dictionary = duels[key] as Dictionary
+		if duel.is_empty():
+			continue
+		var oa_parts: PackedStringArray = PackedStringArray()
+		for raw_a: Variant in (duel.get("order_a", []) as Array):
+			oa_parts.append(str(int(raw_a)))
+		var ob_parts: PackedStringArray = PackedStringArray()
+		for raw_b: Variant in (duel.get("order_b", []) as Array):
+			ob_parts.append(str(int(raw_b)))
+		lines.append("duel %d sector=%d owners=%d,%d squads=%d,%d order_a=%s order_b=%s round=%d next=%d started=%d" % [
+			int(duel.get("id", int(key))), int(duel.get("sector_id", -1)),
+			int(duel.get("owner_a", 0)), int(duel.get("owner_b", 0)),
+			int(duel.get("squad_a", 0)), int(duel.get("squad_b", 0)),
+			",".join(oa_parts), ",".join(ob_parts),
+			int(duel.get("round", 0)), int(duel.get("next_round_tick", 0)), int(duel.get("started_tick", 0))])
 	for key: Variant in work_tasks.keys():
 		var t: WorkTask = world_task(key)
 		if t != null:
@@ -930,7 +1474,16 @@ func state_hash() -> int:
 	for key: Variant in cd_ids:
 		lines.append("loot_cd %d %d" % [int(key), int(loot_cooldowns[key])])
 	lines.append("wildlife ready=%d next_animal_id=%d" % [1 if wildlife_initialized else 0, next_animal_id])
-	lines.append("next_ids=%d,%d,%d,%d,%d,%d,%d,%d" % [next_unit_id, next_colony_id, next_task_id, next_building_id, next_stockpile_id, command_queue.count, next_command_seq, next_animal_id])
+	# ГПСЧ систем (включая "combat") — состояние симуляции; нужно для детерминизма сети/сейвов.
+	var rng_names: Array = system_rngs.keys()
+	rng_names.sort()
+	var rng_parts: PackedStringArray = PackedStringArray()
+	for rname: Variant in rng_names:
+		var rng_obj: DetRng = system_rngs[rname] as DetRng
+		if rng_obj != null:
+			rng_parts.append("%s=%d" % [String(rname), rng_obj.get_state()])
+	lines.append("rngs " + ",".join(rng_parts))
+	lines.append("next_ids=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d" % [next_unit_id, next_colony_id, next_task_id, next_building_id, next_stockpile_id, command_queue.count, next_command_seq, next_animal_id, next_squad_id, next_duel_id])
 	var pids: Array[int] = player_ids.duplicate()
 	pids.sort()
 	for pid: int in pids:

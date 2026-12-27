@@ -70,7 +70,7 @@ func close() -> void:
 
 func _build() -> void:
 	var dim: ColorRect = ColorRect.new()
-	dim.color = Color(0.01, 0.02, 0.04, 0.66)
+	dim.color = Color(0.043, 0.035, 0.027, 0.66)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
@@ -84,7 +84,7 @@ func _build() -> void:
 	_panel.offset_top = -280.0
 	_panel.offset_bottom = 280.0
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.032, 0.064, 0.086, 0.99), HudFx.C_BORDER_HOT, 16, 18, 12, 16))
+	_panel.add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.078, 0.063, 0.047, 0.99), HudFx.C_BORDER_HOT, 16, 18, 12, 16))
 	add_child(_panel)
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
@@ -349,7 +349,7 @@ func _rebuild_resources(ids: Array[String], colony: Colony) -> void:
 		cell.custom_minimum_size = Vector2(182, 36)
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0d1c25"), Color(1, 1, 1, 0.07), 9, 8, 4, 6))
+		cell.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#1a1510"), Color(1, 1, 1, 0.07), 9, 8, 4, 6))
 		_res_grid.add_child(cell)
 		var hb: HBoxContainer = HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 6)
@@ -368,7 +368,7 @@ func _rebuild_resources(ids: Array[String], colony: Colony) -> void:
 		hb.add_child(nm)
 		var amount: float = colony.stock_of(rid) if colony != null else 0.0
 		var atxt: String = str(roundi(amount)) if absf(amount - roundf(amount)) < 0.05 else ("%.1f" % amount)
-		var val: Label = UiTheme.label(atxt, 13, Color("#e9f4f1") if amount > 0.0 else Color(HudFx.C_DIM, 0.7))
+		var val: Label = UiTheme.label(atxt, 13, Color("#ece2cb") if amount > 0.0 else Color(HudFx.C_DIM, 0.7))
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		val.custom_minimum_size = Vector2(42, 0)
 		val.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -393,7 +393,7 @@ func _rebuild_slots(total: int, carriers: Array[Unit], world: WorldState) -> voi
 		card.custom_minimum_size = Vector2(250, 64)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#0d1c25"), Color(1, 1, 1, 0.08), 10, 8, 5, 8))
+		card.add_theme_stylebox_override("panel", HudFx.panel_style(Color("#1a1510"), Color(1, 1, 1, 0.08), 10, 8, 5, 8))
 		_slots_grid.add_child(card)
 		var hb: HBoxContainer = HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 8)
@@ -407,7 +407,7 @@ func _rebuild_slots(total: int, carriers: Array[Unit], world: WorldState) -> voi
 		bg.position = Vector2.ZERO
 		bg.size = Vector2(40, 46)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bg.add_theme_stylebox_override("panel", UiTheme.box(Color("#0d1a23"), Color("#263b46"), 8))
+		bg.add_theme_stylebox_override("panel", UiTheme.box(Color("#100d0a"), Color("#263b46"), 8))
 		ph.add_child(bg)
 		var portrait: Control = ColonistPortrait.new()
 		portrait.custom_minimum_size = Vector2(78, 88)

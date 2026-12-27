@@ -33,7 +33,7 @@ func setup(p_screen) -> void:
 	grow_vertical = Control.GROW_DIRECTION_END
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	custom_minimum_size = Vector2(288, 0)
-	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.035, 0.07, 0.092, 0.985), HudFx.C_BORDER_HOT, 13, 12, 10, 14))
+	add_theme_stylebox_override("panel", HudFx.panel_style(Color(0.063, 0.051, 0.039, 0.985), HudFx.C_BORDER_HOT, 13, 12, 10, 14))
 	visible = false
 	_build()
 
