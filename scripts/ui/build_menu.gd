@@ -10,7 +10,7 @@ signal closed
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
-const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "hunter_hut", "research_center", "mine"]
+const ORDER: Array[String] = ["house", "farm", "workshop", "sawmill", "hunter_hut", "smelter", "tailor", "cookhouse", "research_center", "mine"]
 const ICONS: Dictionary = {
 	"house": "icon_skill_construction",
 	"farm": "icon_skill_farming",
@@ -19,6 +19,9 @@ const ICONS: Dictionary = {
 	"research_center": "icon_skill_intellect",
 	"mine": "icon_skill_mining",
 	"hunter_hut": "icon_skill_animal_husbandry",
+	"smelter": "icon_skill_crafting",
+	"tailor": "icon_skill_crafting",
+	"cookhouse": "icon_skill_cooking",
 }
 const TIPS: Dictionary = {
 	"house": "Жильё для колонистов: +4 места. Доступно с самого начала.",
@@ -28,8 +31,13 @@ const TIPS: Dictionary = {
 	"research_center": "Учёные производят очки исследований для древа технологий.",
 	"mine": "Добывает железо, металлы или уголь на гексе с рудой. Ставится только на рудный гекс.",
 	"hunter_hut": "Сюда охотники несут мясо и шкуры. 2 мяса -> 3 еды; 2 шкуры -> 1 кожа. Нужна технология «Охота».",
+	"smelter": "Плавильня: 2 железа + 1 уголь -> 2 железных слитка за 4.5 с. Вдвое выгоднее мастерской; уголь — топливо. Нужна «Металлургия».",
+	"tailor": "Кожевенная мастерская: 3 кожи + 1 доска -> одежда (+2 брони, +5% работы); 1 кожа -> перчатки (+10% работы). Нужно «Кожевенное дело».",
+	"cookhouse": "Поварня: 2 ягоды + 2 мяса -> 5 еды; 1 мясо -> 2 еды; 3 ягоды -> 2 еды. Нужна «Кулинария».",
 }
 const TIME_SUFFIX: String = " с"
+## Короткие заголовки для узких карточек сетки 5×2 (полное название не влезает в две строки).
+const SHORT_TITLES: Dictionary = {"research_center": "Исслед. центр"}
 
 var screen = null
 var session: GameSession = null
@@ -126,9 +134,9 @@ func _build() -> void:
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(sep)
 
-	# ---------------- Сетка карточек (6 зданий)
+	# ---------------- Сетка карточек (10 зданий: 5×2, чтобы все помещались в 1280×720)
 	_grid = GridContainer.new()
-	_grid.columns = 3
+	_grid.columns = 5
 	_grid.add_theme_constant_override("h_separation", 12)
 	_grid.add_theme_constant_override("v_separation", 12)
 	col.add_child(_grid)
@@ -147,7 +155,7 @@ func _build() -> void:
 func _make_card(type_id: String) -> void:
 	var entry: Dictionary = data.building_entry(type_id)
 	var card: PanelContainer = PanelContainer.new()
-	card.custom_minimum_size = Vector2(0, 150)
+	card.custom_minimum_size = Vector2(0, 0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -157,82 +165,89 @@ func _make_card(type_id: String) -> void:
 	card.mouse_exited.connect(_on_card_hover.bind(type_id, false))
 	_grid.add_child(card)
 
-	var hb: HBoxContainer = HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 12)
-	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(hb)
+	var v: VBoxContainer = VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(v)
 
+	# Шапка: иконка + название в 2 строки (без бейджа — он уходит в подвал карточки).
+	var hb: HBoxContainer = HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(hb)
 	var icon: Control = BuildingGlyph.new()
 	icon.kind = type_id
-	icon.custom_minimum_size = Vector2(54, 54)
+	icon.custom_minimum_size = Vector2(38, 38)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(icon)
 
-	var v: VBoxContainer = VBoxContainer.new()
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 2)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.add_child(v)
-
-	var top: HBoxContainer = HBoxContainer.new()
-	top.add_theme_constant_override("separation", 6)
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(top)
-	var title: Label = UiTheme.label(String(entry.get("title", type_id)), 16, HudFx.C_TEXT)
+	var title: Label = UiTheme.label(String(SHORT_TITLES.get(type_id, entry.get("title", type_id))), 14, HudFx.C_TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.clip_text = true
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.max_lines_visible = 2
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.custom_minimum_size = Vector2(0, 0)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(title)
-	var badge_box: PanelContainer = PanelContainer.new()
-	badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_box.add_theme_stylebox_override("panel", _badge_style(true))
-	top.add_child(badge_box)
-	var badge: Label = UiTheme.label("ДОСТУПНО", 10, Color("#c9f3e7"))
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_box.add_child(badge)
+	hb.add_child(title)
 
 	var desc: Label = UiTheme.label(String(TIPS.get(type_id, entry.get("description", ""))), 12, HudFx.C_DIM)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.max_lines_visible = 2
-	desc.custom_minimum_size = Vector2(240, 34)
+	desc.custom_minimum_size = Vector2(0, 34)
 	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(desc)
 
-	var cost_row: HBoxContainer = HBoxContainer.new()
-	cost_row.add_theme_constant_override("separation", 8)
-	cost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(cost_row)
+	# Стоимость и время — отдельными строками, чтобы длинная стоимость не обрезалась.
+	var cost_box: VBoxContainer = VBoxContainer.new()
+	cost_box.add_theme_constant_override("separation", 1)
+	cost_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(cost_box)
 	var cost: Label = UiTheme.label("Стоимость: " + _format_cost(entry.get("cost", {}) as Dictionary), 11, HudFx.C_TEXT)
-	cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cost.clip_text = true
+	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cost.custom_minimum_size = Vector2(0, 0)
 	cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cost_row.add_child(cost)
+	cost_box.add_child(cost)
 	var time_lbl: Label = UiTheme.label("Стройка: %.0f с" % float(entry.get("work", 0.0)), 11, HudFx.C_DIM)
 	time_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cost_row.add_child(time_lbl)
+	cost_box.add_child(time_lbl)
 
 	var req: Label = UiTheme.label(_requirements_text(type_id, entry), 11, HudFx.C_DIM)
 	req.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	req.custom_minimum_size = Vector2(240, 0)
+	req.custom_minimum_size = Vector2(0, 0)
 	req.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(req)
+
+	# Причина недоступности: отдельная строка, появляется только когда здание недоступно.
+	var reason: Label = UiTheme.label("", 11, UiTheme.WARN)
+	reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	reason.custom_minimum_size = Vector2(0, 0)
+	reason.visible = false
+	reason.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(reason)
 
 	var foot: HBoxContainer = HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 6)
 	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(foot)
-	var reason: Label = UiTheme.label("", 11, UiTheme.WARN)
-	reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reason.clip_text = true
-	reason.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	reason.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	foot.add_child(reason)
+	var badge_box: PanelContainer = PanelContainer.new()
+	badge_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_box.add_theme_stylebox_override("panel", _badge_style(true))
+	foot.add_child(badge_box)
+	var badge: Label = UiTheme.label("ДОСТУПНО", 9, Color("#c9f3e7"))
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_box.add_child(badge)
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	foot.add_child(spacer)
 	var btn: Button = Button.new()
 	btn.text = "Выбрать"
-	btn.custom_minimum_size = Vector2(104, 29)
+	btn.custom_minimum_size = Vector2(98, 28)
+	btn.add_theme_font_size_override("font_size", 12)
 	btn.tooltip_text = "Выбрать здание и указать клетку"
-	HudFx.accent_button(btn, 13)
+	HudFx.accent_button(btn, 12)
 	HudFx.wire_button(btn)
 	btn.pressed.connect(_choose.bind(type_id))
 	foot.add_child(btn)
@@ -411,13 +426,14 @@ func refresh(world: WorldState, sector_id: int, player_id: int = 1) -> void:
 		title.add_theme_color_override("font_color", HudFx.C_TEXT if ok else HudFx.C_DIM)
 		cost.add_theme_color_override("font_color", HudFx.C_TEXT if ok else UiTheme.WARN)
 		reason.text = "" if ok else reason_text
+		reason.visible = not ok
 		btn.disabled = not ok
 		btn.text = "Выбрать" if ok else "Недоступно"
 		if ok:
-			HudFx.accent_button(btn, 13)
+			HudFx.accent_button(btn, 12)
 			btn.tooltip_text = "Выбрать «%s» и указать клетку на карте" % String(entry.get("title", type_id))
 		else:
-			HudFx.outline_button(btn, 13)
+			HudFx.outline_button(btn, 12)
 			btn.tooltip_text = reason_text
 		var tip: String = "%s\nСтоимость: %s. Стройка: %.0f с.\n%s" % [
 			String(TIPS.get(type_id, entry.get("description", ""))),

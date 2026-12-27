@@ -590,6 +590,12 @@ func _building_short_title(b: Building) -> String:
 			return "Рудник"
 		"sawmill":
 			return "Лесопилка"
+		"smelter":
+			return "Плавильня"
+		"tailor":
+			return "Кожевенная"
+		"cookhouse":
+			return "Поварня"
 	return String(data.building_entry(b.type_id).get("title", b.type_id)) if data != null else b.type_id
 
 
@@ -1558,6 +1564,11 @@ func _set_target_mode(mode: String) -> void:
 		"move_building": "Перенос: укажите клетку (ЛКМ), [Esc] — отмена",
 	}
 	_target_label.text = String(titles.get(mode, ""))
+	# Data-driven режимы строительства: любое здание из buildings.json получает подпись.
+	if _target_label.text == "" and mode.begins_with("build_") and data != null:
+		var build_title: String = String(data.building_entry(mode.trim_prefix("build_")).get("title", ""))
+		if build_title != "":
+			_target_label.text = "%s: укажите свободную клетку рядом с колонией (ЛКМ), [Esc] — отмена" % build_title
 	_sync_building_menu()
 
 
@@ -3453,13 +3464,9 @@ func _update_build_preview() -> void:
 			_view3d.clear_build_preview()
 		return
 	var type_id: String = ""
-	match _target_mode:
-		"build_house": type_id = "house"
-		"build_farm": type_id = "farm"
-		"build_workshop": type_id = "workshop"
-		"build_research_center": type_id = "research_center"
-		"build_mine": type_id = "mine"
-		"build_sawmill": type_id = "sawmill"
+	# Любое здание из data/buildings.json: режим "build_<type_id>" (data-driven).
+	if _target_mode.begins_with("build_"):
+		type_id = _target_mode.trim_prefix("build_")
 	if type_id == "" or _hover_cell.x < 0:
 		_view3d.clear_build_preview()
 		return
@@ -3549,6 +3556,10 @@ func _apply_target_cell(mode: String, cell: Vector2i, shift: bool) -> void:
 			_issue_found_colony(ids, cell)
 		"move_building":
 			_finish_move_building(cell)
+		_:
+			# Новые здания (и охотничья хижина): тот же путь, что у мастерской/лесопилки.
+			if mode.begins_with("build_"):
+				_issue_build(mode.trim_prefix("build_"), cell, false)
 
 
 ## Завершить перенос выбранного здания в клетку cell (ЛКМ в режиме move_building).
@@ -3628,8 +3639,6 @@ func _on_build_menu_chosen(type_id: String) -> void:
 	if session == null or data == null:
 		return
 	if data.building_entry(type_id).is_empty():
-		return
-	if not ["house", "farm", "workshop", "sawmill", "research_center", "mine"].has(type_id):
 		return
 	_target_shift = false
 	_set_target_mode("build_%s" % type_id)

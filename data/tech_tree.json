@@ -17,9 +17,9 @@
       "cost": {"research": 40, "wood": 20},
       "time": 60.0,
       "requires": [],
-      "unlocks": ["resource:metal"],
+      "unlocks": ["resource:metal", "building:smelter", "recipe:smelt_iron"],
       "effects": {"ore_mult": 1.15},
-      "description": "Открывает добычу металлов в секторах владельца. Руда из гексов и рудников: +15%."
+      "description": "Открывает металлы и плавильню (2 железа + 1 уголь → 2 слитка). Руда: +15%."
     },
     "agriculture": {
       "title": "Земледелие",
@@ -100,6 +100,26 @@
       "unlocks": ["building:hunter_hut", "recipe:smoke_meat", "recipe:tan_hides", "effect:hunt_yield_mult"],
       "effects": {"hunt_yield_mult": 1.25},
       "description": "Открывает охотничью хижину, копчение мяса и выделку шкур. Добыча с зайцев +25% (мясо и шкуры)."
+    },
+    "tailoring": {
+      "title": "Кожевенное дело",
+      "level": 2,
+      "cost": {"research": 45, "leather": 2, "wood": 10},
+      "time": 65.0,
+      "requires": ["hunting"],
+      "unlocks": ["building:tailor", "recipe:sew_leather_clothes", "recipe:sew_leather_gloves", "effect:leather_yield_mult"],
+      "effects": {"leather_yield_mult": 1.25},
+      "description": "Открывает кожевенную мастерскую: одежда (+2 брони), перчатки (+10% работы). Выделка шкур: +25% кожи."
+    },
+    "cuisine": {
+      "title": "Кулинария",
+      "level": 2,
+      "cost": {"research": 40, "berries": 6, "wood": 10},
+      "time": 60.0,
+      "requires": ["foraging"],
+      "unlocks": ["building:cookhouse", "recipe:berry_stew", "recipe:roast_meat", "recipe:berry_jam", "effect:cookhouse_output_mult"],
+      "effects": {"cookhouse_output_mult": 1.20},
+      "description": "Открывает поварню: рагу (2 ягоды + 2 мяса → 5 еды), жаркое и джем. Еда поварни: +20%."
     }
   }
 }

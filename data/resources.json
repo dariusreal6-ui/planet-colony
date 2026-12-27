@@ -224,5 +224,31 @@
     "requires_tech": "",
     "spoil_rate": 0,
     "color": "#8a5a33"
+  },
+  "leather_clothes": {
+    "title": "Кожаная одежда",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#a97443"
+  },
+  "leather_gloves": {
+    "title": "Кожаные перчатки",
+    "kind": "produced",
+    "p_base": 0.0,
+    "regen_amount": 0.0,
+    "cell_max": 0.0,
+    "terrain": [],
+    "density": 0.0,
+    "spawn_chance": 0.0,
+    "requires_tech": "",
+    "spoil_rate": 0,
+    "color": "#b8834d"
   }
 }

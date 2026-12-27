@@ -12,6 +12,8 @@ extends RefCounted
 ##     farm_output_mult     — выход еды на ферме (ProductionSystem);
 ##     research_output_mult — выход очков research из отчётов центра (ProductionSystem);
 ##     craft_yield_mult     — выход всех рецептов мастерской (ProductionSystem);
+##     cookhouse_output_mult — выход рецептов поварни (ProductionSystem);
+##     leather_yield_mult   — выход выделки шкур tan_hides (ProductionSystem);
 ##     build_speed_mult     — скорость строительных работ (ConstructionSystem);
 ##     research_speed_mult  — скорость изучения технологий (ResearchSystem).
 ##   АДДИТИВНЫЕ БОНУСЫ (суммируются между технологиями игрока):
@@ -34,6 +36,8 @@ const MULTIPLIER_KEYS: Array[String] = [
 	"research_speed_mult",
 	"forage_yield_mult",
 	"hunt_yield_mult",
+	"cookhouse_output_mult",
+	"leather_yield_mult",
 ]
 const ADDITIVE_KEYS: Array[String] = ["craft_quality_bonus"]
 
@@ -142,6 +146,16 @@ static func hunt_yield_mult(world: WorldState, player_id: int, data: GameData = 
 	return multiplier(world, player_id, "hunt_yield_mult", data)
 
 
+## Бонус поварни (технология «Кулинария»).
+static func cookhouse_output_mult(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return multiplier(world, player_id, "cookhouse_output_mult", data)
+
+
+## Бонус выделки шкур (технология «Кожевенное дело»).
+static func leather_yield_mult(world: WorldState, player_id: int, data: GameData = null) -> float:
+	return multiplier(world, player_id, "leather_yield_mult", data)
+
+
 ## Множитель добычи конкретного ресурса на гексе/в руднике.
 ## wood -> wood_yield_mult; iron/metal/coal -> ore_mult; остальные — 1.0.
 static func gather_mult(world: WorldState, player_id: int, resource_id: String, data: GameData = null) -> float:
@@ -156,7 +170,8 @@ static func gather_mult(world: WorldState, player_id: int, resource_id: String, 
 
 ## Множитель выхода рецепта с учётом типа здания, где он выполняется:
 ##   farm -> farm_output_mult; research_center -> research_output_mult;
-##   workshop -> craft_yield_mult; sawmill -> sawmill_output_mult.
+##   workshop -> craft_yield_mult; sawmill -> sawmill_output_mult;
+##   cookhouse -> cookhouse_output_mult; tan_hides -> leather_yield_mult.
 ## Неизвестный рецепт/здание -> 1.0.
 static func recipe_output_mult(world: WorldState, player_id: int, recipe_id: String, data: GameData = null) -> float:
 	if world == null or recipe_id == "":
@@ -165,6 +180,8 @@ static func recipe_output_mult(world: WorldState, player_id: int, recipe_id: Str
 	if d == null:
 		return 1.0
 	var building: String = String(d.recipe_entry(recipe_id).get("building", ""))
+	if recipe_id == "tan_hides":
+		return leather_yield_mult(world, player_id, data)
 	match building:
 		"farm":
 			return farm_output_mult(world, player_id, data)
@@ -174,6 +191,8 @@ static func recipe_output_mult(world: WorldState, player_id: int, recipe_id: Str
 			return craft_yield_mult(world, player_id, data)
 		"sawmill":
 			return multiplier(world, player_id, "sawmill_output_mult", data)
+		"cookhouse":
+			return cookhouse_output_mult(world, player_id, data)
 	return 1.0
 
 
@@ -216,6 +235,10 @@ static func effect_title(key: String) -> String:
 			return "сбор ягод"
 		"hunt_yield_mult":
 			return "добыча с охоты"
+		"cookhouse_output_mult":
+			return "выход еды в поварне"
+		"leather_yield_mult":
+			return "выход кожи при выделке"
 	return key
 
 

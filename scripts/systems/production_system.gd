@@ -100,6 +100,9 @@ func _tick_building(world: WorldState, b: Building, dt: float) -> void:
 	var quality: float = clampf(1.0 + float(recipe.get("quality_per_level", 0.0)) * float(maxi(best_level - 1, 0)) \
 		+ TechnologyEffects.recipe_quality_bonus(world, owner_id, b.recipe_id, _data), 1.0, float(recipe.get("max_quality", 1.0)))
 	_add_to_store(world, owner_id, colony, output, quality, b)
+	# Этап «контент»: готовые предметы с auto_equip=true работник надевает сам
+	# (если слот свободен и требования выполнены), иначе предмет остаётся на складе.
+	_auto_equip(world, owner_id, colony, output, workers)
 
 
 ## Работники здания: ORDER_PRODUCE, order_task_id == building.id, рядом (Чебышёв <= 1).
@@ -149,3 +152,38 @@ func _add_to_store(world: WorldState, player_id: int, colony: Colony, output: Di
 			var rid: String = String(res_id)
 			if building.storage.has(rid) or building.storage.size() < building.storage_slots:
 				building.storage[rid] = float(building.storage.get(rid, 0.0)) + amount
+
+
+## Автоэкипировка готового предмета (items.json -> "auto_equip": true).
+## Работник этого здания с подходящим навыком и свободным слотом надевает предмет;
+## предмет списывается со склада. Если желающих нет — остаётся на складе.
+func _auto_equip(world: WorldState, player_id: int, colony: Colony, output: Dictionary, workers: Array[Unit]) -> void:
+	var ids: Array = output.keys()
+	ids.sort()
+	for raw_id: Variant in ids:
+		var item_id: String = String(raw_id)
+		var item: Dictionary = _data.item_entry(item_id)
+		if item.is_empty() or not bool(item.get("auto_equip", false)):
+			continue
+		var slot: String = String(item.get("slot", ""))
+		if not Unit.EQUIP_SLOTS.has(slot):
+			continue
+		for u: Unit in workers:
+			if u == null or u.is_dead() or u.in_combat or u.item_in_slot(slot) != "":
+				continue
+			if _data.requires_failure(item, u.skill_level(_data.requires_skill(item))) != "":
+				continue
+			if not _consume_stock(world, player_id, colony, item_id, 1.0):
+				continue
+			u.equipment[slot] = item_id
+			break
+
+
+## Списать предмет со склада игрока: сначала склады-тайлы, затем colony.stock.
+func _consume_stock(world: WorldState, player_id: int, colony: Colony, res_id: String, amount: float) -> bool:
+	if world.player_stock_of(player_id, res_id) + 1e-6 >= amount and world.player_pay(player_id, {res_id: amount}):
+		return true
+	if colony != null and colony.stock_of(res_id) + 1e-6 >= amount:
+		colony.stock[res_id] = colony.stock_of(res_id) - amount
+		return true
+	return false

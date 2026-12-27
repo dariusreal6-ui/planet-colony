@@ -31,5 +31,23 @@
     "modifiers": {"damage": 0.0, "armor": 1.0, "work_speed": 0.05},
     "cost": {"planks": 1.0},
     "description": "Головной убор: +1 броня, +5% к скорости работы."
+  },
+  "leather_clothes": {
+    "title": "Кожаная одежда",
+    "slot": "armour",
+    "requires": {},
+    "modifiers": {"damage": 0.0, "armor": 2.0, "work_speed": 0.05},
+    "cost": {"leather": 3.0, "planks": 1.0},
+    "auto_equip": true,
+    "description": "Кожаная одежда: +2 брони и +5% к скорости работы. После пошива надевается работником автоматически, если слот брони свободен."
+  },
+  "leather_gloves": {
+    "title": "Кожаные перчатки",
+    "slot": "tool",
+    "requires": {},
+    "modifiers": {"damage": 0.0, "armor": 0.0, "work_speed": 0.10},
+    "cost": {"leather": 1.0},
+    "auto_equip": true,
+    "description": "Кожаные перчатки: +10% к скорости работы. После пошива надеваются работником автоматически, если слот инструмента свободен."
   }
 }

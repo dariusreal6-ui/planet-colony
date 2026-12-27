@@ -1,6 +1,7 @@
 extends Control
 ## Простая программная векторная иконка здания для окна строительства:
-## домик / росток / молоток / колба / кирка в спокойной плитке. Без картинок-эмодзи.
+## домик / росток / молоток / колба / кирка / хижина / печь / игла / котелок в спокойной плитке.
+## Без картинок-эмодзи.
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
@@ -66,6 +67,37 @@ func _paint() -> void:
 			draw_rect(Rect2(o + Vector2(24, 33) * k, Vector2(7, 11) * k), col)
 			_lines(o, k, Color("#f2deb5"), [[Vector2(19, 8), Vector2(25, 11), Vector2(27, 17), Vector2(29, 11), Vector2(35, 8)]], 1.9)
 			draw_circle(o + Vector2(27, 15) * k, 1.5 * k, Color("#f2deb5"))
+		"smelter":
+			col = Color("#f0a35e")
+			# Плавильня: печь-домна с трубой, огонь в топке и искры.
+			_lines(o, k, col, [[Vector2(31, 14), Vector2(31, 8), Vector2(40, 8), Vector2(40, 22)],
+				[Vector2(27, 20), Vector2(22, 28), Vector2(22, 44), Vector2(44, 44), Vector2(44, 28), Vector2(39, 20)]], 2.4)
+			draw_line(o + Vector2(27, 20) * k, o + Vector2(39, 20) * k, col, 2.4, true)
+			draw_colored_polygon(PackedVector2Array([o + Vector2(33, 27) * k, o + Vector2(38, 34) * k, o + Vector2(37, 39) * k,
+				o + Vector2(33, 41) * k, o + Vector2(29, 39) * k, o + Vector2(28, 35) * k, o + Vector2(31, 31) * k]), Color("#f6c453"))
+			draw_colored_polygon(PackedVector2Array([o + Vector2(33, 33) * k, o + Vector2(35, 37) * k, o + Vector2(33, 40) * k, o + Vector2(31, 37) * k]), Color("#ffe6a0"))
+			draw_circle(o + Vector2(25, 13) * k, 1.5 * k, Color(col, 0.7))
+			draw_circle(o + Vector2(46, 11) * k, 1.2 * k, Color(col, 0.55))
+		"tailor":
+			col = Color("#d9b089")
+			# Кожевенная мастерская: шкура, игла с ниткой и стежки.
+			draw_colored_polygon(PackedVector2Array([o + Vector2(8, 31) * k, o + Vector2(12, 23) * k, o + Vector2(22, 21) * k,
+				o + Vector2(29, 27) * k, o + Vector2(29, 38) * k, o + Vector2(22, 44) * k, o + Vector2(12, 42) * k]), Color("#b97a48"))
+			_lines(o, k, Color("#e8c79c"), [[Vector2(13, 30), Vector2(18, 28), Vector2(23, 31)], [Vector2(13, 36), Vector2(18, 34), Vector2(23, 37)]], 1.5)
+			draw_line(o + Vector2(27, 41) * k, o + Vector2(45, 12) * k, Color("#f1e4c8"), 2.8, true)
+			draw_arc(o + Vector2(43.2, 15.0) * k, 2.0 * k, 0.0, TAU, 12, Color("#f1e4c8"), 1.5, true)
+			_lines(o, k, Color("#f1e4c8"), [[Vector2(35, 30), Vector2(32, 36), Vector2(35, 41), Vector2(42, 41)]], 1.5)
+		"cookhouse":
+			col = Color("#e8d9a8")
+			# Поварня: котелок над огнём, крышка и пар.
+			_lines(o, k, col, [[Vector2(11, 27), Vector2(14, 39), Vector2(20, 44), Vector2(34, 44), Vector2(40, 39), Vector2(43, 27)]], 2.6)
+			draw_line(o + Vector2(9, 27) * k, o + Vector2(45, 27) * k, col, 2.6, true)
+			draw_line(o + Vector2(20, 27) * k, o + Vector2(20, 31) * k, Color(col, 0.7), 1.8, true)
+			draw_line(o + Vector2(34, 27) * k, o + Vector2(34, 31) * k, Color(col, 0.7), 1.8, true)
+			draw_line(o + Vector2(27, 27) * k, o + Vector2(27, 21) * k, col, 2.2, true)
+			draw_circle(o + Vector2(27, 20) * k, 2.2 * k, col)
+			_lines(o, k, Color("#a9e2d5"), [[Vector2(19, 16), Vector2(17, 12), Vector2(19, 8)], [Vector2(27, 14), Vector2(25, 10), Vector2(27, 6)], [Vector2(35, 16), Vector2(33, 12), Vector2(35, 8)]], 1.6)
+			draw_colored_polygon(PackedVector2Array([o + Vector2(27, 46) * k, o + Vector2(31, 49) * k, o + Vector2(27, 50) * k, o + Vector2(23, 49) * k]), Color("#f0a35e"))
 		_:
 			draw_circle(o + Vector2(27, 27) * k, 12.0 * k, col)
 

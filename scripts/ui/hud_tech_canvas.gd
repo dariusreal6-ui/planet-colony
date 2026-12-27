@@ -10,13 +10,16 @@ signal zoom_changed(zoom: float)
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
-const CARD_W: float = 264.0
+const CARD_W: float = 252.0
 const CARD_H: float = 166.0
-const COL_GAP: float = 82.0
-const ROW_GAP: float = 22.0
-const PAD_X: float = 30.0
-const PAD_TOP: float = 44.0
-const PAD_BOTTOM: float = 20.0
+const COL_GAP: float = 40.0
+const ROW_GAP: float = 18.0
+const PAD_X: float = 20.0
+const PAD_TOP: float = 40.0
+const PAD_BOTTOM: float = 16.0
+## Максимум карточек в одном подстолбце: при 12 технологиях дерево
+## раскладывается в 5×3 и целиком помещается в 1280×720 без прокрутки.
+const MAX_ROWS: int = 3
 const ZOOM_MIN: float = 0.75
 const ZOOM_MAX: float = 1.45
 ## Короткие подписи ресурсов в строке стоимости карточки (полные названия не влезают:
@@ -37,7 +40,7 @@ var player_id: int = 1
 
 var _world: WorldState = null
 var _rects: Dictionary = {}  # tech_id -> Rect2 (design coords)
-var _cols: Array = []  # [{"level": int, "ids": Array, "x": float}]
+var _cols: Array = []  # [{"level": int, "ids": Array, "x": float, "width": float}] — группы уровня
 var _content: Rect2 = Rect2()
 var _zoom: float = 1.0
 var _offset: Vector2 = Vector2.ZERO
@@ -80,17 +83,24 @@ func _build_layout() -> void:
 		(by_level[lvl] as Array).append(tid)
 	var levels: Array = by_level.keys()
 	levels.sort()
-	var max_rows: int = 1
+	var subcols: int = 0
 	for li: int in range(levels.size()):
 		var lvl2: int = int(levels[li])
 		var ids: Array = by_level[lvl2] as Array
-		max_rows = maxi(max_rows, ids.size())
-		var x: float = PAD_X + float(li) * (CARD_W + COL_GAP)
-		_cols.append({"level": lvl2, "ids": ids, "x": x})
-		for ri: int in range(ids.size()):
-			_rects[String(ids[ri])] = Rect2(x, PAD_TOP + float(ri) * (CARD_H + ROW_GAP), CARD_W, CARD_H)
-	var total_w: float = PAD_X * 2.0 + float(_cols.size()) * CARD_W + maxf(0.0, float(_cols.size() - 1)) * COL_GAP
-	var total_h: float = PAD_TOP + float(max_rows) * CARD_H + maxf(0.0, float(max_rows - 1)) * ROW_GAP + PAD_BOTTOM
+		var n_sub: int = maxi(1, int(ceil(float(ids.size()) / float(MAX_ROWS))))
+		var group_x: float = PAD_X + float(subcols) * (CARD_W + COL_GAP)
+		for si: int in range(n_sub):
+			var sx: float = PAD_X + float(subcols + si) * (CARD_W + COL_GAP)
+			for ri: int in range(MAX_ROWS):
+				var idx: int = si * MAX_ROWS + ri
+				if idx >= ids.size():
+					break
+				_rects[String(ids[idx])] = Rect2(sx, PAD_TOP + float(ri) * (CARD_H + ROW_GAP), CARD_W, CARD_H)
+		var group_w: float = float(n_sub) * CARD_W + float(maxi(n_sub - 1, 0)) * COL_GAP
+		_cols.append({"level": lvl2, "ids": ids, "x": group_x, "width": group_w})
+		subcols += n_sub
+	var total_w: float = PAD_X * 2.0 + float(subcols) * CARD_W + maxf(0.0, float(subcols - 1)) * COL_GAP
+	var total_h: float = PAD_TOP + float(MAX_ROWS) * CARD_H + float(MAX_ROWS - 1) * ROW_GAP + PAD_BOTTOM
 	_content = Rect2(0.0, 0.0, total_w, total_h)
 
 
@@ -346,12 +356,13 @@ func _draw() -> void:
 	# Дорожки уровней.
 	for col_def: Dictionary in _cols:
 		var cx: float = float(col_def.get("x", 0.0))
+		var lane_w: float = float(col_def.get("width", CARD_W))
 		var lane: StyleBoxFlat = StyleBoxFlat.new()
 		lane.bg_color = Color(1.0, 1.0, 1.0, 0.018)
 		lane.border_color = Color(1.0, 1.0, 1.0, 0.035)
 		lane.set_border_width_all(1)
 		lane.set_corner_radius_all(14)
-		draw_style_box(lane, Rect2(cx - 14.0, 8.0, CARD_W + 28.0, _content.size.y - 16.0))
+		draw_style_box(lane, Rect2(cx - 14.0, 8.0, lane_w + 28.0, _content.size.y - 16.0))
 		draw_string(font, Vector2(cx, 30.0), "УРОВЕНЬ %d" % int(col_def.get("level", 1)), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(HudFx.C_MINT_DIM, 0.9))
 
 	# Линии-зависимости со стрелками.
