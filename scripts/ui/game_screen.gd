@@ -52,12 +52,12 @@ const HEALTH_REDRAW_INTERVAL: float = 1.0 / 30.0
 
 const COMMAND_GRID: Array[Dictionary] = [
 	{"id": "gather", "hotkey": "Q", "icon": "icon_mining", "title": "Добыча (колонист)"},
-	{"id": "move", "hotkey": "W", "icon": "icon_pickup", "title": "Движение [M] — идти без боя"},
+	{"id": "move", "hotkey": "", "icon": "icon_pickup", "title": "Движение [M] — идти без боя"},
 	{"id": "hold", "hotkey": "E", "icon": "icon_check", "title": "Держать позицию [H]"},
 	{"id": "patrol", "hotkey": "R", "icon": "icon_patrol", "title": "Патруль [P]"},
-	{"id": "attack_move", "hotkey": "A", "icon": "icon_attack", "title": "Атака-марш [A] + ЛКМ"},
-	{"id": "stop", "hotkey": "S", "icon": "icon_close", "title": "Стоп [S]"},
-	{"id": "build_house", "hotkey": "D", "icon": "icon_skill_crafting", "title": "Построить дом"},
+	{"id": "attack_move", "hotkey": "", "icon": "icon_attack", "title": "Атака-марш — кнопка + ЛКМ"},
+	{"id": "stop", "hotkey": "", "icon": "icon_close", "title": "Стоп — кнопка"},
+	{"id": "build_house", "hotkey": "", "icon": "icon_skill_crafting", "title": "Построить дом"},
 	{"id": "build_farm", "hotkey": "F", "icon": "icon_skill_farming", "title": "Построить ферму"},
 	{"id": "idle_worker", "hotkey": "Z", "icon": "icon_stats", "title": "Свободный рабочий [F1 / . / ,]"},
 	{"id": "same_type", "hotkey": "X", "icon": "icon_skill_intellect", "title": "Все юниты того же типа на экране"},
@@ -85,6 +85,8 @@ const HudCalendarPopup = preload("res://scripts/ui/hud_calendar_popup.gd")
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const ColonistPortrait = preload("res://scripts/ui/colonist_portrait.gd")
 const HudGradientBar = preload("res://scripts/ui/hud_gradient_bar.gd")
+const HudStarterTracker = preload("res://scripts/ui/hud_starter_tracker.gd")
+const HudAlerts = preload("res://scripts/ui/hud_alerts.gd")
 
 var session: GameSession = null
 var data: GameData = null
@@ -140,6 +142,9 @@ var _moving_building_id: int = 0
 ## Подтверждение сноса: первый клик — «Точно снести?», второй в течение 3 с — команда.
 var _pending_demolish_id: int = 0
 var _ground_hl_key: String = ""
+## Этап В: временная подсветка ближайшего источника ресурса после клика «Где взять».
+var _resource_help_cells: Array[Vector2i] = []
+var _resource_help_until_ms: int = 0
 var _demolish_confirm_until: int = 0
 ## Короткое видимое сообщение в панели действий выбранного здания (успех/отказ).
 var _building_notice_text: String = ""
@@ -153,6 +158,8 @@ var _building_move_btn: Button = null
 var _building_demolish_btn: Button = null
 var _display_popup: PanelContainer = null
 var _journal: PanelContainer = null
+var _starter_tracker = null
+var _alerts = null
 var _card_fade_tween: Tween = null
 var _building_menu: PanelContainer = null
 var _colony_window: Control = null
@@ -389,6 +396,37 @@ func _ready() -> void:
 	_schedule_strip.open_requested.connect(_open_schedule_from_strip)
 	add_child(_schedule_strip)
 
+	# --- Этап В: компактный трекер первых шагов в левом верхнем углу HUD ---
+	_starter_tracker = HudStarterTracker.new()
+	_starter_tracker.setup(session, data)
+	_starter_tracker.anchor_left = 0.0
+	_starter_tracker.anchor_right = 0.0
+	_starter_tracker.anchor_top = 0.0
+	_starter_tracker.anchor_bottom = 0.0
+	_starter_tracker.offset_left = 8.0
+	_starter_tracker.offset_right = 8.0
+	_starter_tracker.offset_top = 72.0
+	_starter_tracker.offset_bottom = 72.0
+	_starter_tracker.grow_horizontal = Control.GROW_DIRECTION_END
+	_starter_tracker.grow_vertical = Control.GROW_DIRECTION_END
+	_starter_tracker.build_requested.connect(_open_build_menu)
+	add_child(_starter_tracker)
+
+	# --- Этап В: кликабельные уведомления под верхней панелью (центр экрана) ---
+	_alerts = HudAlerts.new()
+	_alerts.setup(session, data)
+	_alerts.anchor_left = 0.5
+	_alerts.anchor_right = 0.5
+	_alerts.anchor_top = 0.0
+	_alerts.anchor_bottom = 0.0
+	_alerts.offset_left = 0.0
+	_alerts.offset_right = 0.0
+	_alerts.offset_top = 72.0
+	_alerts.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_alerts.grow_vertical = Control.GROW_DIRECTION_END
+	_alerts.alert_clicked.connect(_on_alert_clicked)
+	add_child(_alerts)
+
 	# --- Чат и журнал мира (над плашкой расписания справа внизу) ---
 	_journal = HudJournalPanel.new()
 	_journal.setup(session, data)
@@ -406,6 +444,7 @@ func _ready() -> void:
 	_building_menu.recipe_requested.connect(_on_building_menu_recipe)
 	_building_menu.research_action_requested.connect(_on_building_menu_research_action)
 	_building_menu.tech_tree_requested.connect(_open_tech_tree)
+	_building_menu.resource_help_requested.connect(_on_resource_source_requested)
 	add_child(_building_menu)
 
 	# --- Новые модальные окна v13: «Колония» и «Склад».
@@ -429,6 +468,7 @@ func _ready() -> void:
 	_build_menu = BuildMenu.new()
 	_build_menu.setup(self, session, data, faction_id)
 	_build_menu.building_chosen.connect(_on_build_menu_chosen)
+	_build_menu.resource_help_requested.connect(_on_resource_source_requested)
 	add_child(_build_menu)
 
 	_tech_overlay = TechTreeOverlay.new()
@@ -460,6 +500,34 @@ func _build_command_card() -> Control:
 
 func _on_command_bar_requested(cmd_id: String) -> void:
 	_run_command(cmd_id, false)
+
+
+## Этап В: нижняя панель центрируется в свободной области ЛЕВЕЕ правого дока
+## (плашка расписания + журнал), чтобы не перекрывать их на 1280×720 и при
+## UI Scale до 140%. На узком холсте включается компактный набор кнопок.
+func _position_command_bar() -> void:
+	if _command_bar == null or _grid == null:
+		return
+	var w: float = _grid.size.x
+	if w <= 1.0:
+		return
+	var compact: bool = w < 1150.0
+	if _command_bar.has_method("set_compact_mode"):
+		_command_bar.set_compact_mode(compact)
+	var bar_w: float = _command_bar.get_combined_minimum_size().x
+	var dock_w: float = 268.0
+	var avail: float = maxf(200.0, w - dock_w)
+	_command_bar.anchor_left = 0.0
+	_command_bar.anchor_right = 0.0
+	_command_bar.anchor_top = 1.0
+	_command_bar.anchor_bottom = 1.0
+	_command_bar.grow_horizontal = Control.GROW_DIRECTION_END
+	_command_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var x: float = maxf(8.0, (avail - bar_w) * 0.5)
+	_command_bar.offset_left = x
+	_command_bar.offset_right = x
+	_command_bar.offset_top = -8.0
+	_command_bar.offset_bottom = -8.0
 
 
 ## Панель действий выбранного здания: «Перенести» / «Снести» (с подтверждением).
@@ -1545,12 +1613,43 @@ func _on_colonist_tab_pressed(mode: String) -> void:
 	if _colonist_mode == mode:
 		# Повторный клик по активной вкладке не должен снимать её нажатие.
 		_apply_colonist_mode_visibility()
+		_ensure_colonist_card_clear()
 		return
 	_colonist_mode = mode
 	if mode == COLONIST_MODE_SCHEDULE and data != null and session != null:
 		_schedule_day_kind = Unit.day_kind_at(session.world.tick, data)
 		_schedule_week_day = -1
 	_refresh_colonist_editor(_panel_unit())
+	_ensure_colonist_card_clear()
+
+
+## Этап В: карточка колониста (в т.ч. вкладка «График») не должна перекрывать
+## правый нижний док — журнал и плашку расписания. Если карточку ранее утащили
+## вправо/вниз, сдвигаем её левее/выше дока (с учётом UI Scale 100–140%).
+func _ensure_colonist_card_clear() -> void:
+	if _colonist_panel == null or not _colonist_panel.visible:
+		return
+	if not _colonist_panel.is_inside_tree():
+		return
+	var r: Rect2 = _colonist_panel.get_global_rect()
+	var reserved: Array[Rect2] = []
+	if _journal != null and _journal.visible:
+		reserved.append(_journal.get_global_rect())
+	if _schedule_strip != null and _schedule_strip.visible:
+		reserved.append(_schedule_strip.get_global_rect())
+	if _command_bar != null and _command_bar.visible:
+		reserved.append(_command_bar.get_global_rect())
+	for rr: Rect2 in reserved:
+		if not r.intersects(rr):
+			continue
+		var nx: float = minf(r.position.x, rr.position.x - r.size.x - 10.0)
+		var ny: float = r.position.y
+		if nx < 8.0:
+			# Совсем узко — поднимаем карточку над доком.
+			nx = 8.0
+			ny = minf(ny, rr.position.y - r.size.y - 10.0)
+		_colonist_panel.move_to(Vector2(maxf(8.0, nx), maxf(24.0, ny)))
+		break
 
 
 ## Показать/скрыть блоки панели по активной вкладке. Мир не меняет.
@@ -1718,10 +1817,6 @@ func _process(delta: float) -> void:
 	_view3d.set_selected_building(session.world, _selected_building_id)
 	_sync_ground_highlight()
 	_apply_view_pan()
-	if Input.is_key_pressed(KEY_LEFT):
-		_view3d.rotate_yaw(-0.03)
-	elif Input.is_key_pressed(KEY_RIGHT):
-		_view3d.rotate_yaw(0.03)
 	if session == null:
 		return
 	# Скрытый вид внутри ViewHost (открыта карта планеты) мир не двигает: симуляцию ведёт видимый вид.
@@ -1797,13 +1892,14 @@ func _pan_camera(delta: float) -> void:
 	var speed: float = maxf(1.0, float(cam.get("speed", CAMERA_SPEED)))
 	var smooth: float = maxf(0.5, float(cam.get("smooth", 10.0)))
 	var dir: Vector2 = Vector2.ZERO
-	if Input.is_key_pressed(KEY_LEFT):
+	# Этап В: WASD и стрелки — плавное движение камеры (без старой RTS-сетки приказов).
+	if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A):
 		dir.x += 1.0
-	if Input.is_key_pressed(KEY_RIGHT):
+	if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
 		dir.x -= 1.0
-	if Input.is_key_pressed(KEY_UP):
+	if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W):
 		dir.y += 1.0
-	if Input.is_key_pressed(KEY_DOWN):
+	if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S):
 		dir.y -= 1.0
 	var want: Vector2 = dir * speed
 	_cam_vel = _cam_vel.lerp(want, clampf(smooth * delta, 0.0, 1.0))
@@ -1909,6 +2005,26 @@ func _pan_camera_by_pixels(delta_px: Vector2) -> void:
 	var upg: Vector2 = Vector2(-sin(az), -cos(az))
 	_pan3d += (-right * delta_px.x + upg * delta_px.y) * wpp
 	_apply_pan_limits()
+
+
+## Этап В: зум ортокамеры к курсору. Запоминаем мировую точку под курсором до
+## зума; после изменения масштаба сдвигаем pan так, чтобы она осталась под ним.
+func _zoom_at_cursor(pos: Vector2, zoom_in: bool) -> void:
+	if _view3d == null or session == null:
+		return
+	var before: Vector3 = _view3d.ground_point_at(pos)
+	var old_z: float = maxf(0.001, float(_view3d.get("_zoom")))
+	_view3d.zoom_step(zoom_in)
+	var new_z: float = maxf(0.001, float(_view3d.get("_zoom")))
+	if is_equal_approx(old_z, new_z):
+		return
+	var k: float = new_z / old_z
+	var bp: Vector2 = Vector2(before.x, before.z)
+	_pan3d = bp - (bp - _pan3d) * k
+	var lim: float = _pan_limit()
+	_pan3d.x = clampf(_pan3d.x, -lim, lim)
+	_pan3d.y = clampf(_pan3d.y, -lim, lim)
+	_apply_view_pan()
 
 
 ## У края: если pan вышел за лимит — перейти в соседний сектор по доминирующей оси.
@@ -2076,7 +2192,7 @@ func _update_hud() -> void:
 		if _sector_label.text != sector_text:
 			_sector_label.text = sector_text
 	if _hint != null:
-		var hint_text: String = "ЛКМ — выбор  ·  ПКМ — идти / добыча  ·  Tab — карта  ·  B — строительство  ·  Esc — меню"
+		var hint_text: String = "ЛКМ — выбор  ·  ПКМ — приказ / отмена  ·  WASD, стрелки, СКМ — камера  ·  колесо — зум  ·  B — стройка  ·  Tab — карта  ·  Esc — отмена / меню"
 		if _hint.text != hint_text:
 			_hint.text = hint_text
 		var hint_vis: bool = not _is_modal_open()
@@ -2105,6 +2221,16 @@ func _update_hud() -> void:
 	_refresh_debug_log()
 	if _schedule_strip != null:
 		_schedule_strip.refresh()
+	if _starter_tracker != null:
+		_starter_tracker.refresh(w)
+		# Этап В: трекер уступает место карточке колониста (не перекрываются
+		# даже при UI Scale 140% на 1280×720), а также модальным окнам.
+		_starter_tracker.visible = not _is_modal_open() and not (_calendar_popup != null and _calendar_popup.visible) \
+			and not (_colonist_panel != null and _colonist_panel.visible)
+	if _alerts != null:
+		_alerts.refresh(w, sector_id)
+		if _is_modal_open() or (_calendar_popup != null and _calendar_popup.visible):
+			_alerts.visible = false
 	if _tech_overlay != null and _tech_overlay.visible:
 		_tech_overlay.refresh(w)
 	if _build_menu != null and _build_menu.visible:
@@ -2117,6 +2243,7 @@ func _update_hud() -> void:
 		_calendar_popup.refresh()
 	if _health_overlay != null and _health_overlay.visible:
 		_health_overlay.queue_redraw()
+	_position_command_bar()
 
 
 ## Открыто ли модальное окно (древо технологий / строительство): клавиши вида не работают.
@@ -2135,6 +2262,8 @@ func _is_modal_open() -> bool:
 ## Подпись в карточке приказов: сколько выбрано и кто именно.
 func _refresh_card_info() -> void:
 	_refresh_health_overlay_visibility()
+	if _command_bar != null and _command_bar.has_method("set_selection_state"):
+		_command_bar.set_selection_state(selection.count(), _selected_squad() != null)
 	if _info_label == null:
 		return
 	if selection.is_empty():
@@ -2175,7 +2304,7 @@ func _refresh_card_info() -> void:
 	_info_label.text = "Выбрано: %d — %s%s%s" % [selection.count(), ", ".join(titles), sub, group_badge]
 	# v17: подсказка об автосборе/ручном сборе для 2..10 в одной клетке.
 	if _selection_group_cell().x >= 0:
-		_info_label.tooltip_text = "2–10 своих юнитов в одной клетке: ПКМ по своей клетке — собрать отряд сразу; постоять 5 с без приказа — отряд сформируется автоматически."
+		_info_label.tooltip_text = "2–10 своих юнитов в одной клетке: «Собрать отряд» [G] или ПКМ по своей клетке — собрать отряд. Автосбора по таймеру нет."
 	else:
 		_info_label.tooltip_text = ""
 
@@ -2836,10 +2965,12 @@ func _ensure_3d() -> void:
 	if _view3d != null or session == null or _grid == null:
 		return
 	_view3d_host = SubViewportContainer.new()
-	# Этап Б: stretch=false — SubViewport получает физическое разрешение окна
-	# (см. _sync_view3d_size), а контейнер растягивает его на логический UI-прямоугольник.
-	# Так UI Scale масштабирует только интерфейс, а 3D не мылится.
-	_view3d_host.stretch = false
+	# Этап В2: stretch=true — SubViewportContainer растягивает 3D-вьюпорт на 100%
+	# своего прямоугольника (PRESET_FULL_RECT) при любом разрешении и UI Scale.
+	# Render scale применяется к внутреннему 3D-буферу (scaling_3d_scale), а не
+	# уменьшением самого вьюпорта — серой полосы справа больше нет.
+	_view3d_host.stretch = true
+	_view3d_host.stretch_shrink = 1
 	_view3d_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_view3d_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_view3d = ColonyView3D.new()
@@ -2890,18 +3021,13 @@ func _ensure_3d() -> void:
 func _sync_view3d_size() -> void:
 	if _view3d == null:
 		return
-	var win: Vector2i = DisplayServer.window_get_size()
-	if win.x <= 0 or win.y <= 0:
-		var logical: Vector2 = _grid.size if _grid != null else Vector2(1280.0, 720.0)
-		if logical.x <= 0.0 or logical.y <= 0.0:
-			return
-		win = Vector2i(roundi(logical.x), roundi(logical.y))
 	var rs: float = 1.0
 	if settings != null:
 		rs = clampf(float(settings.graphics_render_scale), 0.5, 1.0)
-	var target: Vector2i = Vector2i(maxi(1, int(round(float(win.x) * rs))), maxi(1, int(round(float(win.y) * rs))))
-	if _view3d.size != target:
-		_view3d.size = target
+	# Размер SubViewport задаёт SubViewportContainer (stretch=true, full rect).
+	# Render scale — только внутреннее разрешение 3D-буфера, не размер контейнера.
+	if not is_equal_approx(_view3d.scaling_3d_scale, rs):
+		_view3d.scaling_3d_scale = rs
 
 
 # ---------------------------------------------------------------- Карточка здания (v9)
@@ -3402,7 +3528,9 @@ func _on_grid_input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		_hide_tile_tooltip()
 		if _view3d != null and mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
-			_view3d.zoom_step(mb.button_index == MOUSE_BUTTON_WHEEL_UP)
+			# Этап В: зум колёсиком к позиции курсора (мировая точка под курсором
+			# остаётся на месте, а не уезжает к центру экрана).
+			_zoom_at_cursor(mb.position, mb.button_index == MOUSE_BUTTON_WHEEL_UP)
 			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			_zoom = clampf(_zoom * ZOOM_STEP, ZOOM_MIN, ZOOM_MAX)
@@ -3422,9 +3550,15 @@ func _on_grid_input(event: InputEvent) -> void:
 			else:
 				_finish_left_press(mb.position, mb.shift_pressed, mb.ctrl_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			# v17: ПКМ-драг = панорама (в т.ч. через край сектора); короткий клик без
-			# движения — прежний умный приказ (_smart_right_click на отпускании).
+			# Этап В: ПКМ — только контекстный приказ или отмена режима. Панорама
+			# теперь на СКМ (GameCameraInput), поэтому ПКМ с ней не конфликтует.
 				if mb.pressed:
+					if _target_mode != "":
+						_set_target_mode("")
+						_rmb_down = false
+						_rmb_dragging = false
+						_hide_tile_tooltip()
+						return
 					_rmb_down = true
 					_rmb_dragging = false
 					_rmb_start = mb.position
@@ -3432,39 +3566,16 @@ func _on_grid_input(event: InputEvent) -> void:
 					_rmb_press_ms = Time.get_ticks_msec()
 					_hide_tile_tooltip()
 				else:
-					var was_drag: bool = _rmb_dragging
+					if not _rmb_down:
+						return
 					_rmb_down = false
 					_rmb_dragging = false
-					if not was_drag:
-						# v18: любой отпущенный ПКМ без начатой панорамы — всегда приказ
-						# (короткий клик с дрожанием мыши больше не теряется).
-						_smart_right_click(_screen_to_cell(mb.position))
+					# Любой отпущенный ПКМ (короткий клик, в т.ч. с дрожанием) — приказ.
+					_smart_right_click(_screen_to_cell(mb.position))
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event as InputEventMouseMotion
 		_hover_pos = mm.position
-		# v18: панорама — только при ЯВНОМ удержании (>=160 мс) И движении >=14 px.
-		# Короткий клик (в т.ч. с дрожанием 7–13 px) всегда остаётся приказом.
-		# Захват карты: тянем вправо — камера идёт влево.
-		if _rmb_down and (mm.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0:
-			var held_ms: int = Time.get_ticks_msec() - _rmb_press_ms
-			if not _rmb_dragging:
-				if held_ms >= 160 and _rmb_start.distance_to(mm.position) >= 14.0:
-					_rmb_dragging = true
-					_hide_tile_tooltip()
-					# Применяем накопленное смещение от точки нажатия (без скачка).
-					_pan_camera_by_pixels(mm.position - _rmb_start)
-					_rmb_last = mm.position
-					_hover_cell = Vector2i(-1, -1)
-				else:
-					_rmb_last = mm.position
-				return
-			if _rmb_dragging:
-				_pan_camera_by_pixels(mm.position - _rmb_last)
-				_rmb_last = mm.position
-				_hover_cell = Vector2i(-1, -1)
-				if _dragging and _world_overlay != null:
-					_world_overlay.queue_redraw()
-				return
+		# Этап В: ПКМ больше не панорамирует — панорама на СКМ.
 		var prev_hover: Vector2i = _hover_cell
 		_hover_cell = _screen_to_cell(mm.position)
 		# v15: превью footprint стройки/переноса следует за курсором — перерисовать
@@ -3498,7 +3609,19 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 		return
 	_dragging = false
 
+	# Этап В2: приоритетный screen-space хит-тест юнита (фигурка/маркер HP над
+	# головой). Не зависит от пикинга клетки, зума и 2D-оверлеев; клик по маркеру
+	# обязан выделять колониста, даже если луч попал в соседнюю клетку/воду.
+	var hit_uid: int = 0
+	if _target_mode == "" and _view3d != null and _view3d.has_method("unit_at"):
+		hit_uid = int(_view3d.call("unit_at", pos))
 	var cell: Vector2i = _screen_to_cell(pos)
+	if hit_uid > 0:
+		var hu: Unit = session.world.units.get(hit_uid, null) as Unit
+		if hu != null and hu.owner == LOCAL_PLAYER and hu.sector_id == sector_id:
+			cell = hu.cell
+		else:
+			hit_uid = 0
 	if cell.x < 0:
 		return
 
@@ -3515,15 +3638,20 @@ func _finish_left_press(pos: Vector2, shift: bool, ctrl: bool) -> void:
 		return
 
 	_selected = cell
-	var unit: Unit = _unit_at_cell(cell)
-	if unit != null:
-		# В клетке может быть много колонистов (лимит 200) — выбираем ближайшего к курсору.
-		unit = _nearest_unit_in_cell(cell, pos, unit)
+	var unit: Unit = null
+	if hit_uid > 0:
+		unit = session.world.units.get(hit_uid, null) as Unit
+	if unit == null:
+		unit = _unit_at_cell(cell)
+		if unit != null:
+			# В клетке может быть много колонистов (лимит 200) — выбираем ближайшего к курсору.
+			unit = _nearest_unit_in_cell(cell, pos, unit)
+	var screen_hit: bool = hit_uid > 0 and unit != null
 	_selected_building_id = 0
 	# v15: клик по ЛЮБОЙ клетке footprint выбирает здание (здание приоритетнее юнита,
 	# стоящего на его клетках). Ctrl/Shift+клик по клетке с юнитом — выбор юнита/группы.
 	var build_here: Building = _building_at_cell(cell)
-	if build_here != null and not ctrl and not shift:
+	if build_here != null and not ctrl and not shift and not screen_hit:
 		_selected_building_id = build_here.id
 		unit = null
 	if unit == null and _selected_building_id == 0:
@@ -3944,6 +4072,187 @@ func _selection_group_cell() -> Vector2i:
 	return cell0
 
 
+## Этап В: «Собрать отряд» / G — явный сбор из выбранных 2..10 колонистов
+## (вместо удалённого случайного автосбора после 5 с стоянки).
+func _form_squad_from_selection() -> void:
+	if session == null or selection == null:
+		return
+	var n: int = selection.count()
+	if n < 2 or n > 10:
+		_toast_error("Для отряда выберите от 2 до 10 колонистов")
+		return
+	if _enqueue_squad_cmd("make_form_squad", [LOCAL_PLAYER, selection.selected]):
+		_toast("Отряд сформирован")
+	else:
+		_toast_error("Не удалось собрать отряд")
+
+
+## Этап В: «Распустить отряд» — DISBAND_SQUAD для выбранного отряда.
+func _disband_selected_squad() -> void:
+	if session == null:
+		return
+	var sq: Variant = _selected_squad()
+	if sq == null:
+		var raw: Variant = session.world.get("squads")
+		if raw is Dictionary:
+			var keys: Array = (raw as Dictionary).keys()
+			keys.sort()
+			for key: Variant in keys:
+				var s: Variant = (raw as Dictionary)[key]
+				if s != null and int(s.get("owner")) == LOCAL_PLAYER and int(s.get("sector_id")) == sector_id:
+					sq = s
+					break
+		if sq == null:
+			_toast_error("Нет отряда для роспуска")
+			return
+	if _enqueue_squad_cmd("make_disband_squad", [LOCAL_PLAYER, int(sq.get("id"))]):
+		_toast("Отряд №%d распущен" % int(sq.get("id")))
+	else:
+		_toast_error("Не удалось распустить отряд")
+
+
+## Этап В: «Где взять» из меню стройки/рецептов → закрыть меню и показать
+## ближайший источник (жилу/дерево/здание-производитель) с подсветкой.
+func _on_resource_source_requested(rid: String) -> void:
+	if _build_menu != null and _build_menu.visible:
+		_build_menu.close()
+	if _building_menu != null and _building_menu.visible:
+		_close_building_menu()
+	_jump_to_resource_source(rid)
+
+
+func _jump_to_resource_source(rid: String) -> void:
+	if session == null or _view3d == null or data == null:
+		return
+	var w: WorldState = session.world
+	var sector: Sector = w.get_sector(sector_id)
+	if sector == null:
+		return
+	var mid_v: Variant = _view3d.get("_mid")
+	var mid: Vector3 = mid_v as Vector3 if mid_v is Vector3 else Vector3.ZERO
+	var ref: Vector2 = _pan3d
+	var best_cell: Vector2i = Vector2i(-1, -1)
+	var best_cells: Array[Vector2i] = []
+	var best_d: float = 1.0e18
+	var tokens: Array[String] = []
+	match rid:
+		"wood", "planks":
+			tokens = ["wood", "tree"]
+		"berries", "food":
+			tokens = ["berries"]
+		"iron":
+			tokens = ["iron"]
+		"coal":
+			tokens = ["coal"]
+		"metal":
+			tokens = ["metal"]
+		"gold":
+			tokens = ["gold"]
+		"stone":
+			tokens = ["stone", "rock"]
+	if not tokens.is_empty():
+		for c: SectorCell in sector.cells:
+			if c == null or c.resource == "":
+				continue
+			var match_tok: bool = false
+			for tok: String in tokens:
+				if c.resource.find(tok) >= 0:
+					match_tok = true
+					break
+			if not match_tok:
+				continue
+			if c.amount <= 0.0 and c.resource.find("wood") < 0:
+				continue
+			var wv: Vector3 = _view3d.call("_world_of", float(c.x), float(c.y))
+			var dd: float = Vector2(wv.x - mid.x, wv.z - mid.z).distance_squared_to(ref)
+			if dd < best_d:
+				best_d = dd
+				best_cell = Vector2i(c.x, c.y)
+				best_cells = [best_cell]
+	# Здания-производители (для досок/слитков/еды/кожи и как запасной вариант).
+	for key: Variant in w.buildings.keys():
+		var b: Building = w.buildings[key] as Building
+		if b == null or b.sector_id != sector_id or not b.complete:
+			continue
+		var produces: bool = false
+		if b.recipe_id != "":
+			var r: Dictionary = data.recipe_entry(b.recipe_id)
+			if float((r.get("output", {}) as Dictionary).get(rid, 0.0)) > 0.0:
+				produces = true
+		if not produces:
+			match rid:
+				"planks":
+					produces = b.type_id == "sawmill"
+				"iron_ingot":
+					produces = b.type_id == "smelter"
+				"food":
+					produces = b.type_id == "farm" or b.type_id == "cookhouse"
+				"meat":
+					produces = b.type_id == "hunter_hut"
+				"leather":
+					produces = b.type_id == "tailor"
+		if not produces:
+			continue
+		var bw: Vector3 = _view3d.call("_world_of", float(b.cell.x), float(b.cell.y))
+		var bd: float = Vector2(bw.x - mid.x, bw.z - mid.z).distance_squared_to(ref)
+		if bd < best_d:
+			best_d = bd
+			best_cell = b.cell
+			best_cells = _building_cells(b)
+	if best_cell.x < 0:
+		_toast_error("Где взять: %s (в этом секторе источника нет)" % HudFx.missing_resource_hint(rid))
+		return
+	var target_w: Vector3 = _view3d.call("_world_of", float(best_cell.x), float(best_cell.y))
+	_pan_built_sid = sector_id
+	_pan3d = Vector2(target_w.x - mid.x, target_w.z - mid.z)
+	var lim: float = _pan_limit()
+	_pan3d.x = clampf(_pan3d.x, -lim, lim)
+	_pan3d.y = clampf(_pan3d.y, -lim, lim)
+	_apply_view_pan()
+	_resource_help_cells = best_cells
+	_resource_help_until_ms = Time.get_ticks_msec() + 7000
+	_ground_hl_key = ""
+	_toast("Где взять: %s" % HudFx.missing_resource_hint(rid))
+
+
+## Этап В: клик по уведомлению («Колонист голоден», «Нет еды», «Нет материалов»,
+## «Атака») — центрируем камеру на событии и выделяем его участника/здание.
+func _on_alert_clicked(kind: String, cell: Vector2i, unit_id: int) -> void:
+	if session == null:
+		return
+	if unit_id > 0:
+		var u: Unit = session.world.units.get(unit_id, null) as Unit
+		if u != null:
+			cell = u.cell
+			if u.sector_id == sector_id:
+				_selected_building_id = 0
+				selection.select_units([u.id])
+				_refresh_card_info()
+	if cell.x < 0:
+		return
+	_center_camera_on_cell(cell)
+	_resource_help_cells = [cell]
+	_resource_help_until_ms = Time.get_ticks_msec() + 5000
+	_ground_hl_key = ""
+	if _world_overlay != null:
+		_world_overlay.queue_redraw()
+
+
+## Поставить цель камеры на клетку cell (в пределах текущего сектора).
+func _center_camera_on_cell(cell: Vector2i) -> void:
+	if _view3d == null or session == null:
+		return
+	var mid_v: Variant = _view3d.get("_mid")
+	var mid: Vector3 = mid_v as Vector3 if mid_v is Vector3 else Vector3.ZERO
+	var wv: Vector3 = _view3d.call("_world_of", float(cell.x), float(cell.y))
+	_pan_built_sid = sector_id
+	_pan3d = Vector2(wv.x - mid.x, wv.z - mid.z)
+	var lim: float = _pan_limit()
+	_pan3d.x = clampf(_pan3d.x, -lim, lim)
+	_pan3d.y = clampf(_pan3d.y, -lim, lim)
+	_apply_view_pan()
+
+
 ## v17: автосбор combat-dev (5 с = 50 тиков) — ловим свежий `world.last_auto_squad`,
 ## показываем toast и (если выделение пусто/уже содержит участников) выбираем отряд.
 func _sync_auto_squads() -> void:
@@ -4093,11 +4402,24 @@ func _sync_ground_highlight() -> void:
 		return
 	if not _view3d.has_method("set_ground_highlight"):
 		return
+	# Этап В2: сетка гексов — строго 3D (ребра на поверхности клеток, y+0.02).
+	# Показываем все клетки только в стройке (B)/переносе, иначе — один гекс под курсором.
+	if _view3d.has_method("set_hex_grid"):
+		var tm_grid: String = _target_mode
+		var grid_all: bool = (_build_menu != null and _build_menu.visible) \
+			or tm_grid.begins_with("build_") or tm_grid == "move_building"
+		var hov_grid: Vector2i = Vector2i(-1, -1)
+		if not _dragging and _hover_cell.x >= 0 and _hover_cell.y >= 0 and _cell_visible(_hover_cell):
+			hov_grid = _hover_cell
+		_view3d.call("set_hex_grid", grid_all, hov_grid, hov_grid.x >= 0)
 	var kind: String = ""
 	var cells: Array[Vector2i] = []
 	var valid: bool = true
 	var tm: String = _target_mode
-	if tm.begins_with("build_") and _hover_cell.x >= 0:
+	if tm == "" and _resource_help_until_ms > Time.get_ticks_msec() and not _resource_help_cells.is_empty():
+		kind = "selected"
+		cells = _resource_help_cells
+	elif tm.begins_with("build_") and _hover_cell.x >= 0:
 		kind = "build"
 		cells = _footprint_cells(_hover_cell, tm.trim_prefix("build_"))
 		valid = _build_preview_valid(tm.trim_prefix("build_"), _hover_cell)
@@ -4138,6 +4460,12 @@ func _run_command(cmd_id: String, shift: bool = false) -> void:
 	if session == null:
 		return
 	var sq: Variant = _selected_squad()
+	if cmd_id == "form_squad":
+		_form_squad_from_selection()
+		return
+	if cmd_id == "disband_squad":
+		_disband_selected_squad()
+		return
 	if cmd_id == "stop":
 		if sq != null and _enqueue_squad_cmd("make_squad_stop", [LOCAL_PLAYER, int(sq.get("id"))]):
 			_toast("Отряд №%d остановлен" % int(sq.get("id")))
@@ -4489,7 +4817,7 @@ func _assign_selected_haul() -> void:
 	for uid2: int in elig:
 		session.commands.enqueue(Command.make_set_priority(LOCAL_PLAYER, uid2, "haul", 4))
 	if _storage_window != null:
-		var msg_h: String = "Отправлено: приоритет «Перенос» (haul = 4) для %d колон.%s. Носильщики появятся при наличии свободного слота склада/ратуши." % [elig.size(), _colonist_word(elig.size())]
+		var msg_h: String = "Отправлено: назначены носильщиками %d колон.%s (работа «Перенос»). Носильщики появятся при наличии свободного места на складе или в ратуше." % [elig.size(), _colonist_word(elig.size())]
 		if skipped > 0:
 			msg_h += " Пропущено без навыка «Общение»: %d." % skipped
 		_storage_window.set_notice(msg_h)
@@ -4789,9 +5117,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_select_idle_worker()
 		return
 
-	# --- Контрольные группы: Ctrl+1..9 назначить, Shift+1..9 добавить, 1..9 выбрать ---
+	# --- Этап В: 1 / 2 / 3 — скорость времени (x1 / x2 / x4); без модификаторов.
+	# Освобождено от старой RTS-сетки приказов; контрольные группы 1..3 доступны
+	# с Ctrl/Shift, обычный выбор группы — 4..9.
 	if code >= KEY_1 and code <= KEY_9:
 		var digit: int = code - KEY_1 + 1
+		if digit <= 3 and not ctrl and not shift:
+			_press_speed_level(digit)
+			_mark_handled()
+			return
 		if ctrl:
 			selection.assign_group(digit, selection.selected)
 		elif shift:
@@ -4811,7 +5145,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_refresh_card_info()
 		return
 
-# --- Горячие клавиши приказов: Q W E R / A S D F / Z X C V ---
+# --- Горячие клавиши приказов (WASD освобождены для камеры): Q E R F / Z X C V ---
 	var cmd_id: String = _command_for_key(code)
 	if cmd_id != "":
 		_run_command(cmd_id, shift)
@@ -4829,8 +5163,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif code == KEY_B:
 		_open_build_menu()
 	elif code == KEY_G:
-		# Бывшая команда «Ещё» → все колонисты сектора; видимой кнопки «Ещё» больше нет.
-		_run_command("sector_colonists", shift)
+		# Этап В: G — явно собрать отряд из выбранных колонистов (вместо автосбора).
+		_run_command("form_squad", shift)
 
 
 ## Esc в поселении: сначала режим цели, затем переход на карту планеты
@@ -4860,6 +5194,19 @@ func _handle_escape() -> bool:
 		return true
 	if _target_mode != "":
 		_set_target_mode("")
+		return true
+	# Этап В: Esc при выделенных юнитах снимает выделение (не открывая меню).
+	# Меню паузы — только когда на экране ничего не выбрано/не открыто.
+	if not selection.is_empty():
+		selection.clear()
+		_selected_building_id = 0
+		if _view3d != null:
+			_view3d.set_selected_building(session.world, 0)
+		_refresh_card_info()
+		_refresh_colonist_panel()
+		if _world_overlay != null:
+			_world_overlay.queue_redraw()
+		_mark_handled()
 		return true
 	# С хостом видов Esc открывает меню игры (Продолжить / Настройки / ...);
 	# без хоста (тесты экрана) — сигнал «в меню».
@@ -4906,11 +5253,21 @@ func _press_slower() -> void:
 		session.command_speed_down(1)
 
 
+## Этап В: клавиши 1 / 2 / 3 — прямой выбор скорости времени (x1 / x2 / x4).
+func _press_speed_level(level: int) -> void:
+	var speeds: Array[float] = [1.0, 2.0, 4.0]
+	var sp: float = speeds[clampi(level - 1, 0, speeds.size() - 1)]
+	if _time_panel != null and _time_panel.has_method("press_speed"):
+		_time_panel.press_speed(sp)
+	elif session != null:
+		session.command_set_speed(1, sp)
+
+
 ## Буква сетки -> id приказа (см. COMMAND_GRID).
 func _command_for_key(code: int) -> String:
+	# Этап В: W/A/S/D намеренно отсутствуют — они управляют камерой.
 	var letters: Dictionary = {
-		KEY_Q: "Q", KEY_W: "W", KEY_E: "E", KEY_R: "R",
-		KEY_A: "A", KEY_S: "S", KEY_D: "D", KEY_F: "F",
+		KEY_Q: "Q", KEY_E: "E", KEY_R: "R", KEY_F: "F",
 		KEY_Z: "Z", KEY_X: "X", KEY_C: "C", KEY_V: "V",
 	}
 	if not letters.has(code):

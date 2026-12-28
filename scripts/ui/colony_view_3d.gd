@@ -8,6 +8,11 @@ const R: float = 1.0
 const HEXW: float = 1.7320508
 const STEP: float = 0.55
 const BOTTOM: float = -0.3
+## Этап В2: единый уровень воды и береговой линии. Прибрежные рёбра/вершины
+## суши плавно уходят под воду (WATER_Y), море чуть ниже — без щелей и ступенек.
+const WATER_Y: float = -0.18
+const SEA_Y: float = -0.20
+const SAND_COLOR: Color = Color("b8a97c")
 ## Процедурные модели зданий/колонистов (scripts/ui/colony_models.gd). Ссылаемся
 ## через preload, а не на глобальное имя класса: так вид работает и без перескана
 ## кэша class_name (headless-тесты, свежий клон).
@@ -170,6 +175,29 @@ var _detail_nodes: Array[Node3D] = []
 ## Центры клеток суши (текущий сектор + соседние острова) в координатах вида:
 ## по ним атмосфера ставит облака и не даёт им свисать над водой/краем.
 var _land_tiles: Array[Vector3] = []
+## Этап В: ячейки для единого сглаженного меша суши (центр/углы/цвет) и вода
+## (нужна только для усреднения высот углов на берегу).
+var _smooth_cells: Dictionary = {}
+var _smooth_waters: Array[Dictionary] = []
+## Угол -> сглаженная высота (для 3D-сетки на поверхности и воды).
+var _smooth_corner_h: Dictionary = {}
+## 3D-сетка гексов (этап В2): все клетки — в режиме стройки/цели; одна клетка —
+## при наведении. Строится один раз за rebuild (сетка всех клеток) и по ключу
+## наведения (одна клетка), а не в 2D-оверлее.
+var _grid_all: MeshInstance3D = null
+var _grid_hover: MeshInstance3D = null
+var _grid_hover_key: String = ""
+var _grid_show_all: bool = false
+var _grid_visible_key: String = ""
+var _grid_mat: StandardMaterial3D = null
+## Контактные тени одним MultiMesh (деревья — один раз при rebuild; юниты — каждый
+## кадр обновляются трансформы, без создания MeshInstance3D на каждого).
+var _tree_shadow_mm: MultiMeshInstance3D = null
+var _unit_shadow_mm: MultiMeshInstance3D = null
+var _unit_shadow_cap: int = 0
+var _unit_shadow_used: int = 0
+var _tree_shadow_xf: Array[Transform3D] = []
+var _low_quality: bool = false
 ## Кэш материалов и мешей ресурсов (деревья/камни/золото) — не плодим по экземпляру.
 var _res_mats: Dictionary = {}
 var _res_meshes: Dictionary = {}
@@ -247,7 +275,7 @@ func _ready() -> void:
 	sea.mesh = plane
 	sea.material_override = PlanetTiles.sea_material()
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	sea.position.y = -0.14
+	sea.position.y = SEA_Y
 	add_child(sea)
 	_terrain_root = Node3D.new()
 	add_child(_terrain_root)
@@ -442,6 +470,15 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 	_detail_items = {"blade": [], "flower": [], "pebble": []}
 	_detail_nodes.clear()
 	_land_tiles.clear()
+	_smooth_cells.clear()
+	_smooth_waters.clear()
+	_smooth_corner_h.clear()
+	_grid_all = null
+	_grid_hover = null
+	_grid_hover_key = ""
+	_grid_visible_key = ""
+	_tree_shadow_mm = null
+	_tree_shadow_xf.clear()
 	_resource_labels.clear()
 	_wood_vis.clear()
 	_berry_vis.clear()
@@ -514,6 +551,7 @@ func rebuild(session: GameSession, sid: int, data: GameData) -> void:
 		_zoom = clampf(maxf(13.5, _island_radius_cur * 0.92), 13.5, 16.0)
 		_auto_zoom_done = true
 	_build_ground_details()
+	_build_smooth_land()
 	_place_camera()
 	if _atmosphere != null:
 		_atmosphere.set_world(_mid, _island_radius, _land_tiles)
@@ -530,36 +568,27 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData, cell
 		return
 	var v: float = _h2(x, y)
 	var water: bool = _is_water(c.terrain)
+	var cell_key_s: String = "%d:%d:%d" % [(cell_sid if cell_sid >= 0 else _built_sid), x, y]
 	if water:
-		# Анимированная вода: рябь, светлые нити, блики (шейдер в мировых координатах).
-		# Тело — тот же hex-контур радиуса 1.0 (pointy-top, как у колонн).
-		var wmi := MeshInstance3D.new()
-		wmi.mesh = _hex_mesh(hgt)
-		wmi.material_override = PlanetTiles.water_material()
-		wmi.position = Vector3(w.x, BOTTOM + hgt * 0.5, w.z)
-		_terrain_root.add_child(wmi)
+		# Этап В2: вода — часть единой триангуляции острова (см. _build_smooth_land):
+		# плоские клетки на WATER_Y, общие углы с сушей, без отдельных колонн-призм.
+		_smooth_waters.append({"w": w, "top": WATER_Y})
 	else:
 		# y — высота верхушки плитки: нужна атмосфере, чтобы облако на экране
 		# оставалось над самой плиткой (а не над её основанием у воды).
 		_land_tiles.append(Vector3(w.x, top_y, w.z))
-		# ЕДИНАЯ колонна: боковины + бевел-крышка по одним и тем же 6 вершинам
-		# полного радиуса 1.0 (без свеса крышки и без щелей на стыках/обрывах).
-		var col := MeshInstance3D.new()
-		col.mesh = PlanetTiles.column_mesh(top_y, BOTTOM)
-		col.position = Vector3(w.x, 0.0, w.z)
-		# Верх и боковина — 3 кэшированных оттенка на семейство по хэшу клетки.
 		var tv: int = int(floor(_h2(x + 91, y + 37) * 3.0)) % 3
-		var sv: int = int(floor(_h2(x + 17, y + 53) * 3.0)) % 3
 		var ore_kind: String = _resource_kind(c.resource) if c.resource != "" and c.amount > 0.0 else ""
-		if ore_kind != "":
-			# Рудный гекс: та же текстура рельефа + тинт/прожилки руды на крышке
-			# (и приглушённый тон породы на боковине). Обычные плитки — как раньше.
-			col.set_surface_override_material(0, PlanetTiles.ore_top_material(c.terrain, tv, ore_kind))
-			col.set_surface_override_material(1, PlanetTiles.ore_side_material(c.terrain, sv, ore_kind))
-		else:
-			col.set_surface_override_material(0, PlanetTiles.top_material(c.terrain, tv))
-			col.set_surface_override_material(1, PlanetTiles.side_material(c.terrain, sv))
-		_terrain_root.add_child(col)
+		# Этап В: вместо отдельной «картонной» колонны с тёмным бевелом клетка
+		# попадает в единый сглаженный меш суши (см. _build_smooth_land): высоты
+		# углов усредняются по соседям, цвета биомов плавно смешиваются.
+		_smooth_cells[cell_key_s] = {
+			"w": w, "top": top_y, "x": x, "y": y,
+			# Этап В2: руда больше НЕ красит весь гекс в серую «лепёшку» — цвет
+			# биома обычный, а жилу показывают компактные кристаллы/скалы (см. _add_ore_cluster).
+			"color": PlanetTiles.smooth_base_color(c.terrain),
+			"vary": 0.94 + 0.12 * _h2(x * 3 + 17, y * 5 + 11),
+		}
 		# Рудные клетки — порода/кристаллы: траву и цветы на них не растим.
 		# На соседних островах (не текущий сектор) мелкую траву не плодим — экономия
 		# геометрии при 19x19 и сохранение бесшовного силуэта.
@@ -572,6 +601,340 @@ func _add_column(x: int, y: int, c: SectorCell, w: Vector3, data: GameData, cell
 	var allow_res: bool = (cell_sid == _built_sid) or c.resource.find("wood") >= 0
 	if allow_res and c.resource != "" and (c.amount > 0.0 or c.resource.find("wood") >= 0 or c.resource.find("berries") >= 0):
 		_add_resource(c, w, top_y, v, "%d:%d:%d" % [(cell_sid if cell_sid >= 0 else _built_sid), x, y])
+
+## Этап В: единый сглаженный меш суши.
+##  • вершины — центры гексов (своя высота) и общие углы (среднее высот трёх
+##    соседних гексов; вода/край острова тянут угол к уровню моря) — рельеф
+##    становится плавным, без вертикальных ступенек;
+##  • нормали считаются по общим вершинам (гладкое освещение склонов);
+##  • UV = (world_pos.x, world_pos.z), albedo = вершинный цвет (усреднённый по
+##    соседним биомам на углах) × бесшовная нейтральная фактура;
+##  • на границе с водой/морем — короткий земляной откос, закрывающий стык.
+## Этап В2: единая бесшовная триангуляция острова (суша + вода).
+##  • общие угловые вершины для ВСЕХ клеток острова (суши и воды) — треугольных
+##    дыр между тройками соседних гексов больше нет;
+##  • у внутреннего угла трёх сухопутных гексов высота = среднее их высот; если
+##    среди соседей есть вода/край острова — угол плавно уходит на WATER_Y (-0.18);
+##  • нормали гладкие (по общим вершинам), UV = world_pos.xz, цвет = смесь биомов
+##    с песочным переходом у берега;
+##  • вода — вторая поверхность того же меша: плоские клетки на WATER_Y по тем же
+##    угловым координатам, шейдер воды работает в мировых координатах.
+func _build_smooth_land() -> void:
+	if _smooth_cells.is_empty() and _smooth_waters.is_empty():
+		return
+	# 1) Угол -> соседи (суша/вода), сумма высот/цветов.
+	var corner: Dictionary = {}
+	for key0: Variant in _smooth_cells.keys():
+		var ci: Dictionary = _smooth_cells[key0] as Dictionary
+		var w: Vector3 = ci["w"] as Vector3
+		var top: float = float(ci["top"])
+		var col: Color = (ci["color"] as Color) * float(ci["vary"])
+		for k: int in range(6):
+			var a: float = deg_to_rad(90.0 - 60.0 * float(k))
+			var ck: String = "%d:%d" % [roundi((w.x + cos(a)) * 1000.0), roundi((w.z + sin(a)) * 1000.0)]
+			var e: Dictionary = corner.get(ck, {}) as Dictionary
+			if e.is_empty():
+				e = {"sum": 0.0, "col": Color(0, 0, 0, 0), "land": 0, "total": 0, "water": false, "ids": []}
+				corner[ck] = e
+			e["sum"] = float(e["sum"]) + top
+			e["col"] = (e["col"] as Color) + col
+			e["land"] = int(e["land"]) + 1
+			e["total"] = int(e["total"]) + 1
+			(e["ids"] as Array).append(String(key0))
+	var wi_i: int = 0
+	for wi: Dictionary in _smooth_waters:
+		var ww: Vector3 = wi["w"] as Vector3
+		for k2: int in range(6):
+			var a2: float = deg_to_rad(90.0 - 60.0 * float(k2))
+			var wk: String = "%d:%d" % [roundi((ww.x + cos(a2)) * 1000.0), roundi((ww.z + sin(a2)) * 1000.0)]
+			var we: Dictionary = corner.get(wk, {}) as Dictionary
+			if we.is_empty():
+				we = {"sum": 0.0, "col": Color(0, 0, 0, 0), "land": 0, "total": 0, "water": false, "ids": []}
+				corner[wk] = we
+			we["water"] = true
+			we["total"] = int(we["total"]) + 1
+			(we["ids"] as Array).append("w:%d" % wi_i)
+		wi_i += 1
+	# 2) Высоты/цвета углов; прибрежные клетки получают песочный тон.
+	var corner_h: Dictionary = {}
+	var corner_col: Dictionary = {}
+	var corner_coast: Dictionary = {}
+	var coastal: Dictionary = {}
+	for ck2: Variant in corner.keys():
+		var ce: Dictionary = corner[ck2] as Dictionary
+		var coast_c: bool = bool(ce["water"]) or int(ce["total"]) < 3
+		corner_coast[ck2] = coast_c
+		if coast_c:
+			corner_h[ck2] = WATER_Y
+			for cid: Variant in ce["ids"]:
+				if not String(cid).begins_with("w:"):
+					coastal[String(cid)] = true
+		else:
+			corner_h[ck2] = clampf(float(ce["sum"]) / float(maxi(1, int(ce["land"]))), WATER_Y, 80.0)
+		var lc: int = maxi(1, int(ce["land"]))
+		corner_col[ck2] = ((ce["col"] as Color) / float(lc)) if int(ce["land"]) > 0 else SAND_COLOR
+	var corner_sandy: Dictionary = {}
+	for ck3: Variant in corner.keys():
+		var ne: Dictionary = corner[ck3] as Dictionary
+		var sandy: bool = false
+		for cid2: Variant in ne["ids"]:
+			var s2: String = String(cid2)
+			if not s2.begins_with("w:") and coastal.has(s2):
+				sandy = true
+				break
+		corner_sandy[ck3] = sandy
+	_smooth_corner_h = corner_h
+	# 3) Поверхность суши.
+	var verts: PackedVector3Array = PackedVector3Array()
+	var cols: PackedColorArray = PackedColorArray()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var idx: PackedInt32Array = PackedInt32Array()
+	var vidx: Dictionary = {}
+	for key1: Variant in _smooth_cells.keys():
+		var cell: Dictionary = _smooth_cells[key1] as Dictionary
+		var cw: Vector3 = cell["w"] as Vector3
+		var ctop: float = float(cell["top"])
+		var ccol: Color = (cell["color"] as Color) * float(cell["vary"])
+		if coastal.has(String(key1)):
+			ccol = ccol.lerp(SAND_COLOR, 0.5)
+		var center_i: int = verts.size()
+		verts.append(Vector3(cw.x, ctop, cw.z))
+		cols.append(ccol)
+		uvs.append(Vector2(cw.x, cw.z))
+		var ring: Array[int] = []
+		for k3: int in range(6):
+			var a3: float = deg_to_rad(90.0 - 60.0 * float(k3))
+			var px: float = cw.x + cos(a3)
+			var pz: float = cw.z + sin(a3)
+			var pk: String = "%d:%d" % [roundi(px * 1000.0), roundi(pz * 1000.0)]
+			if not vidx.has(pk):
+				var vcol: Color = corner_col.get(pk, SAND_COLOR) as Color
+				if bool(corner_coast.get(pk, false)):
+					vcol = vcol.lerp(SAND_COLOR, 0.88)
+				elif bool(corner_sandy.get(pk, false)):
+					vcol = vcol.lerp(SAND_COLOR, 0.36)
+				vidx[pk] = verts.size()
+				verts.append(Vector3(px, float(corner_h.get(pk, WATER_Y)), pz))
+				cols.append(vcol)
+				uvs.append(Vector2(px, pz))
+			ring.append(int(vidx[pk]))
+		for k4: int in range(6):
+			idx.append(center_i)
+			idx.append(ring[(k4 + 1) % 6])
+			idx.append(ring[k4])
+	# 4) Гладкие нормали по общим вершинам (фронтальная грань — по часовой).
+	var nrm: PackedVector3Array = PackedVector3Array()
+	nrm.resize(verts.size())
+	for t: int in range(0, idx.size(), 3):
+		var ia: int = idx[t]
+		var ib: int = idx[t + 1]
+		var ic: int = idx[t + 2]
+		var fn: Vector3 = (verts[ic] - verts[ia]).cross(verts[ib] - verts[ia])
+		nrm[ia] = nrm[ia] + fn
+		nrm[ib] = nrm[ib] + fn
+		nrm[ic] = nrm[ic] + fn
+	for ni: int in range(nrm.size()):
+		if nrm[ni].length_squared() > 0.0000001:
+			nrm[ni] = nrm[ni].normalized()
+		else:
+			nrm[ni] = Vector3.UP
+	var mesh: ArrayMesh = ArrayMesh.new()
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = nrm
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, PlanetTiles.smooth_material())
+	# 5) Вода: плоские клетки на WATER_Y по тем же угловым координатам.
+	if not _smooth_waters.is_empty():
+		var wv: PackedVector3Array = PackedVector3Array()
+		var wn: PackedVector3Array = PackedVector3Array()
+		var wuv: PackedVector2Array = PackedVector2Array()
+		var widx: PackedInt32Array = PackedInt32Array()
+		for wi2: Dictionary in _smooth_waters:
+			var ww2: Vector3 = wi2["w"] as Vector3
+			var wci: int = wv.size()
+			wv.append(Vector3(ww2.x, WATER_Y, ww2.z))
+			wn.append(Vector3.UP)
+			wuv.append(Vector2(ww2.x, ww2.z))
+			var wring: Array[int] = []
+			for k5: int in range(6):
+				var a5: float = deg_to_rad(90.0 - 60.0 * float(k5))
+				var wx: float = ww2.x + cos(a5)
+				var wz: float = ww2.z + sin(a5)
+				wring.append(wv.size())
+				wv.append(Vector3(wx, WATER_Y, wz))
+				wn.append(Vector3.UP)
+				wuv.append(Vector2(wx, wz))
+			for k6: int in range(6):
+				widx.append(wci)
+				widx.append(wring[(k6 + 1) % 6])
+				widx.append(wring[k6])
+		var warr: Array = []
+		warr.resize(Mesh.ARRAY_MAX)
+		warr[Mesh.ARRAY_VERTEX] = wv
+		warr[Mesh.ARRAY_NORMAL] = wn
+		warr[Mesh.ARRAY_TEX_UV] = wuv
+		warr[Mesh.ARRAY_INDEX] = widx
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, warr)
+		mesh.surface_set_material(1, PlanetTiles.water_material())
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.name = "SmoothLand"
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_terrain_root.add_child(mi)
+	# 6) 3D-сетка гексов и контактные тени деревьев (MultiMesh).
+	_build_hex_grid_all()
+	_build_tree_shadows()
+
+# ---------------------------------------------------------------- Этап В2: 3D-сетка гексов и тени-MultiMesh
+
+func _grid_material() -> StandardMaterial3D:
+	if _grid_mat != null:
+		return _grid_mat
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.disable_fog = true
+	m.render_priority = 2
+	_grid_mat = m
+	return _grid_mat
+
+
+## Полоски-рёбра гексов прямо в 3D-пространстве: на поверхности суши (высота
+## общего угла + 0.02) или на уровне воды. Никакой 2D-отрисовки и зависимости
+## от масштаба экранного зума.
+func _grid_mesh_for_cells(cells: Array, alpha: float, half_w: float) -> ArrayMesh:
+	var verts: PackedVector3Array = PackedVector3Array()
+	var cols: PackedColorArray = PackedColorArray()
+	var idx: PackedInt32Array = PackedInt32Array()
+	if _pick_sector != null:
+		for cv: Variant in cells:
+			if not (cv is Vector2i):
+				continue
+			var cell: Vector2i = cv as Vector2i
+			var sc: SectorCell = _pick_sector.cell_at_vec(cell)
+			if sc == null:
+				continue
+			var is_water: bool = _is_water(sc.terrain)
+			var w: Vector3 = _world_of(float(cell.x), float(cell.y)) - _mid
+			var ring: Array[Vector3] = []
+			for k: int in range(6):
+				var a: float = deg_to_rad(90.0 - 60.0 * float(k))
+				var px: float = w.x + cos(a)
+				var pz: float = w.z + sin(a)
+				var pk: String = "%d:%d" % [roundi(px * 1000.0), roundi(pz * 1000.0)]
+				var h: float = WATER_Y if is_water else float(_smooth_corner_h.get(pk, WATER_Y))
+				ring.append(Vector3(px, h + 0.02, pz))
+			for k2: int in range(6):
+				var pa: Vector3 = ring[k2]
+				var pb: Vector3 = ring[(k2 + 1) % 6]
+				var dx: float = pb.x - pa.x
+				var dz: float = pb.z - pa.z
+				var dl: float = sqrt(dx * dx + dz * dz)
+				if dl < 0.0001:
+					continue
+				var nx: float = -dz / dl * half_w
+				var nz: float = dx / dl * half_w
+				var base: int = verts.size()
+				verts.append(Vector3(pa.x + nx, pa.y, pa.z + nz))
+				verts.append(Vector3(pa.x - nx, pa.y, pa.z - nz))
+				verts.append(Vector3(pb.x + nx, pb.y, pb.z + nz))
+				verts.append(Vector3(pb.x - nx, pb.y, pb.z - nz))
+				var gcol: Color = Color(0.94, 0.90, 0.78, alpha)
+				for q: int in range(4):
+					cols.append(gcol)
+				idx.append(base)
+				idx.append(base + 2)
+				idx.append(base + 1)
+				idx.append(base + 1)
+				idx.append(base + 2)
+				idx.append(base + 3)
+	var mesh: ArrayMesh = ArrayMesh.new()
+	if verts.is_empty():
+		return mesh
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _build_hex_grid_all() -> void:
+	if _pick_sector == null:
+		return
+	var cells: Array[Vector2i] = []
+	for y: int in range(_pick_sector.height):
+		for x: int in range(_pick_sector.width):
+			if not _in_island(_pick_sector, x, y):
+				continue
+			if _pick_sector.cell_at(x, y) == null:
+				continue
+			cells.append(Vector2i(x, y))
+	var mesh: ArrayMesh = _grid_mesh_for_cells(cells, 0.30, 0.018)
+	_grid_all = MeshInstance3D.new()
+	_grid_all.name = "HexGridAll"
+	_grid_all.mesh = mesh
+	_grid_all.material_override = _grid_material()
+	_grid_all.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_grid_all.visible = false
+	_terrain_root.add_child(_grid_all)
+
+
+## API из GameScreen: показывать сетку всех клеток (стройка B / режим цели) или
+## только гекс под курсором. Кэшируется по ключу — без перестройки меша в _process.
+func set_hex_grid(show_all_grid: bool, hover_cell: Vector2i, hover_enabled: bool = true) -> void:
+	var hov: bool = hover_enabled and not show_all_grid and hover_cell.x >= 0 and hover_cell.y >= 0
+	var key: String = "%s|%s|%s" % ["1" if show_all_grid else "0", str(hover_cell) if hov else "", "1" if hover_enabled else "0"]
+	if key == _grid_visible_key:
+		return
+	_grid_visible_key = key
+	if _grid_all != null:
+		_grid_all.visible = show_all_grid
+	if _grid_hover == null and hov and _pick_sector != null:
+		_grid_hover = MeshInstance3D.new()
+		_grid_hover.name = "HexGridHover"
+		_grid_hover.material_override = _grid_material()
+		_grid_hover.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_terrain_root.add_child(_grid_hover)
+	if _grid_hover != null:
+		if hov:
+			var hk: String = "%d:%d" % [hover_cell.x, hover_cell.y]
+			if hk != _grid_hover_key:
+				_grid_hover_key = hk
+				_grid_hover.mesh = _grid_mesh_for_cells([hover_cell], 0.75, 0.028)
+			_grid_hover.visible = true
+		else:
+			_grid_hover.visible = false
+
+
+## Все контактные тени деревьев — один MultiMeshInstance3D (вместо сотен
+## MeshInstance3D-детей). Собирается после того, как известны позиции/масштабы.
+func _build_tree_shadows() -> void:
+	if _tree_shadow_xf.is_empty():
+		return
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = PlanetTiles.blob_shadow_mesh()
+	mm.instance_count = _tree_shadow_xf.size()
+	for i: int in range(_tree_shadow_xf.size()):
+		mm.set_instance_transform(i, _tree_shadow_xf[i])
+	_tree_shadow_mm = MultiMeshInstance3D.new()
+	_tree_shadow_mm.name = "TreeContactShadows"
+	_tree_shadow_mm.multimesh = mm
+	_tree_shadow_mm.material_override = PlanetTiles.blob_shadow_material()
+	_tree_shadow_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tree_shadow_mm.visible = not _low_quality
+	_terrain_root.add_child(_tree_shadow_mm)
 
 func _column_h_at(x: int, y: int, c: SectorCell, data: GameData) -> float:
 	if _is_water(c.terrain):
@@ -610,6 +973,9 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 		# Разброс размера дерева по клетке (0.88..1.16) — лес не выглядит строем.
 		var ts: float = 0.88 + 0.28 * _h2(int(round(w.x * 31.0)), int(round(w.z * 29.0)))
 		g.scale = Vector3(ts, ts, ts)
+		# Этап В2: тень — в общем MultiMesh (_build_tree_shadows), а не отдельным узлом.
+		_tree_shadow_xf.append(Transform3D(Basis.IDENTITY.scaled(Vector3(0.86 * ts, 1.0, 0.86 * ts)),
+			Vector3(w.x, top_y + 0.012, w.z)))
 		_wood_vis[cell_key] = {"group": g, "stump": false, "sid": _sid_from_key(cell_key), "cell": Vector2i(c.x, c.y), "w": w, "top_y": top_y, "v": v}
 	elif c.resource.find("berries") >= 0:
 		# Ягодный куст: 10 ягод, видимость масштабируется по amount/max_amount.
@@ -626,24 +992,25 @@ func _add_resource(c: SectorCell, w: Vector3, top_y: float, v: float, cell_key: 
 		var rock := MeshInstance3D.new()
 		rock.mesh = _res_rock_mesh()
 		rock.material_override = _res_mat("rock_%d" % rtone, ROCK_TONES[rtone], 0.98)
-		rock.position.y = 0.17
+		rock.position.y = 0.15
 		rock.rotation.y = v * TAU
-		rock.scale = Vector3(0.92 + 0.16 * _h2(int(round(w.x * 7.0)), 3), 0.94 + 0.16 * v, 0.92 + 0.14 * _h2(5, int(round(w.z * 9.0))))
+		# Этап В2: аккуратный скальный выход внутри гекса — радиус ~0.24–0.29.
+		rock.scale = Vector3(0.9 + 0.12 * _h2(int(round(w.x * 7.0)), 3), 0.9 + 0.14 * v, 0.9 + 0.1 * _h2(5, int(round(w.z * 9.0))))
 		g.add_child(rock)
 		# Второй камень поменьше — жила выглядит естественнее, чем один шар.
 		var rock2 := MeshInstance3D.new()
 		rock2.mesh = _res_rock_mesh()
 		rock2.material_override = rock.material_override
-		rock2.position = Vector3(0.22 + 0.06 * v, 0.075, 0.10 - 0.12 * v)
+		rock2.position = Vector3(0.16 + 0.04 * v, 0.07, 0.08 - 0.08 * v)
 		rock2.rotation.y = v * 7.0
-		rock2.scale = Vector3(0.5, 0.46 + 0.1 * v, 0.56)
+		rock2.scale = Vector3(0.46, 0.42 + 0.08 * v, 0.5)
 		g.add_child(rock2)
 		# Снежная шапка на камнях холмов и гор — как в html-примере.
 		if c.terrain.find("hill") >= 0 or c.terrain.find("mountain") >= 0:
 			var snow := MeshInstance3D.new()
 			snow.mesh = _res_snow_mesh()
 			snow.material_override = _res_mat("snow", Color("aeb6b9"), 0.8)
-			snow.position = Vector3(0.0, 0.4, 0.0)
+			snow.position = Vector3(0.0, 0.31, 0.0)
 			g.add_child(snow)
 	else:
 		# Прочие ресурсы — золотая жила (октаэдр-стиль: приплюснутый золотой кристалл).
@@ -867,8 +1234,9 @@ func _res_rock_mesh() -> Mesh:
 	if _res_meshes.has("rock"):
 		return _res_meshes["rock"] as Mesh
 	var rm: SphereMesh = SphereMesh.new()
-	rm.radius = 0.27
-	rm.height = 0.50
+	# Этап В2: компактный скальный выход (радиус ~0.25 тайла, нормальная высота).
+	rm.radius = 0.25
+	rm.height = 0.46
 	rm.radial_segments = 8
 	rm.rings = 5
 	_res_meshes["rock"] = rm
@@ -908,17 +1276,17 @@ func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float, cell_key
 	var rock := MeshInstance3D.new()
 	rock.mesh = _res_rock_mesh()
 	rock.material_override = _res_mat("ore_rock|" + kind, rock_col, 0.96)
-	rock.position = Vector3(0.02, 0.13, -0.02)
+	rock.position = Vector3(0.02, 0.15, -0.02)
 	rock.rotation.y = v * TAU
-	rock.scale = Vector3(0.8 + 0.08 * _h2(int(round(v * 977.0)), 3), 0.76 + 0.1 * v, 0.78 + 0.08 * _h2(7, int(round(v * 613.0))))
+	rock.scale = Vector3(0.94 + 0.08 * _h2(int(round(v * 977.0)), 3), 0.88 + 0.1 * v, 0.92 + 0.08 * _h2(7, int(round(v * 613.0))))
 	g.add_child(rock)
 	# второй камень поменьше — сбоку, но внутри контура
 	var rock2 := MeshInstance3D.new()
 	rock2.mesh = _res_rock_mesh()
 	rock2.material_override = rock.material_override
-	rock2.position = Vector3(-0.17 + 0.05 * v, 0.07, 0.13 - 0.08 * v)
+	rock2.position = Vector3(-0.14 + 0.04 * v, 0.075, 0.11 - 0.06 * v)
 	rock2.rotation.y = v * 7.0
-	rock2.scale = Vector3(0.46, 0.4 + 0.08 * v, 0.48)
+	rock2.scale = Vector3(0.5, 0.44 + 0.06 * v, 0.52)
 	g.add_child(rock2)
 	# компактные кристаллы/вкрапления по кольцу вокруг камня (4–5 шт.)
 	var n_gems: int = int(look.get("gems", 4))
@@ -939,31 +1307,9 @@ func _add_ore_cluster(g: Node3D, kind: String, c: SectorCell, v: float, cell_key
 		gem.position = Vector3(cos(ang) * rad, 0.22 + 0.05 * _h2(i + 4, 17), sin(ang) * rad)
 		gem.rotation = Vector3((_h2(i + 23, 5) - 0.5) * 0.36, ang + v * 2.1, (_h2(i + 31, 11) - 0.5) * 0.36)
 		g.add_child(gem)
-	# Название — плоская декаль-надпись В ПЛОСКОСТИ плитки (не billboard в воздухе):
-	# лежит на верхней грани, повёрнута по камере (читается слева направо под
-	# изометрией), сдвинута к переднему краю гекса, чтобы не прятаться под камнем.
-	# Управляется set_resource_labels_visible; исчезает под рудником/на истощении.
-	var lbl := Label3D.new()
-	lbl.name = "ResourceLabel"
-	lbl.text = String(look.get("label_title", look.get("title", kind)))
-	lbl.font_size = RES_LABEL_FONT
-	lbl.pixel_size = RES_LABEL_PIXEL
-	_fit_resource_label_width(lbl)
-	# Тонкая обводка: при взгляде под изометрией толстая (12) сливалась в тёмную
-	# плашку и буквы не читались на среднем/дальнем зуме.
-	lbl.outline_size = 6
-	lbl.outline_modulate = look.get("label_outline", Color("10161d")) as Color
-	lbl.modulate = look.get("label", Color("ffffff")) as Color
-	lbl.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	lbl.double_sided = true
-	lbl.no_depth_test = false
-	lbl.shaded = false
-	lbl.render_priority = 3
-	lbl.set_meta("res_cell", cell_key)
-	_orient_resource_label(lbl)
-	g.add_child(lbl)
-	_resource_labels.append(lbl)
-	lbl.visible = resource_labels_visible and c.occupant_kind != "building"
+	# Этап В: мелкие белые Label3D-надписи на земле убраны (они дублировали
+	# подписи и мешали читать ландшафт). Названия жил теперь рисует 2D-оверлей
+	# (HudWorldOverlay._draw_resource_tags) и скрывает их при отдалении камеры.
 
 
 ## Динамически вписать строку в безопасную ширину гекса: измеряем её шрифтом
@@ -1151,15 +1497,14 @@ func _build_fog_mesh(world: WorldState, states: Dictionary) -> void:
 	var cols: PackedColorArray = PackedColorArray()
 	var idx: PackedInt32Array = PackedInt32Array()
 	var angs: Array[float] = [PI * 0.5, PI * 5.0 / 6.0, PI * 7.0 / 6.0, PI * 3.0 / 2.0, PI * 11.0 / 6.0, PI / 6.0]
-	# v18: не «чёрные пятна», а глубокий холодный сине-угольный туман: сквозь
-	# плотный слой угадывается рельеф и тёмные силуэты леса, но ресурсы/звери/
-	# враги/подписи скрыты. Память — заметно светлее и прозрачнее.
-	var col_dense: Color = Color(0.070, 0.090, 0.115, 0.68)
-	var col_mem: Color = Color(0.105, 0.130, 0.155, 0.36)
+	# Этап В2: мягкая вершинная интерполяция тумана. Клетки делят угловые вершины:
+	# alpha в углу = среднее alpha соседних клеток, поэтому граница обзора —
+	# плавный градиент, а не резкая гексагональная «ступенька».
+	var fog_col: Color = Color(0.070, 0.090, 0.115, 1.0)
+	var corner_acc: Dictionary = {}
+	var fog_cells: Dictionary = {}
 	for kk2: String in states.keys():
 		var st: int = int(states[kk2])
-		if st >= 2:
-			continue
 		var kp: PackedStringArray = kk2.split(":")
 		var vsid: int = int(kp[0])
 		var x: int = int(kp[1])
@@ -1170,20 +1515,48 @@ func _build_fog_mesh(world: WorldState, states: Dictionary) -> void:
 		var shift: Vector3 = _sector_shift(world, vsid)
 		var wp: Vector3 = _world_of(float(x), float(y)) - _mid + shift
 		var top_y: float = _column_h(vs, x, y, _built_data) * STEP
-		# Плоскость чуть выше рельефа и травы. Лес/пни остаются силуэтами, низкие
-		# ресурсы/ягоды/руды/норы/звери/подписи скрыты.
 		var py: float = top_y + 0.24
-		var col: Color = col_dense if st == 0 else col_mem
-		var ci: int = verts.size()
-		verts.append(Vector3(wp.x, py, wp.z))
-		cols.append(col)
+		var a: float = 0.0 if st >= 2 else (0.68 if st == 0 else 0.36)
+		var cks: Array[String] = []
 		for ai: int in range(6):
-			verts.append(Vector3(wp.x + cos(angs[ai]) * 1.006, py, wp.z + sin(angs[ai]) * 1.006))
-			cols.append(col)
+			var px: float = wp.x + cos(angs[ai]) * 1.006
+			var pz: float = wp.z + sin(angs[ai]) * 1.006
+			var ck: String = "%d:%d" % [roundi(px * 1000.0), roundi(pz * 1000.0)]
+			cks.append(ck)
+			var acc: Array = corner_acc.get(ck, []) as Array
+			if acc.is_empty():
+				acc = [0.0, 0, 0.0]
+				corner_acc[ck] = acc
+			acc[0] = float(acc[0]) + a
+			acc[1] = int(acc[1]) + 1
+			acc[2] = float(acc[2]) + py
+		fog_cells[kk2] = {"w": wp, "py": py, "a": a, "cks": cks}
+	for kk4: String in fog_cells.keys():
+		var fc: Dictionary = fog_cells[kk4] as Dictionary
+		var fw: Vector3 = fc["w"] as Vector3
+		var fa: float = float(fc["a"])
+		var fpy: float = float(fc["py"])
+		var fcks: Array = fc["cks"] as Array
+		var max_a: float = fa
+		for ck2: Variant in fcks:
+			var acc2: Array = corner_acc[ck2] as Array
+			max_a = maxf(max_a, float(acc2[0]) / float(maxi(1, int(acc2[1]))))
+		if max_a <= 0.004:
+			continue
+		var ci: int = verts.size()
+		verts.append(Vector3(fw.x, fpy, fw.z))
+		cols.append(Color(fog_col.r, fog_col.g, fog_col.b, fa))
 		for ai2: int in range(6):
+			var ck3: String = String(fcks[ai2])
+			var acc3: Array = corner_acc[ck3] as Array
+			var ca: float = float(acc3[0]) / float(maxi(1, int(acc3[1])))
+			var cpy: float = float(acc3[2]) / float(maxi(1, int(acc3[1])))
+			verts.append(Vector3(fw.x + cos(angs[ai2]) * 1.006, cpy, fw.z + sin(angs[ai2]) * 1.006))
+			cols.append(Color(fog_col.r, fog_col.g, fog_col.b, ca))
+		for ai3: int in range(6):
 			idx.append(ci)
-			idx.append(ci + 1 + ai2)
-			idx.append(ci + 1 + (ai2 + 1) % 6)
+			idx.append(ci + 1 + ai3)
+			idx.append(ci + 1 + (ai3 + 1) % 6)
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -1513,7 +1886,7 @@ func _build_ground_details() -> void:
 ## LOD мелкой травы: при zoom > 11.5 (обычный/дальний вид 19x19) миллионы
 ## травинок не рисуем — остаются текстура плитки, деревья, тени. Вблизи — видны.
 func _update_detail_lod() -> void:
-	var show_small: bool = _zoom <= 11.5
+	var show_small: bool = _zoom <= 11.5 and not _low_quality
 	for n: Node3D in _detail_nodes:
 		if n != null and is_instance_valid(n):
 			n.visible = show_small
@@ -1929,6 +2302,57 @@ func _make_unit_node() -> Node3D:
 	ColonyArt.populate_colonist(g, "settler", 0, {})
 	return g
 
+
+## Этап В2: все контактные тени колонистов — один MultiMeshInstance3D.
+## Трансформы обновляются каждый кадр (без создания MeshInstance3D на юнита).
+func _setup_unit_shadow_mm() -> void:
+	if _unit_shadow_mm != null:
+		return
+	var cap: int = 512
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = PlanetTiles.blob_shadow_mesh()
+	mm.instance_count = cap
+	for i: int in range(cap):
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
+	_unit_shadow_mm = MultiMeshInstance3D.new()
+	_unit_shadow_mm.name = "UnitContactShadows"
+	_unit_shadow_mm.multimesh = mm
+	_unit_shadow_mm.material_override = PlanetTiles.blob_shadow_material()
+	_unit_shadow_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_unit_shadow_mm.custom_aabb = AABB(Vector3(-300.0, -60.0, -300.0), Vector3(600.0, 160.0, 600.0))
+	_unit_shadow_mm.visible = not _low_quality
+	add_child(_unit_shadow_mm)
+	_unit_shadow_cap = cap
+	_unit_shadow_used = 0
+
+
+func _update_unit_shadows() -> void:
+	if _unit_shadow_mm == null:
+		_setup_unit_shadow_mm()
+	if _unit_shadow_mm == null:
+		return
+	_unit_shadow_mm.visible = not _low_quality
+	var mm: MultiMesh = _unit_shadow_mm.multimesh
+	if mm == null:
+		return
+	var i: int = 0
+	for uid: Variant in _unit_nodes.keys():
+		var n: Node3D = _live_node(_unit_nodes[uid])
+		if n == null or not n.visible or not n.is_inside_tree():
+			continue
+		if i >= _unit_shadow_cap:
+			break
+		var sc: float = clampf(n.scale.x, 0.5, 1.2) * 0.46
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3(sc, 1.0, sc)),
+			n.position + Vector3(0.0, 0.014, 0.0)))
+		i += 1
+	var old_n: int = _unit_shadow_used
+	if old_n > i:
+		for j: int in range(i, old_n):
+			mm.set_instance_transform(j, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
+	_unit_shadow_used = i
+
 ## Погода/свет/облака: только отображение (читает календарь, тик и GameSettings,
 ## в WorldState ничего не пишет). Вызывается каждый кадр из sync_units.
 func _update_atmosphere(delta: float) -> void:
@@ -2010,6 +2434,7 @@ func sync_units(screen, world: WorldState, sid: int, selected: Array, delta: flo
 			ring_idx += 1
 	_sel_ring.visible = ring_idx > 0
 	_apply_crowd_proxies()
+	_update_unit_shadows()
 	if _fog_dirty:
 		_apply_fog_visibility(world)
 		_fog_dirty = false
@@ -2411,10 +2836,32 @@ func apply_graphics_settings(gs_override = null) -> void:
 			_cam.far = dist
 	if _atmosphere != null and _atmosphere.has_method("_apply_shadows"):
 		_atmosphere.call("_apply_shadows", clampi(int(gs.graphics_shadow_quality), 0, 3))
-	# Render scale реализован размером SubViewport (GameScreen._sync_view3d_size):
-	# в GL Compatibility root.scaling_3d_scale не влияет на вложенный SubViewport.
+	# Этап В2: «Низкое» (тени выкл / render scale <= 0.7) — без контактных теней,
+	# лишних источников и нормал-мап; детали и тени уходят в лёгкий режим.
+	var rs: float = clampf(float(gs.graphics_render_scale), 0.5, 1.0)
+	_low_quality = int(gs.graphics_shadow_quality) <= 0 or rs <= 0.70
+	scaling_3d_scale = rs
+	_apply_quality_profile()
+	# Render scale: SubViewport растянут на 100% контейнера (stretch=true), а
+	# внутреннее 3D-разрешение масштабируется scaling_3d_scale (см. GameScreen).
 	var msaa_i: int = clampi(int(gs.graphics_msaa), 0, 2)
 	msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][msaa_i]
+
+
+## Этап В2: профиль «Низкое» без тяжёлых эффектов. Вызывается при смене настроек
+## и после rebuild (новые MultiMesh-тени/детали создаются уже с учётом флага).
+func _apply_quality_profile() -> void:
+	if _tree_shadow_mm != null:
+		_tree_shadow_mm.visible = not _low_quality
+	if _unit_shadow_mm != null:
+		_unit_shadow_mm.visible = not _low_quality
+	if _fill != null:
+		_fill.visible = not _low_quality
+	for ch: Node in get_children():
+		if ch is OmniLight3D or ch is SpotLight3D:
+			(ch as Light3D).visible = not _low_quality
+	PlanetTiles.set_low_quality(_low_quality)
+	_update_detail_lod()
 
 
 ## Экранная позиция фигурки юнита (для рамки выделения в 3D).
@@ -2785,21 +3232,46 @@ func pick_cell(pos: Vector2) -> Vector2i:
 				best_cell = Vector2i(x, y)
 	return best_cell
 
+
+## Этап В: мировая точка на плоскости фокуса камеры (y = 0.6) под экранной
+## позицией pos (координаты _grid, как у pick_cell). Нужна зуму к курсору.
+func ground_point_at(pos: Vector2, plane_y: float = 0.6) -> Vector3:
+	if _cam == null:
+		return Vector3.ZERO
+	var vp_pos: Vector2 = _from_ui(pos)
+	var org: Vector3 = _cam.project_ray_origin(vp_pos)
+	var dir: Vector3 = _cam.project_ray_normal(vp_pos)
+	if absf(dir.y) < 0.000001:
+		return org
+	var t: float = (plane_y - org.y) / dir.y
+	return org + dir * t
+
+
 func unit_at(pos: Vector2) -> int:
 	if _cam == null:
 		return -1
 	var vp_pos: Vector2 = _from_ui(pos)
-	var kk: float = _ui_px_ratio()
-	var thresh: float = 1000.0 * kk * kk
+	# Этап В2: хит-тест по экранному прямоугольнику «фигурка + маркер HP над
+	# головой», а не по расстоянию до центра клетки. Масштабируется от зума:
+	# на дальнем зуме юнит маленький, но маркер/фигурка всё равно кликабельны.
+	var zs: float = clampf(13.5 / maxf(_zoom, 0.1), 0.6, 1.5)
+	var px_k: float = maxf(float(size.y) / 720.0, 0.5)
+	var half_w: float = 20.0 * zs * px_k
+	var up_h: float = 54.0 * zs * px_k
+	var down_h: float = 24.0 * zs * px_k
 	var best: int = -1
 	var best_d: float = 1e9
 	for uid: int in _unit_nodes:
 		var n: Node3D = _live_node(_unit_nodes.get(uid))
-		if n == null:
+		if n == null or not n.visible or not n.is_inside_tree():
 			continue
 		var sp: Vector2 = _cam.unproject_position(n.position + Vector3(0.0, 0.35, 0.0))
+		if absf(vp_pos.x - sp.x) > half_w:
+			continue
+		if vp_pos.y < sp.y - up_h or vp_pos.y > sp.y + down_h:
+			continue
 		var d: float = vp_pos.distance_squared_to(sp)
-		if d < thresh and d < best_d:
+		if d < best_d:
 			best_d = d
 			best = uid
 	return best

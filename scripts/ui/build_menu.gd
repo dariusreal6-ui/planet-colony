@@ -7,6 +7,8 @@ extends Control
 
 signal building_chosen(type_id: String)
 signal closed
+## Этап В: клик по «Где взять» в карточке — показать ближайший источник ресурса.
+signal resource_help_requested(rid: String)
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
@@ -281,6 +283,18 @@ func _make_card(type_id: String) -> void:
 	reason.visible = false
 	reason.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(reason)
+	# Этап В: кликабельная строка «Где взять: …» при нехватке ресурсов.
+	var source_btn: Button = Button.new()
+	source_btn.visible = false
+	source_btn.focus_mode = Control.FOCUS_NONE
+	source_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	source_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	source_btn.clip_text = true
+	HudFx.link_button(source_btn, 11)
+	HudFx.wire_button(source_btn)
+	source_btn.tooltip_text = "Показать ближайший источник ресурса на карте"
+	source_btn.pressed.connect(_on_source_pressed.bind(type_id))
+	v.add_child(source_btn)
 
 	var foot: HBoxContainer = HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 6)
@@ -311,8 +325,16 @@ func _make_card(type_id: String) -> void:
 	_cards[type_id] = {
 		"root": card, "icon": icon, "title": title, "badge_box": badge_box, "badge": badge,
 		"desc": desc, "cost": cost, "time": time_lbl, "req": req, "reason": reason, "btn": btn,
-		"available": true, "reason_text": "",
+		"source": source_btn, "available": true, "reason_text": "", "missing_rid": "",
 	}
+
+
+func _on_source_pressed(type_id: String) -> void:
+	if not _cards.has(type_id):
+		return
+	var rid: String = String((_cards[type_id] as Dictionary).get("missing_rid", ""))
+	if rid != "":
+		resource_help_requested.emit(rid)
 
 
 func _make_tip_card() -> void:
@@ -480,6 +502,16 @@ func refresh(world: WorldState, sector_id: int, player_id: int = 1) -> void:
 		cost.add_theme_color_override("font_color", HudFx.C_TEXT if ok else UiTheme.WARN)
 		reason.text = "" if ok else reason_text
 		reason.visible = not ok
+		var missing_rid: String = String(avail.get("missing_rid", ""))
+		card["missing_rid"] = missing_rid
+		var src_btn: Button = card.get("source") as Button
+		if not ok and missing_rid != "":
+			var where: String = HudFx.missing_resource_hint(missing_rid)
+			src_btn.text = "Где взять: %s →" % where
+			src_btn.visible = true
+			src_btn.tooltip_text = "Показать ближайший источник: %s" % where
+		else:
+			src_btn.visible = false
 		btn.disabled = not ok
 		btn.text = "Выбрать" if ok else "Недоступно"
 		if ok:
@@ -495,6 +527,8 @@ func refresh(world: WorldState, sector_id: int, player_id: int = 1) -> void:
 			_requirements_text(type_id, entry)]
 		if not ok:
 			tip += "\nНедоступно: " + reason_text
+			if missing_rid != "":
+				tip += "\nГде взять: " + HudFx.missing_resource_hint(missing_rid)
 		root.tooltip_text = tip
 		root.add_theme_stylebox_override("panel", _card_style(ok, _hover_type == type_id))
 
@@ -509,6 +543,7 @@ func _availability(type_id: String, entry: Dictionary, colony: Colony, world: Wo
 		return {"ok": false, "reason": "Нужна технология"}
 	var cost: Dictionary = entry.get("cost", {}) as Dictionary
 	var missing: PackedStringArray = PackedStringArray()
+	var missing_rids: Array[String] = []
 	var keys: Array = cost.keys()
 	keys.sort()
 	for key: Variant in keys:
@@ -517,8 +552,10 @@ func _availability(type_id: String, entry: Dictionary, colony: Colony, world: Wo
 		var have: float = colony.stock_of(rid)
 		if have + 1e-6 < need:
 			missing.append("%s %.0f" % [String(data.resource_entry(rid).get("title", rid)).to_lower(), need - have])
+			if not missing_rids.has(rid):
+				missing_rids.append(rid)
 	if not missing.is_empty():
-		return {"ok": false, "reason": "Не хватает: " + ", ".join(missing)}
+		return {"ok": false, "reason": "Не хватает: " + ", ".join(missing), "missing_rid": String(missing_rids[0])}
 	var skill: String = data.requires_skill(entry)
 	var need_level: int = data.requires_level(entry)
 	if skill != "" and need_level > 0:

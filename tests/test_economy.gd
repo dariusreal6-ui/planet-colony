@@ -1025,6 +1025,10 @@ static func _test_colony_ui(tree: SceneTree) -> bool:
 	var res_id: String = ""
 	for c0: SectorCell in w.get_sector(home.sector_id).cells:
 		if c0 != null and c0.amount > 0.0 and (c0.resource == "wood" or c0.resource == "iron") and w.is_resource_unlocked(c0.resource, data, 1):
+			# Этап В: после исправления 2D-хэша карта для того же seed изменилась;
+			# берём именно ВИДИМУЮ ресурсную клетку (ПКМ по скрытой туманом — движение).
+			if not w.is_cell_visible(1, home.sector_id, Vector2i(c0.x, c0.y)):
+				continue
 			res_cell = Vector2i(c0.x, c0.y)
 			res_id = c0.resource
 			break

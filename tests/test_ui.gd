@@ -5,6 +5,8 @@ extends RefCounted
 ## показывать нужные кнопки.
 
 const TMP_SETTINGS: String = "res://tests/tmp_settings.cfg"
+const HudFx = preload("res://scripts/ui/hud_fx.gd")
+const PlanetTiles = preload("res://scripts/ui/planet_tiles.gd")
 
 
 static func run_all(tree_root: Window) -> bool:
@@ -18,6 +20,7 @@ static func run_all(tree_root: Window) -> bool:
 	ok = _test_unit_orders() and ok
 	ok = _test_icons() and ok
 	ok = _test_control_scheme(tree_root) and ok
+	ok = await _test_stage_v_ux(tree_root) and ok
 	return ok
 
 
@@ -676,10 +679,12 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	t.check(bar_buttons.has("attack_move") and bar_buttons.has("move") and bar_buttons.has("stop") and bar_buttons.has("hold") and bar_buttons.has("patrol"), "в нижней панели все 5 основных приказов")
 	var b_attack: Button = bar_buttons.get("attack_move", null) as Button
 	t.check(b_attack != null and b_attack.tooltip_text.find("Атака") >= 0, "кнопка атака-марша подписана")
-	# Горячие клавиши Q/W/E/R / A/S/D/F / Z/X/C/V остаются рабочими (раскладка COMMAND_GRID).
+	# Этап В: WASD освобождены для камеры; Q/E/R/F/Z/X/C/V остаются приказами.
 	t.equal(String(GameScreen.COMMAND_GRID[0].get("hotkey", "")), "Q", "горячая клавиша добычи — Q")
-	t.equal(String(GameScreen.COMMAND_GRID[4].get("hotkey", "")), "A", "горячая клавиша атака-марша — A")
+	t.equal(String(GameScreen.COMMAND_GRID[4].get("hotkey", "")), "", "у атака-марша больше нет клавиши A (WASD — камера)")
 	t.equal(String(GameScreen.COMMAND_GRID[8].get("hotkey", "")), "Z", "горячая клавиша свободного рабочего — Z")
+	for code_v: int in [KEY_W, KEY_A, KEY_S, KEY_D]:
+		t.equal(screen._command_for_key(code_v), "", "WASD не запускает старую RTS-команду (%s)" % OS.get_keycode_string(code_v as Key))
 
 	# --- Выделение: клик по юниту ---
 	var center1: Vector2 = screen._cell_center(w.get_sector(0), u1.cell)
@@ -699,19 +704,19 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	t.equal(screen.selection.count(), 2, "Ctrl+ЛКМ: все юниты того же типа")
 
 	# --- Приказы с клавиатуры ---
-	# A + ЛКМ: режим атака-марша, клик по клетке — команда ATTACK_MOVE.
+	# Кнопка «Атака» + ЛКМ: режим атака-марша, клик по клетке — команда ATTACK_MOVE.
 	screen.selection.select_units([u1.id, u2.id])
-	screen._unhandled_input(_key_event(KEY_A))
-	t.equal(screen._target_mode, "attack_move", "A включает режим атака-марша")
+	screen._run_command("attack_move", false)
+	t.equal(screen._target_mode, "attack_move", "«Атака» включает режим атака-марша")
 	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(8, 8)), false, false)
 	t.equal(screen._target_mode, "", "после клика режим цели сбрасывается")
 	_flush_commands(session)
-	t.equal(u1.order_kind, Unit.ORDER_ATTACK_MOVE, "A+ЛКМ: юнит получил атака-марш")
-	t.check(u1.is_moving(), "A+ЛКМ: юнит идёт")
-	t.equal(u2.order_kind, Unit.ORDER_ATTACK_MOVE, "A+ЛКМ: приказ на всех выделенных")
+	t.equal(u1.order_kind, Unit.ORDER_ATTACK_MOVE, "атака-марш+ЛКМ: юнит получил приказ")
+	t.check(u1.is_moving(), "атака-марш+ЛКМ: юнит идёт")
+	t.equal(u2.order_kind, Unit.ORDER_ATTACK_MOVE, "атака-марш+ЛКМ: приказ на всех выделенных")
 
-	# Shift+A + ЛКМ: второй приказ уходит в очередь.
-	screen._unhandled_input(_key_event_mod(KEY_A, false, true))
+	# Shift+атака-марш + ЛКМ: второй приказ уходит в очередь.
+	screen._run_command("attack_move", true)
 	screen._finish_left_press(screen._cell_center(w.get_sector(0), Vector2i(2, 8)), false, false)
 	_flush_commands(session)
 	t.equal(u1.order_queue.size(), 1, "Shift+приказ: очередь")
@@ -729,11 +734,11 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	t.equal(u1.order_kind, Unit.ORDER_HOLD, "H: удержание позиции")
 	t.check(not u1.is_moving(), "H: юнит остановлен")
 
-	# S — стоп.
-	screen._unhandled_input(_key_event(KEY_S))
+	# Стоп — кнопкой/командой (S теперь движение камеры).
+	screen._run_command("stop", false)
 	_flush_commands(session)
-	t.equal(u1.order_kind, Unit.ORDER_NONE, "S: приказ сброшен")
-	t.check(u1.is_idle(), "S: юнит свободен")
+	t.equal(u1.order_kind, Unit.ORDER_NONE, "Стоп: приказ сброшен")
+	t.check(u1.is_idle(), "Стоп: юнит свободен")
 
 	# P — патруль: две точки (своя клетка и цель).
 	screen._unhandled_input(_key_event(KEY_P))
@@ -742,16 +747,29 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	_flush_commands(session)
 	t.check(u1.patrol_points.size() >= 2, "P+ЛКМ: задан патруль (2+ точки)")
 
-	# --- Контрольные группы ---
-	screen.selection.select_units([u1.id, u2.id])
-	screen._unhandled_input(_key_event_mod(KEY_1, true, false))
-	t.equal(screen.selection.group_of(1), [u1.id, u2.id] as Array[int], "Ctrl+1 назначает группу")
-	screen.selection.select_units([u2.id])
-	screen._unhandled_input(_key_event_mod(KEY_1, false, true))
-	t.equal(screen.selection.group_of(1).size(), 2, "Shift+1 добавляет к группе без дублей")
-	screen.selection.clear()
+	# --- Этап В: 1 / 2 / 3 — скорость времени ---
+	screen._unhandled_input(_key_event(KEY_3))
+	_flush_commands(session)
+	t.near(session.clock.speed, 4.0, 1e-6, "3 включает скорость x4")
+	screen._unhandled_input(_key_event(KEY_2))
+	_flush_commands(session)
+	t.near(session.clock.speed, 2.0, 1e-6, "2 включает скорость x2")
 	screen._unhandled_input(_key_event(KEY_1))
-	t.equal(screen.selection.count(), 2, "1 выбирает группу")
+	_flush_commands(session)
+	t.near(session.clock.speed, 1.0, 1e-6, "1 включает скорость x1")
+
+	# --- Контрольные группы: Ctrl/Shift+1..9 назначают, 4..9 выбирают (1..3 — скорость) ---
+	screen.selection.select_units([u1.id, u2.id])
+	screen._unhandled_input(_key_event_mod(KEY_4, true, false))
+	t.equal(screen.selection.group_of(4), [u1.id, u2.id] as Array[int], "Ctrl+4 назначает группу")
+	screen._unhandled_input(_key_event_mod(KEY_1, true, false))
+	t.equal(screen.selection.group_of(1), [u1.id, u2.id] as Array[int], "Ctrl+1 по-прежнему назначает группу")
+	screen.selection.select_units([u2.id])
+	screen._unhandled_input(_key_event_mod(KEY_4, false, true))
+	t.equal(screen.selection.group_of(4).size(), 2, "Shift+4 добавляет к группе без дублей")
+	screen.selection.clear()
+	screen._unhandled_input(_key_event(KEY_4))
+	t.equal(screen.selection.count(), 2, "4 выбирает группу")
 
 	# --- Закладки камеры ---
 	var pan_before: Vector2 = screen._cam_pan
@@ -788,16 +806,146 @@ static func _test_control_scheme(tree_root: Window) -> bool:
 	t.equal(screen._target_mode, "", "Esc отменяет режим цели")
 	t.check(not exit_flag[0], "Esc в режиме цели не уходит в меню")
 
-	# --- Двойное нажатие цифры группы переносит камеру ---
+	# --- Двойное нажатие цифры группы (4..9) переносит камеру ---
 	screen._run_command("idle_worker", false)
 	screen.selection.select_units([u1.id, u2.id])
-	screen._unhandled_input(_key_event_mod(KEY_2, true, false))
+	screen._unhandled_input(_key_event_mod(KEY_4, true, false))
 	screen._now = 100.0
-	screen._unhandled_input(_key_event(KEY_2))
-	t.check(screen._last_group_digit == 2, "первое нажатие 2 запоминает группу")
-	screen._unhandled_input(_key_event(KEY_2))
-	t.equal(screen._last_group_digit, 0, "двойное нажатие 2 переносит камеру и сбрасывает счётчик")
+	screen._unhandled_input(_key_event(KEY_4))
+	t.check(screen._last_group_digit == 4, "первое нажатие 4 запоминает группу")
+	screen._unhandled_input(_key_event(KEY_4))
+	t.equal(screen._last_group_digit, 0, "двойное нажатие 4 переносит камеру и сбрасывает счётчик")
 
+	tree_root.remove_child(screen)
+	screen.queue_free()
+	return t.finish()
+
+
+## Этап В: UX-поток — подписи кнопок, явный сбор/роспуск отряда, трекер первых
+## шагов, кликабельное уведомление с центрированием камеры и новый смысл Esc.
+static func _test_stage_v_ux(tree_root: Window) -> bool:
+	var t: MiniTest = MiniTest.new("Этап В: UX — отряды, трекер, уведомления, Esc")
+	var data: GameData = GameData.get_instance()
+	var session: GameSession = _flat_session()
+	var w: WorldState = session.world
+	var u: Unit = w.spawn_colonist(1, 0, Vector2i(3, 3), data)
+	var u2: Unit = w.spawn_colonist(1, 0, Vector2i(4, 3), data)
+	for v: Unit in [u, u2]:
+		v.schedule = {}
+		v.priorities = {}
+		v.satiety = 1.0
+		v.sleep_debt = 0.0
+	var screen: GameScreen = GameScreen.new()
+	screen.setup(session, "human")
+	_attach(tree_root, screen)
+	# Дать GameScreen._process создать 3D-вид (нужен для центрирования камеры).
+	var loop: SceneTree = Engine.get_main_loop() as SceneTree
+	await loop.process_frame
+	await loop.process_frame
+	# Текстовые подписи кнопок «Колония» и «Склад».
+	t.equal(String(screen._command_bar._colony_btn.label_text), "Колония", "у кнопки «Колония» есть видимая подпись")
+	t.equal(String(screen._command_bar._storage_btn.label_text), "Склад", "у кнопки «Склад» есть видимая подпись")
+	# Боевые кнопки скрыты без выделения и появляются при выборе юнита.
+	var bb: Dictionary = screen._command_bar._buttons
+	screen._refresh_card_info()
+	t.check(not (bb["move"] as Button).visible, "без выделения кнопка «Идти» скрыта")
+	screen.selection.select_units([u.id])
+	screen._refresh_card_info()
+	t.check((bb["move"] as Button).visible, "при выбранном юните боевые кнопки видны")
+	# G — явный сбор отряда; кнопка «Распустить» — роспуск.
+	screen.selection.select_units([u.id, u2.id])
+	screen._refresh_card_info()
+	screen._unhandled_input(_key_event(KEY_G))
+	_flush_commands(session)
+	t.equal(w.squads.size(), 1, "G собирает отряд из выбранных колонистов")
+	var sq: Squad = w.get_squad(int(w.squads.keys()[0])) if w.squads.size() == 1 else null
+	t.check(sq != null and not sq.auto_formed, "отряд собран явно (auto_formed == false)")
+	t.check(screen._command_bar._squad_row.visible, "строка кнопок отряда видна после сбора")
+	screen.selection.select_units([u.id])
+	screen._refresh_card_info()
+	screen._run_command("disband_squad", false)
+	_flush_commands(session)
+	t.equal(w.squads.size(), 0, "«Распустить отряд» распускает отряд")
+	t.equal(u.squad_id, 0, "после роспуска колонист снова соло")
+	# Трекер первых шагов.
+	var tracker = screen._starter_tracker
+	tracker.refresh(w)
+	var st0: Array[bool] = tracker.compute_steps(w)
+	t.check(not st0[0] and not st0[1] and not st0[2] and not st0[3], "в начале трекера все шаги не выполнены")
+	t.check(tracker._body.text.find("Поставьте бесплатный Склад") >= 0 and tracker._body.text.find("Постройте Ферму") >= 0 and tracker._body.text.find("→") >= 0, "трекер показывает все четыре шага со стрелками")
+	u.priorities["foraging"] = 2
+	u.priorities["haul"] = 3
+	var st1: Array[bool] = tracker.compute_steps(w)
+	t.check(st1[1] and st1[2] and not st1[0] and not st1[3], "шаги 2–3 отмечаются по приоритетам колонистов")
+	tracker.refresh(w)
+	t.check(tracker._body.text.find("✓. Отправьте") >= 0, "выполненный шаг отмечен галочкой")
+	# Кликабельное уведомление: выбор колониста и центрирование камеры на событии.
+	u.priorities.erase("foraging")
+	u.priorities["haul"] = 0
+	u.satiety = 0.1
+	screen.selection.clear()
+	screen._update_hud()
+	var alerts: Array = screen._alerts.alerts()
+	var has_hunger: bool = false
+	for a: Dictionary in alerts:
+		if String(a.get("kind", "")) == "hunger":
+			has_hunger = true
+	t.check(has_hunger, "уведомление «Колонист голоден» появилось")
+	screen._on_alert_clicked("hunger", u.cell, u.id)
+	t.check(screen.selection.has_unit(u.id), "клик по уведомлению выбирает колониста")
+	t.check(screen._pan3d != Vector2.ZERO, "клик по уведомлению центрирует камеру на событии")
+	# Esc: сначала снимает выделение, меню — только на пустом экране.
+	var exit_flag: Array[bool] = [false]
+	screen.menu_requested.connect(func() -> void: exit_flag[0] = true)
+	screen.selection.select_units([u.id])
+	screen._refresh_card_info()
+	screen._unhandled_input(_key_event(KEY_ESCAPE))
+	t.check(screen.selection.is_empty(), "Esc снимает выделение юнита")
+	t.check(not exit_flag[0], "Esc с выделением не открывает меню паузы")
+	screen._unhandled_input(_key_event(KEY_ESCAPE))
+	t.check(exit_flag[0], "Esc на пустом экране открывает меню паузы")
+	# Подсказки «где взять ресурс».
+	t.check(HudFx.missing_resource_hint("iron").find("жила") >= 0, "подсказка для железа указывает на жилу")
+	t.check(HudFx.missing_resource_hint("planks").find("лесопилк") >= 0, "подсказка для досок указывает на лесопилку")
+	# Этап В2: ЛКМ по фигурке/маркеру колониста выделяет его; сетка гексов — 3D, не 2D.
+	var v3 = screen._view3d
+	if v3 != null:
+		screen.selection.clear()
+		t.check(screen._view3d_host.stretch, "3D: SubViewportContainer.stretch=true (нет серой полосы)")
+		t.check(screen._view3d_host.anchor_left == 0.0 and screen._view3d_host.anchor_right == 1.0 \
+			and screen._view3d_host.anchor_top == 0.0 and screen._view3d_host.anchor_bottom == 1.0,
+			"3D: контейнер растянут на 100% (PRESET_FULL_RECT)")
+		var sp: Vector2 = v3.unit_screen_pos(u.id)
+		var zs: float = clampf(13.5 / maxf(float(v3._zoom), 0.1), 0.6, 1.5)
+		var pxk: float = maxf(float(v3.size.y) / 720.0, 0.5)
+		var marker: Vector2 = sp + Vector2(0.0, -32.0 * zs * pxk)
+		t.equal(v3.unit_at(marker), u.id, "хит-тест unit_at находит колониста по маркеру над головой")
+		screen._finish_left_press(marker, false, false)
+		t.check(screen.selection.has_unit(u.id), "ЛКМ по маркеру HP выделяет колониста (независимо от пикинга клетки)")
+		t.check(not screen._world_overlay.has_method("_draw_hex_grid"), "2D-отрисовки сетки гексов больше нет")
+		v3.set_hex_grid(true, Vector2i(-1, -1), false)
+		t.check(v3._grid_all != null and v3._grid_all.visible, "сетка всех гексов видна в 3D-режиме стройки")
+		v3.set_hex_grid(false, Vector2i(4, 4), true)
+		t.check(v3._grid_hover != null and v3._grid_hover.visible and not v3._grid_all.visible, "при наведении виден только 3D-гекс под курсором")
+		v3.set_hex_grid(false, Vector2i(-1, -1), false)
+		t.check(not v3._grid_hover.visible, "без наведения сетка скрыта")
+		# Пресет «Низкое»: без контактных теней, лишних источников и нормал-мап.
+		var low_s: GameSettings = GameSettings.new()
+		low_s.graphics_shadow_quality = 0
+		low_s.graphics_render_scale = 0.65
+		v3.apply_graphics_settings(low_s)
+		v3._update_unit_shadows()
+		t.check(v3._low_quality, "пресет «Низкое» включает облегчённый профиль рендера")
+		t.check(not v3._fill.visible, "«Низкое»: лишний заполняющий свет выключен")
+		t.check(v3._unit_shadow_mm != null and not v3._unit_shadow_mm.visible, "«Низкое»: контактные тени юнитов выключены")
+		t.check(v3._tree_shadow_mm == null or not v3._tree_shadow_mm.visible, "«Низкое»: контактные тени деревьев выключены")
+		t.check(not PlanetTiles.smooth_material().normal_enabled, "«Низкое»: нормал-мапы отключены")
+		var high_s: GameSettings = GameSettings.new()
+		high_s.graphics_shadow_quality = 3
+		high_s.graphics_render_scale = 1.0
+		v3.apply_graphics_settings(high_s)
+		t.check(not v3._low_quality and v3._fill.visible, "«Высокое» возвращает полный профиль")
+		t.check(PlanetTiles.smooth_material().normal_enabled, "«Высокое»: нормал-мапы включены")
 	tree_root.remove_child(screen)
 	screen.queue_free()
 	return t.finish()

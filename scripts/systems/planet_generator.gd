@@ -312,8 +312,11 @@ static func _generate_berries(sector: Sector, rng: DetRng, data: GameData, cap_c
 	var hi_frac: float = float(cfg.get("initial_max_fraction", 1.0))
 	var cell_max: float = float(entry.get("cell_max", 12.0))
 	var placed: int = 0
+	# В столице один слот резервируем под гарантированный стартовый куст рядом с
+	# колонией (_ensure_start_resources), иначе итоговое число могло стать max+1.
+	var place_cap: int = maxi(min_count, max_count - (1 if sector.is_capital else 0))
 	for c: SectorCell in sector.cells:
-		if placed >= max_count:
+		if placed >= place_cap:
 			break
 		if c == null or not c.passable or c.resource != "" or not allowed.has(c.terrain):
 			continue

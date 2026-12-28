@@ -31,6 +31,12 @@ var _build_btn: Button = null
 var _tech_btn: Button = null
 var _colony_btn: Button = null
 var _storage_btn: Button = null
+var _squad_form_btn: Button = null
+var _squad_disband_btn: Button = null
+var _squad_row: HBoxContainer = null
+var _compact: bool = false
+var _last_count: int = 0
+var _last_has_squad: bool = false
 
 
 func setup(p_session: GameSession, p_data: GameData, p_faction: String = "human") -> void:
@@ -53,18 +59,23 @@ func setup(p_session: GameSession, p_data: GameData, p_faction: String = "human"
 
 
 func _build() -> void:
+	var root: VBoxContainer = VBoxContainer.new()
+	root.name = "Rows"
+	root.add_theme_constant_override("separation", 3)
+	root.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(root)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 3)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_child(row)
+	root.add_child(row)
 
 	# v13: кнопка «Колония» (модальное окно управления) и «Склад» (отдельное окно).
 	_colony_btn = UtilButton.new()
-	_colony_btn.setup("colony", "Колония — управление зданиями и колонистами")
+	_colony_btn.setup("colony", "Колония — управление зданиями и колонистами", "Колония")
 	_colony_btn.pressed.connect(func() -> void: colony_requested.emit())
 	row.add_child(_colony_btn)
 	_storage_btn = UtilButton.new()
-	_storage_btn.setup("storage", "Склад — ресурсы колонии и носильщики")
+	_storage_btn.setup("storage", "Склад — ресурсы колонии и носильщики", "Склад")
 	_storage_btn.pressed.connect(func() -> void: storage_requested.emit())
 	row.add_child(_storage_btn)
 
@@ -90,6 +101,58 @@ func _build() -> void:
 	_tech_btn.tooltip_text = "Открыть древо технологий (узлы, зависимости, прогресс)"
 	_tech_btn.pressed.connect(func() -> void: tech_requested.emit())
 	row.add_child(_tech_btn)
+
+	# Этап В: отряды собираются/распускаются только явными кнопками (автосбора нет).
+	_squad_form_btn = ActionButton.new()
+	_squad_form_btn.setup("Собрать отряд", "hold", "G", false)
+	_squad_form_btn.tooltip_text = "Собрать отряд из выбранных 2–10 колонистов [G]"
+	_squad_form_btn.pressed.connect(func() -> void: command_requested.emit("form_squad"))
+	# Отдельная строка над основной: на узких окнах/UI Scale 140% ряд отрядов
+	# не распирает нижнюю панель по ширине.
+	_squad_row = HBoxContainer.new()
+	_squad_row.name = "SquadRow"
+	_squad_row.add_theme_constant_override("separation", 3)
+	_squad_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	root.add_child(_squad_row)
+	_squad_row.add_child(_squad_form_btn)
+	_squad_disband_btn = ActionButton.new()
+	_squad_disband_btn.setup("Распустить", "stop", "", false)
+	_squad_disband_btn.tooltip_text = "Распустить выбранный отряд (участники остаются соло)"
+	_squad_disband_btn.pressed.connect(func() -> void: command_requested.emit("disband_squad"))
+	_squad_row.add_child(_squad_disband_btn)
+	set_selection_state(0, false)
+
+
+## Этап В: боевые кнопки (Идти/Стоп/Держать/Патруль/Атака) видны только при
+## выбранном юните; «Собрать отряд» — при 2+ выбранных, «Распустить» — при отряде.
+func set_selection_state(count: int, has_squad: bool) -> void:
+	_last_count = count
+	_last_has_squad = has_squad
+	var combat_vis: bool = count > 0
+	for key: Variant in _buttons.keys():
+		var show_it: bool = combat_vis
+		# На узком логическом холсте (1280×720 при UI Scale 140%) оставляем
+		# основные боевые кнопки; «Держать»/«Патруль» доступны горячими H/P.
+		if _compact and (String(key) == "hold" or String(key) == "patrol"):
+			show_it = false
+		(_buttons[key] as Button).visible = show_it
+	if _squad_form_btn != null:
+		_squad_form_btn.visible = count >= 2
+	if _squad_disband_btn != null:
+		_squad_disband_btn.visible = has_squad
+	if _squad_row != null:
+		_squad_row.visible = (_squad_form_btn != null and _squad_form_btn.visible) or (_squad_disband_btn != null and _squad_disband_btn.visible)
+
+
+## Этап В: компактный режим для узкого холста — скрываем дублирующую «Технологии»
+## (древо доступно из верхней панели) и второстепенные боевые кнопки.
+func set_compact_mode(flag: bool) -> void:
+	if _compact == flag:
+		return
+	_compact = flag
+	if _tech_btn != null:
+		_tech_btn.visible = not flag
+	set_selection_state(_last_count, _last_has_squad)
 
 
 func _on_action_pressed(cmd_id: String) -> void:

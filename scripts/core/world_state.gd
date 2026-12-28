@@ -25,6 +25,10 @@ var next_duel_id: int = 1
 ## v17: автосбор отряда. Сколько тиков подряд (при 10 тик/с) юниты должны простоять
 ## без дела в одной клетке, чтобы автоматически собраться в отряд: 5 с = 50 тиков.
 const AUTO_SQUAD_TICKS: int = 50
+## Этап В: случайный автосбор отряда после 5 с стоянки для мирных колонистов
+## ОТКЛЮЧЁН. Отряд собирается только явно («Собрать отряд» / G). Флаг оставлен
+## для боевых сценариев/тестов самой механики и не входит в state_hash/сейв.
+var auto_squad_for_colonists: bool = false
 ## Событие последнего автосбора (наблюдаемость для HUD/логов; НЕ входит в state_hash и сейв):
 ## {squad_id, tick, sector_id, cell:[x,y], owner, member_ids:[...]}. Пусто до первого автосбора.
 var last_auto_squad: Dictionary = {}
@@ -1270,6 +1274,9 @@ func auto_squad_ticks() -> int:
 ## очереди приказов и с приказом ORDER_NONE или ORDER_HOLD (не спит/не работает).
 func auto_squad_eligible(u: Unit) -> bool:
 	if u == null or u.is_dead() or u.squad_id != 0 or u.in_combat:
+		return false
+	# Этап В: мирные колонисты больше не собираются в отряд сами по таймеру.
+	if u.is_colonist() and not auto_squad_for_colonists:
 		return false
 	if u.owner <= 0:
 		return false

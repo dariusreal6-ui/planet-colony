@@ -7,16 +7,23 @@ const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 var glyph: String = "colony"
 var tip: String = ""
+## Этап В: видимая текстовая подпись рядом с иконкой («Колония», «Склад»).
+var label_text: String = ""
 
 
-func setup(p_glyph: String, p_tip: String) -> void:
+func setup(p_glyph: String, p_tip: String, p_label: String = "") -> void:
 	glyph = p_glyph
 	tip = p_tip
+	label_text = p_label
 	tooltip_text = p_tip
 	focus_mode = Control.FOCUS_NONE
 	text = ""
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	custom_minimum_size = Vector2(34, 34)
+	var min_w: float = 34.0
+	if label_text != "":
+		var f: Font = ThemeDB.fallback_font
+		min_w = 32.0 + f.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 10.0
+	custom_minimum_size = Vector2(min_w, 34)
 	for key: String in ["normal", "hover", "pressed", "focus", "disabled"]:
 		add_theme_stylebox_override(key, StyleBoxEmpty.new())
 	draw.connect(_paint)
@@ -37,7 +44,7 @@ func _paint() -> void:
 	sb.set_corner_radius_all(9)
 	draw_style_box(sb, r)
 	var col: Color = HudFx.C_MINT.lerp(Color("#e6d2ac"), 0.35) if hovered else Color("#d8ccb4")
-	var cx: float = size.x * 0.5
+	var cx: float = (18.0 if label_text != "" else size.x * 0.5)
 	var cy: float = size.y * 0.5
 	if glyph == "colony":
 		# Силуэт поселения: три домика/башни с крышами и флажок.
@@ -61,3 +68,9 @@ func _paint() -> void:
 		draw_rect(Rect2(cx - 2.6, cy + 0.6, 5.2, 5.2), Color("#5d4429"))
 		draw_circle(Vector2(cx, cy + 0.4), 2.2, Color("#f6e3b4"))
 		draw_arc(Vector2(cx, cy - 0.8), 2.2, PI, TAU, 8, Color("#f6e3b4"), 1.5, true)
+	if label_text != "":
+		var fnt: Font = get_theme_font("font", "Label") if is_inside_tree() else ThemeDB.fallback_font
+		if fnt == null:
+			fnt = ThemeDB.fallback_font
+		draw_string(fnt, Vector2(31.0, size.y * 0.5 + 4.2), label_text,
+			HORIZONTAL_ALIGNMENT_LEFT, size.x - 35.0, 12, col)

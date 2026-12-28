@@ -149,6 +149,9 @@ func _needs_draw() -> bool:
 		for c: SectorCell in sector.cells:
 			if c != null and c.resource == "berries" and _cell_visible(Vector2i(c.x, c.y)):
 				return true
+			# Этап В: 2D-таблички рудных жил вблизи (скрываются при отдалении).
+			if c != null and RESOURCE_TAGS.has(c.resource) and reveal_alpha() > 0.01 and _cell_visible(Vector2i(c.x, c.y)):
+				return true
 	for dn: Dictionary in world.dens_in_sector(screen.sector_id):
 		var dc_v: Variant = dn.get("cell", Vector2i(-1, -1))
 		if dc_v is Vector2i and _cell_visible(dc_v as Vector2i):
@@ -197,6 +200,10 @@ func _draw() -> void:
 	var progress_on: bool = progress_enabled() and alpha > 0.01
 	# 0) Дикая природа: ягодные кусты, норы и зайцы (2D-маркеры поверх 3D-мира).
 	_draw_wildlife(v3, world, zscale)
+	# 0.5) Этап В: 2D-таблички жил (вместо мелких белых Label3D на земле);
+	# скрываются при отдалении камеры (как и остальные подписи HUD).
+	if alpha > 0.01:
+		_draw_resource_tags(v3, world, zscale)
 	# 1) Полосы прогресса над зданиями.
 	if progress_on:
 		for key: Variant in world.buildings.keys():
@@ -427,6 +434,39 @@ func _draw_footprint_preview(v3, world: WorldState, _zscale: float) -> void:
 
 
 # ---------------------------------------------------------------- Дикая природа (2D-маркеры)
+
+const RESOURCE_TAGS: Dictionary = {
+	"iron": "Железо", "metal": "Металл", "coal": "Уголь", "gold": "Золото",
+	"stone": "Камень", "rock": "Камень",
+}
+
+
+## Этап В: 2D-таблички рудных жил вместо мелких белых Label3D на земле.
+## Рисуются только вблизи (alpha = reveal_alpha) и только для видимых клеток.
+func _draw_resource_tags(v3, world: WorldState, zscale: float) -> void:
+	var sid: int = int(screen.sector_id)
+	var sector: Sector = world.get_sector(sid)
+	if sector == null:
+		return
+	for c: SectorCell in sector.cells:
+		if c == null or c.resource == "" or c.amount <= 0.5:
+			continue
+		if not RESOURCE_TAGS.has(c.resource):
+			continue
+		if c.occupant_kind == "building":
+			continue
+		var cell: Vector2i = Vector2i(c.x, c.y)
+		if not _cell_visible(cell):
+			continue
+		var pts: PackedVector2Array = v3.cell_hex_screen(world, sid, cell)
+		if pts.size() < 6:
+			continue
+		var box: Rect2 = _poly_bounds(pts)
+		var center: Vector2 = box.get_center()
+		_draw_wild_tag(center + Vector2(0.0, box.size.y * 0.20),
+			"%s %d" % [String(RESOURCE_TAGS[c.resource]), int(round(c.amount))],
+			Color("#f0dfc4"), zscale)
+
 
 func _draw_wildlife(v3, world: WorldState, zscale: float) -> void:
 	var sid: int = int(screen.sector_id)

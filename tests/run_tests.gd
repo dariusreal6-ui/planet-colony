@@ -19,13 +19,14 @@ const TestMorningScript = preload("res://tests/test_morning.gd")
 const TestRustCoreScript = preload("res://tests/test_rust_core.gd")
 const TestGraphicsSettingsScript = preload("res://tests/test_graphics_settings.gd")
 const TestPerfStageBScript = preload("res://tests/test_perf_stage_b.gd")
+const TestUiGeometryScript = preload("res://tests/test_ui_geometry.gd")
 
 
 func _initialize() -> void:
 	print("=== Planet Colony: тесты ядра ===")
 	var ok: bool = TestCore.run_all()
 	print("=== Planet Colony: тесты этапа 3 (фракции, настройки, лобби, экраны) ===")
-	ok = TestUi.run_all(root) and ok
+	ok = await TestUi.run_all(root) and ok
 	print("=== Planet Colony: тесты мастера новой игры (пресеты, вкладки, аватары) ===")
 	ok = await TestWizardUiScript.run_all(self) and ok
 	print("=== Planet Colony: тесты этапа 5 (вертикальный срез) ===")
@@ -78,6 +79,8 @@ func _initialize() -> void:
 	ok = await TestGraphicsSettingsScript.run_all(self) and ok
 	print("=== Planet Colony: этап Б — dirty-оверлеи и таймеры синка 3D ===")
 	ok = await TestPerfStageBScript.run_all(self) and ok
+	print("=== Planet Colony: этап В — геометрия HUD (состояния × 1280×720/1920×1080/2560×1080 × UI Scale 100–140%) ===")
+	ok = await TestUiGeometryScript.run_all(self) and ok
 	print("=== Planet Colony: тесты этапа 1 (управление и время) ===")
 	ok = await TestControl.run_all(self) and ok
 	print("=== Planet Colony: тесты сети (сериализация команд, import_remote, лобби, мини-lockstep) ===")

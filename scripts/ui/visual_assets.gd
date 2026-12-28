@@ -151,18 +151,33 @@ static func biome_tile(data: GameData, biome_id: String, variation: int) -> Text
 
 static func _noise_image(size: int, base: Color, seed_key: String) -> Image:
 	var rng: DetRng = DetRng.new(WorldState.fnv1a_32(seed_key))
+	var nz: ValueNoise = ValueNoise.new(WorldState.fnv1a_32("nz|" + seed_key))
+	var nz2: ValueNoise = ValueNoise.new(WorldState.fnv1a_32("nz2|" + seed_key))
 	var img: Image = Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	img.fill(base)
 	for y: int in range(size):
 		for x: int in range(size):
-			var n: float = rng.randf()
+			# Бесшовный (периодический) шум в UV: края тайла сходятся без шва.
+			var u: float = float(x) / float(size)
+			var v: float = float(y) / float(size)
+			var n: float = nz.fbm_tiled(u * 8.0, v * 8.0, 3, 8) * 0.8 + nz2.fbm_tiled(u * 32.0, v * 32.0, 2, 32) * 0.2
+			n = clampf(0.5 + (n - 0.5) * 1.7 + (rng.randf() - 0.5) * 0.16, 0.0, 1.0)
 			var c: Color = base
-			if n < 0.16:
-				c = base.darkened(0.09)
-			elif n > 0.86:
-				c = base.lightened(0.07)
+			if n < 0.35:
+				c = base.darkened(0.06 + (0.35 - n) * 0.35)
+			elif n > 0.65:
+				c = base.lightened((n - 0.65) * 0.35)
 			img.set_pixel(x, y, c)
 	return img
+
+
+## Запись пикселя с заворачиванием по краям тайла (бесшовные детали).
+static func _put_wrap(img: Image, x: int, y: int, c: Color) -> void:
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	if w <= 0 or h <= 0:
+		return
+	img.set_pixel(posmod(x, w), posmod(y, h), c)
 
 
 ## Мелкие детали рельефа: вода — рябь, лес — кроны, горы — скалы, холмы — штрихи.
@@ -175,7 +190,7 @@ static func _details(img: Image, terrain_id: String, base: Color, seed_key: Stri
 			var x0: int = rng.randi_range(0, size / 2)
 			var w: int = rng.randi_range(size / 4, size / 2)
 			for x: int in range(x0, mini(x0 + w, size)):
-				img.set_pixel(x, y0, base.lightened(0.18))
+				_put_wrap(img, x, y0, base.lightened(0.18))
 	elif terrain_id == "forest":
 		for i: int in range(5):
 			var cx: int = rng.randi_range(3, size - 4)
@@ -183,25 +198,25 @@ static func _details(img: Image, terrain_id: String, base: Color, seed_key: Stri
 			for dy: int in range(-2, 3):
 				for dx: int in range(-2, 3):
 					if dx * dx + dy * dy <= 4:
-						img.set_pixel(cx + dx, cy + dy, base.darkened(0.16))
+						_put_wrap(img, cx + dx, cy + dy, base.darkened(0.16))
 	elif terrain_id == "mountain":
 		for i: int in range(4):
 			var cx: int = rng.randi_range(4, size - 5)
 			var cy: int = rng.randi_range(4, size - 5)
-			img.set_pixel(cx, cy, base.lightened(0.3))
-			img.set_pixel(cx + 1, cy, base.lightened(0.2))
-			img.set_pixel(cx, cy + 1, base.lightened(0.12))
+			_put_wrap(img, cx, cy, base.lightened(0.3))
+			_put_wrap(img, cx + 1, cy, base.lightened(0.2))
+			_put_wrap(img, cx, cy + 1, base.lightened(0.12))
 	elif terrain_id == "hills":
 		for i: int in range(4):
 			var cx: int = rng.randi_range(2, size - 6)
 			var cy: int = rng.randi_range(2, size - 3)
 			for x: int in range(cx, mini(cx + 4, size)):
-				img.set_pixel(x, cy, base.darkened(0.14))
+				_put_wrap(img, x, cy, base.darkened(0.14))
 	elif terrain_id == "land" or terrain_id == "lowland":
 		for i: int in range(6):
 			var cx: int = rng.randi_range(1, size - 2)
 			var cy: int = rng.randi_range(1, size - 2)
-			img.set_pixel(cx, cy, base.lightened(0.14))
+			_put_wrap(img, cx, cy, base.lightened(0.14))
 
 
 ## Маска краёв: 3 пикселя тёмной/светлой кромки со стороны соседа другого типа.
@@ -275,10 +290,12 @@ static func hex_tile(data: GameData, terrain_id: String, variation: int, sample:
 			# Кромка в стиле референса: сплошная тёмная «тушевая» линия по всему
 			# периметру гекса (у соседей — общая линия-шов) с мягким внутренним
 			# переходом на 1–2 пикселя.
-			if d > 0.44:
-				c = Color("#1c1712")
-			elif d > 0.413:
-				c = c.lerp(Color("#1c1712"), clampf((d - 0.413) / 0.027, 0.0, 1.0))
+			# Постоянной тёмной сетки нет: только едва заметное утемнение самого края,
+			# чтобы гексы читались как единый ландшафт, а не как картонная плитка.
+			if d > 0.47:
+				c = c.darkened(0.07)
+			elif d > 0.445:
+				c = c.lerp(c.darkened(0.05), clampf((d - 0.445) / 0.025, 0.0, 1.0))
 			img.set_pixel(x, y, c)
 	_details_hex(img, terrain_id, base, rng)
 	# Стереть всё, что детали нарисовали за пределами шестиугольника.

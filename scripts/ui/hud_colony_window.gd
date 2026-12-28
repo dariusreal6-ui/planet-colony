@@ -439,7 +439,7 @@ func _assign_tip(b: Building) -> String:
 	if b.type_id == "research_center":
 		return "Назначить выбранных учёными: приоритет «Исследования» (SET_PRIORITY research = 4)"
 	if b.type_id == "warehouse" or b.type_id == "town_hall":
-		return "Назначить выбранных носильщиками: приоритет «Перенос» (SET_PRIORITY haul = 4)"
+		return "Назначить выбранных колонистов носильщиками (работа «Перенос»)"
 	if b.type_id == "house":
 		return "Жилой дом: жильцы назначаются сном по расписанию"
 	var rid: String = b.recipe_id if b.recipe_id != "" else String(data.building_entry(b.type_id).get("default_recipe", ""))

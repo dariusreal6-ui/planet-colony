@@ -114,6 +114,16 @@ static var _column_meshes: Dictionary = {}
 static var _water_mat: ShaderMaterial = null
 static var _sea_mat: ShaderMaterial = null
 static var _tipped: Dictionary = {}
+## Этап В2: пресет «Низкое» — без нормал-мап (проще шейдинг, меньше нагрузка).
+static var _low_quality: bool = false
+
+
+static func set_low_quality(flag: bool) -> void:
+	_low_quality = flag
+	for key: Variant in _mats.keys():
+		var m: StandardMaterial3D = _mats[key] as StandardMaterial3D
+		if m != null and m.normal_texture != null:
+			m.normal_enabled = not flag
 
 # ---------------------------------------------------------------- типы рельефа
 
@@ -195,7 +205,10 @@ static func ore_top_material(terrain_id: String, variant: int, ore_kind: String)
 	var m: StandardMaterial3D = _new_tile_material(fam, false, v)
 	m.albedo_texture = _ore_albedo(fam, ore_kind)
 	m.albedo_color = VARIANT_TINTS[v]
-	m.roughness = float(_palette(fam).get("rough", 0.94))
+	# Контрастнее и заметно «живее» обычной породы: блики на прожилках.
+	m.roughness = 0.70
+	m.metallic = 0.18
+	m.metallic_specular = 0.72
 	_mats[key] = m
 	return m
 
@@ -227,6 +240,128 @@ static func _fallback_material(tag: String) -> StandardMaterial3D:
 	_mats[key] = m
 	return m
 
+# ---------------------------------------------------------------- бесшовный ландшафт (Этап В)
+
+## Базовый цвет рельефа для вершинных цветов сглаженного меша (до умножения на
+## нейтральную детальную текстуру). Вода красится отдельно шейдером.
+static func smooth_base_color(terrain_id: String) -> Color:
+	var fam: String = terrain_family(terrain_id)
+	if fam == "" or fam == "water":
+		return Color("5d7350")
+	return _palette(fam).get("base", Color("5d7350")) as Color
+
+
+## Цвет клетки для сглаженного меша: базовый тон биома; рудные жилы заметно
+## подкрашиваются своим цветом (контрастнее обычной породы).
+static func smooth_cell_color(terrain_id: String, ore_kind: String = "") -> Color:
+	var c: Color = smooth_base_color(terrain_id)
+	match ore_kind:
+		"iron":
+			c = c.lerp(Color("b3562d"), 0.55)
+		"metal":
+			c = c.lerp(Color("d9a12f"), 0.58)
+		"coal":
+			c = c.lerp(Color("1b1d24"), 0.62)
+	return c
+
+
+## Нейтральная (серая) бесшовная текстура мелкой фактуры для сглаженного меша:
+## умножается на вершинный цвет, поэтому биомы получают свой цвет, а фактура
+## остаётся общей и не даёт «картонных плиток» на стыках.
+static func _smooth_detail_albedo() -> ImageTexture:
+	if _tex.has("smooth_detail_a"):
+		return _tex["smooth_detail_a"] as ImageTexture
+	var size: int = TEX_SIZE
+	var nz: ValueNoise = ValueNoise.new(0x51A7E)
+	var nz2: ValueNoise = ValueNoise.new(0x51A7F)
+	var img: Image = Image.create_empty(size, size, false, Image.FORMAT_RGB8)
+	for y: int in range(size):
+		for x: int in range(size):
+			var u: float = float(x) / float(size)
+			var v: float = float(y) / float(size)
+			var n: float = nz.fbm_tiled(u * 8.0, v * 8.0, 4, 8) * 0.72 + nz2.fbm_tiled(u * 24.0, v * 24.0, 2, 24) * 0.28
+			var s: float = clampf(0.78 + n * 0.36, 0.0, 1.0)
+			img.set_pixel(x, y, Color(s, s, s * 0.97))
+	img.generate_mipmaps()
+	var t: ImageTexture = ImageTexture.create_from_image(img)
+	_tex["smooth_detail_a"] = t
+	return t
+
+
+## Материал сглаженного ландшафта: UV заданы как (world_pos.x, world_pos.z),
+## albedo = вершинный цвет (смесь биомов) × нейтральная фактура; нормали меша
+## сглажены по общим вершинам рёбер.
+static func smooth_material() -> StandardMaterial3D:
+	if _mats.has("smooth_ground"):
+		return _mats["smooth_ground"] as StandardMaterial3D
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_texture = _smooth_detail_albedo()
+	m.albedo_color = Color(1.0, 1.0, 1.0)
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.normal_enabled = not _low_quality
+	m.normal_texture = _top_normal("land")
+	m.normal_scale = 0.55
+	m.uv1_scale = Vector3(TOP_SCALE, TOP_SCALE, 1.0)
+	m.uv1_triplanar = false
+	m.uv1_world_triplanar = false
+	m.roughness = 0.94
+	m.metallic = 0.0
+	m.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats["smooth_ground"] = m
+	return m
+
+
+## Материал берегового откоса (стык сглаженного берега с водой/морем).
+static func shore_material() -> StandardMaterial3D:
+	if _mats.has("smooth_shore"):
+		return _mats["smooth_shore"] as StandardMaterial3D
+	var m: StandardMaterial3D = _new_tile_material("soil", true, 0)
+	m.albedo_color = Color(0.78, 0.74, 0.66)
+	m.uv1_scale = Vector3(SIDE_SCALE, SIDE_SCALE, SIDE_SCALE)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mats["smooth_shore"] = m
+	return m
+
+
+## Мягкая круглая контактная тень (под колонистами/деревьями): радиальный
+## градиент в RGBA-текстуре, самолёт 1×1 в плоскости XZ.
+static func blob_shadow_mesh() -> PlaneMesh:
+	if _detail_meshes.has("blob_shadow"):
+		return _detail_meshes["blob_shadow"] as PlaneMesh
+	var pm: PlaneMesh = PlaneMesh.new()
+	pm.size = Vector2(1.0, 1.0)
+	pm.orientation = PlaneMesh.FACE_Y
+	_detail_meshes["blob_shadow"] = pm
+	return pm
+
+
+static func blob_shadow_material() -> StandardMaterial3D:
+	if _detail_mats.has("blob_shadow"):
+		return _detail_mats["blob_shadow"] as StandardMaterial3D
+	var size: int = 48
+	var img: Image = Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	for y: int in range(size):
+		for x: int in range(size):
+			var dx: float = (float(x) + 0.5) / float(size) * 2.0 - 1.0
+			var dy: float = (float(y) + 0.5) / float(size) * 2.0 - 1.0
+			var d: float = clampf(1.0 - sqrt(dx * dx + dy * dy), 0.0, 1.0)
+			var a: float = smoothstep(0.0, 0.75, d) * 0.34
+			img.set_pixel(x, y, Color(0.02, 0.025, 0.02, a))
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color(1, 1, 1, 1)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.disable_fog = true
+	m.render_priority = 1
+	_detail_mats["blob_shadow"] = m
+	return m
+
 # ---------------------------------------------------------------- рудные tint-текстуры
 
 ## Множитель тона руды для верхней текстуры (базовый рисунок травы/грунта/камня
@@ -234,11 +369,11 @@ static func _fallback_material(tag: String) -> StandardMaterial3D:
 static func _ore_tint(ore_kind: String) -> Color:
 	match ore_kind:
 		"iron":
-			return Color(1.18, 0.74, 0.56)
+			return Color(1.36, 0.68, 0.46)
 		"metal":
-			return Color(1.30, 1.06, 0.60)
+			return Color(1.52, 1.16, 0.48)
 		"coal":
-			return Color(0.40, 0.40, 0.44)
+			return Color(0.30, 0.31, 0.36)
 	return Color(1.0, 1.0, 1.0)
 
 static func _ore_side_tint(ore_kind: String) -> Color:
@@ -310,7 +445,7 @@ static func _decor_ore(img: Image, ore_kind: String, rng: DetRng) -> void:
 	for i: int in range(20):
 		var bx: float = rng.randf() * float(TEX_SIZE)
 		var by: float = rng.randf() * float(TEX_SIZE)
-		_blob(img, bx, by, 5.0 + rng.randf() * 12.0, patch if i % 2 == 0 else patch2, 0.15 + rng.randf() * 0.13)
+		_blob(img, bx, by, 5.0 + rng.randf() * 12.0, patch if i % 2 == 0 else patch2, 0.21 + rng.randf() * 0.16)
 	# прожилки: ломаные ветвящиеся линии (тёмная подложка + светлая жила)
 	for vr: int in range(9):
 		var x: float = rng.randf() * float(TEX_SIZE)
@@ -322,8 +457,8 @@ static func _decor_ore(img: Image, ore_kind: String, rng: DetRng) -> void:
 			ang += (rng.randf() - 0.5) * 1.05
 			var dx: float = cos(ang)
 			var dy: float = sin(ang)
-			_stroke(img, x, y, dx, dy, ln, vein_dark, 0.52)
-			_stroke(img, x + dx * 0.6, y + dy * 0.6, dx, dy, ln * 0.72, vein_hi, 0.60)
+			_stroke(img, x, y, dx, dy, ln, vein_dark, 0.62)
+			_stroke(img, x + dx * 0.6, y + dy * 0.6, dx, dy, ln * 0.72, vein_hi, 0.72)
 			if rng.randf() < 0.45:
 				var ba: float = ang + (0.72 if rng.randf() < 0.5 else -0.72)
 				_stroke(img, x + dx * ln * 0.5, y + dy * ln * 0.5, cos(ba), sin(ba), ln * 0.55, vein_hi, 0.5)
@@ -333,14 +468,14 @@ static func _decor_ore(img: Image, ore_kind: String, rng: DetRng) -> void:
 	for i2: int in range(90):
 		var sx: int = int(rng.randf() * float(TEX_SIZE))
 		var sy: int = int(rng.randf() * float(TEX_SIZE))
-		_set_wrap(img, sx, sy, speck if rng.randf() < 0.6 else vein_hi, 0.5 + rng.randf() * 0.35)
+		_set_wrap(img, sx, sy, speck if rng.randf() < 0.6 else vein_hi, 0.62 + rng.randf() * 0.34)
 
 static func _new_tile_material(kind: String, side: bool, variant: int = 0) -> StandardMaterial3D:
 	var m: StandardMaterial3D = StandardMaterial3D.new()
 	var vi: int = posmod(variant, TOP_OFFSETS.size())
 	if side:
 		m.albedo_texture = _side_albedo(kind)
-		m.normal_enabled = true
+		m.normal_enabled = not _low_quality
 		m.normal_texture = _side_normal(kind)
 		m.normal_scale = 0.85
 		m.uv1_scale = Vector3(SIDE_SCALE, SIDE_SCALE, SIDE_SCALE)
@@ -348,7 +483,7 @@ static func _new_tile_material(kind: String, side: bool, variant: int = 0) -> St
 		m.vertex_color_use_as_albedo = false
 	else:
 		m.albedo_texture = _top_albedo(kind)
-		m.normal_enabled = true
+		m.normal_enabled = not _low_quality
 		m.normal_texture = _top_normal(kind)
 		m.normal_scale = 0.9
 		m.uv1_scale = Vector3(TOP_SCALE, TOP_SCALE, TOP_SCALE)

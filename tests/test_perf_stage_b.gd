@@ -58,12 +58,13 @@ static func run_all(tree: SceneTree) -> bool:
 	v3.sync_units(gs, world, gs.sector_id, [], 0.2)
 	t.near(v3._slow_acc, 0.0, 1e-6, "3D: по достижении 0.11 c тяжёлый синк выполнен и таймер сброшен")
 	t.check(v3.SLOW_SYNC_INTERVAL >= 0.1 and v3.SLOW_SYNC_INTERVAL <= 0.13, "3D: интервал тяжёлого синка ~9 Гц (0.11 c)")
-	# 5) Полноразрешённый 3D: размер SubViewport = окно × render scale, а не логический UI.
-	t.check(not gs._view3d_host.stretch, "3D: SubViewportContainer.stretch=false (пиксели окна, не UI-логика)")
+	# 5) Этап В2: SubViewportContainer растянут на 100% (stretch=true, full rect) —
+	# нет серой полосы справа; render scale применяется к внутреннему 3D-буферу.
+	t.check(gs._view3d_host.stretch, "3D: SubViewportContainer.stretch=true (полный прямоугольник окна)")
+	t.check(gs._view3d_host.mouse_filter == Control.MOUSE_FILTER_IGNORE, "3D: контейнер не перехватывает мышь (оверлеи IGNORE)")
 	var rs: float = clampf(float(host.settings.graphics_render_scale), 0.5, 1.0)
-	var win: Vector2i = DisplayServer.window_get_size()
-	if win.x > 0 and win.y > 0:
-		t.equal(v3.size.x, maxi(1, int(round(float(win.x) * rs))), "3D: ширина вьюпорта = ширина окна × render scale")
+	t.near(v3.scaling_3d_scale, rs, 1e-6, "3D: render scale применяется к scaling_3d_scale")
+	t.equal(v3.size, Vector2i(gs._view3d_host.size), "3D: SubViewport = размер контейнера (100% области, без полосы)")
 	host.queue_free()
 	await tree.process_frame
 	return t.finish()

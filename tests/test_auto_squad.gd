@@ -12,6 +12,7 @@ const SEED_A: int = 20261225
 
 static func run_all() -> bool:
 	var ok: bool = true
+	ok = _test_no_auto_squad_by_default() and ok
 	ok = _test_threshold_50() and ok
 	ok = _test_reset_and_regroup() and ok
 	ok = _test_sleep_work_combat() and ok
@@ -25,6 +26,9 @@ static func run_all() -> bool:
 # ---------------------------------------------------------------- Хелперы
 
 static func _spawn(w: WorldState, data: GameData, owner: int, cell: Vector2i, skills: Dictionary = {}, order_kind: String = "") -> Unit:
+	# Этап В: автосбор для колонистов отключён по умолчанию; тесты механики
+	# порога 50 тиков включают его явным opt-in-флагом.
+	w.auto_squad_for_colonists = true
 	var u: Unit = w.spawn_colonist(owner, 0, cell, data)
 	if u == null:
 		return null
@@ -87,6 +91,33 @@ static func _give_rich_colony(w: WorldState) -> Colony:
 
 
 # ---------------------------------------------------------------- 1. Порог 50 тиков
+
+## Этап В: мирные колонисты больше НЕ собираются в отряд после 5 с стоянки.
+static func _test_no_auto_squad_by_default() -> bool:
+	var t: MiniTest = MiniTest.new("Этап В: автосбор отряда для мирных колонистов отключён по умолчанию")
+	var data: GameData = GameData.get_instance()
+	var s: GameSession = TestStage5._flat_session(SEED_A)
+	var w: WorldState = s.world
+	var cell: Vector2i = Vector2i(4, 4)
+	t.check(not w.auto_squad_for_colonists, "флаг автосбора для колонистов по умолчанию false")
+	var a: Unit = w.spawn_colonist(1, 0, cell, data)
+	var b: Unit = w.spawn_colonist(1, 0, cell, data)
+	for u: Unit in [a, b]:
+		if u != null:
+			u.schedule = {}
+			u.priorities = {}
+			u.satiety = 1.0
+			u.sleep_debt = 0.0
+	t.check(a != null and b != null, "два колониста стоят в одной клетке")
+	if a == null or b == null:
+		return t.finish()
+	s.sim.run_ticks(70)
+	t.equal(w.squads.size(), 0, "70 тиков (> 50) стоянки: отряд НЕ создан автоматически")
+	t.check(w.last_auto_squad.is_empty(), "last_auto_squad пуст")
+	t.equal(a.squad_id, 0, "первый колонист остаётся соло")
+	t.equal(b.squad_id, 0, "второй колонист остаётся соло")
+	return t.finish()
+
 
 static func _test_threshold_50() -> bool:
 	var t: MiniTest = MiniTest.new("v17 автосбор: 2 юнита стоят вместе 5 с (50 тиков) -> отряд; на 49-м тике отряда ещё нет")
@@ -445,6 +476,9 @@ static func _test_save_load_hash_lockstep() -> bool:
 	# Сейв посреди отсчёта (tick=31, idle=31).
 	var saved: Dictionary = WorldSerializer.to_dict(w)
 	var loaded: WorldState = WorldSerializer.from_dict(saved)
+	# Этап В: тест проверяет саму механику автосбора — включаем её явный opt-in
+	# и на восстановленном мире (в сейв/хеш флаг не входит).
+	loaded.auto_squad_for_colonists = true
 	t.equal(loaded.state_hash(), w.state_hash(), "round-trip сейва посреди отсчёта: state_hash совпадает")
 	var la: Unit = loaded.units.get(a.id, null) as Unit
 	t.check(la != null, "юнит восстановлен после загрузки")

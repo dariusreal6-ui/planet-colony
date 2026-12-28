@@ -140,11 +140,10 @@ func _show_main_menu() -> void:
 
 
 func _on_new_game_pressed() -> void:
-	# --seed=… smoke: мастер можно пропустить (детерминированный мир, как раньше).
-	if _seed_arg >= 0:
-		_begin_single_player()
-		return
-	go_to(SCREEN_NEW_GAME)
+	# Этап В2: «Новая игра» сразу запускает партию с 3 сгенерированными
+	# колонистами (стартовые роли/приоритеты назначаются автоматически).
+	# Промежуточный экран выбора 3 колонистов больше не показывается.
+	_begin_single_player()
 
 
 func _show_new_game() -> void:
@@ -269,10 +268,7 @@ func _show_background(visible_now: bool) -> void:
 # ---------------------------------------------------------------- Обработчики
 
 func _on_single_player() -> void:
-	if _seed_arg < 0:
-		# v14: вместо старого диалога — пошаговый мастер (имя/мир → колонисты → старт).
-		go_to(SCREEN_NEW_GAME)
-		return
+	# Этап В2: мгновенный старт без мастера выбора колонистов.
 	_begin_single_player()
 
 
@@ -320,6 +316,8 @@ func _on_wizard_started(setup: Dictionary) -> void:
 	session.save_name = _save_name
 	session.gen_settings = _gen_settings
 	session.start_setup = _start_setup
+	# Этап В: ролевой «Быстрый старт» приоритетов — автоматически в новой игре.
+	_apply_quick_start_priorities(session)
 	var res: Dictionary = SaveSystem.save_game(_save_name, session, _game_save_meta())
 	if bool(res.get("ok", false)):
 		_save_name = String(res.get("name", _save_name))
@@ -510,6 +508,8 @@ func _on_net_game_started(packet: Dictionary) -> void:
 	session.save_name = ""
 	session.gen_settings = gen
 	session.start_setup = {}
+	# Этап В: одинаковый ролевой «Быстрый старт» на всех узлах новой сетевой партии.
+	_apply_quick_start_priorities(session)
 	_mp_game_started_ms = Time.get_ticks_msec()
 	# Привязываем сессию к Net ДО перехода в игру: хост ждёт client_ready, клиент шлёт ready.
 	_net().bind_session(session)
@@ -998,7 +998,46 @@ func _start_session() -> void:
 	_save_name = ""
 	_start_setup = {}
 	session = GameSession.new(chosen_seed, null, [], _gen_settings)
+	_apply_quick_start_priorities(session)
 	go_to(SCREEN_GAME)
+
+
+## Этап В: автоматически включает ролевой «Быстрый старт» приоритетов работ
+## стартовым колонистам новой игры (строитель / снабженец / учёный по кругу).
+## Приоритеты выставляются сразу (до автосохранения), как будто игрок нажал
+## кнопку «Быстрый старт» у каждого колониста; в сейв попадает готовое состояние.
+func _apply_quick_start_priorities(session_ref: GameSession) -> int:
+	if session_ref == null or session_ref.world == null or data == null:
+		return 0
+	var own: Array[Unit] = session_ref.world.units_of(1)
+	var colonists: Array[Unit] = []
+	for u: Unit in own:
+		if u != null and u.is_colonist() and not u.is_dead():
+			colonists.append(u)
+	colonists.sort_custom(func(a: Unit, b: Unit) -> bool: return a.id < b.id)
+	var applied: int = 0
+	for i: int in range(colonists.size()):
+		var cu: Unit = colonists[i]
+		var has_any: bool = false
+		for wt0: String in data.work_type_ids():
+			if cu.priority_of(wt0) > 0:
+				has_any = true
+				break
+		if has_any:
+			continue
+		var prof: Dictionary = data.work_quick_start_profile(i)
+		var pr: Dictionary = prof.get("priorities", {}) as Dictionary
+		for wt: String in data.work_type_ids():
+			var val: int = int(pr.get(wt, 0))
+			if val <= 0 or not data.is_valid_priority(val):
+				continue
+			var entry: Dictionary = data.work_type_entry(wt)
+			var skill: String = data.requires_skill(entry)
+			if data.requires_failure(entry, cu.skill_level(skill)) != "":
+				continue
+			cu.priorities[wt] = val
+			applied += 1
+	return applied
 
 
 func _refresh_lobby_screen() -> void:

@@ -6,8 +6,9 @@ extends RefCounted
 ##
 ## UI Scale: content_scale_mode = CANVAS_ITEMS, base 1280×720, aspect = EXPAND,
 ## content_scale_factor = ui_scale. Масштабируется только интерфейс; 3D-вид
-## (ColonyView3D) рендерится в SubViewport физического размера окна × render scale,
-## поэтому остаётся полноразрешённым (см. GameScreen._sync_view3d_size).
+## (ColonyView3D) живёт в SubViewportContainer со stretch=true и PRESET_FULL_RECT:
+## он занимает 100% окна при любом разрешении/UI Scale (без серой полосы), а
+## 3D Render Scale применяется к внутреннему буферу (scaling_3d_scale).
 
 const PRESET_LOW: String = "low"
 const PRESET_MEDIUM: String = "medium"

@@ -8,10 +8,10 @@ const HudFx = preload("res://scripts/ui/hud_fx.gd")
 
 const LEFT_DEFAULT: float = 8.0
 const TOP_DEFAULT: float = 88.0
-const TOP_MIN: float = 84.0
+const TOP_MIN: float = 72.0
 const EDGE: float = 8.0
-const DEFAULT_SIZE: Vector2 = Vector2(288, 356)
-const MIN_SIZE: Vector2 = Vector2(276, 300)
+const DEFAULT_SIZE: Vector2 = Vector2(288, 320)
+const MIN_SIZE: Vector2 = Vector2(276, 260)
 const MAX_SIZE: Vector2 = Vector2(560, 650)
 const ZOOM_FACTOR: float = 1.07
 

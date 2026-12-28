@@ -160,6 +160,31 @@ func _draw() -> void:
 		var pos: Vector2 = p + Vector2(-bw * 0.5, -34.0 * zscale)
 		if pos.y < 4.0 or pos.y > view.y - 4.0:
 			continue
+		# Этап В: понятный статус над колонистом (голод / бой / сон / простой).
+		var status_txt: String = ""
+		var status_col: Color = Color("#f4dcc4")
+		if u.in_combat or u.order_kind == Unit.ORDER_ATTACK or u.order_kind == Unit.ORDER_ATTACK_MOVE:
+			status_txt = "Атака"
+			status_col = Color("#ff9c7a")
+		else:
+			var hunger_thr: float = 0.6
+			if screen.data != null:
+				hunger_thr = float(screen.data.needs_cfg("satiety").get("hunger_threshold", 0.6))
+			if u.satiety < hunger_thr:
+				status_txt = "Голоден"
+				status_col = Color("#f0c27a")
+			elif u.order_kind == Unit.ORDER_SLEEP or u.order_kind == Unit.ORDER_REST:
+				status_txt = "Спит"
+				status_col = Color("#a8c8d8")
+			elif selected and u.order_kind == "":
+				status_txt = "Простаивает"
+				status_col = Color("#c9b8a8")
+		if status_txt != "" and (selected or status_txt == "Голоден" or status_txt == "Атака" or near_full):
+			var sfs: int = maxi(8, roundi(10.0 * clampf(zscale, 0.8, 1.2)))
+			var stw: float = font.get_string_size(status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+			var stp: Vector2 = Vector2(p.x - stw * 0.5, pos.y - 4.0 * zscale)
+			draw_string_outline(font, stp, status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, 3, Color(0.043, 0.035, 0.027, 0.92 * alpha))
+			draw_string(font, stp, status_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(status_col, alpha))
 		# Тень + подложка + заполнение.
 		var pad: float = maxf(1.2, 2.0 * zscale)
 		draw_rect(Rect2(pos + Vector2(-pad, -pad), Vector2(bw + pad * 2.0, bh + pad * 2.0)), Color(0.043, 0.035, 0.027, 0.82 * alpha))

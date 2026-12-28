@@ -14,6 +14,8 @@ signal eject_requested(unit_id: int)
 signal recipe_requested(building_id: int, recipe_id: String)
 signal research_action_requested(action: String, tech_id: String)
 signal tech_tree_requested
+## Этап В: клик «Где взять» при нехватке ресурсов у рецепта.
+signal resource_help_requested(rid: String)
 
 const HudFx = preload("res://scripts/ui/hud_fx.gd")
 const BuildingGlyph = preload("res://scripts/ui/hud_building_glyph.gd")
@@ -61,6 +63,8 @@ var _recipe_caption: Label = null
 var _recipes_scroll: ScrollContainer = null
 var _recipes_list: VBoxContainer = null
 var _recipe_details: Label = null
+var _recipe_source_btn: Button = null
+var _recipe_missing_rid: String = ""
 var _recipe_buttons: Dictionary = {}
 var _recipes_sig: String = ""
 var _research_box: VBoxContainer = null
@@ -190,6 +194,17 @@ func _build() -> void:
 	_recipe_details.custom_minimum_size = Vector2(0, 0)
 	_recipe_details.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_recipe_box.add_child(_recipe_details)
+	_recipe_source_btn = Button.new()
+	_recipe_source_btn.visible = false
+	_recipe_source_btn.focus_mode = Control.FOCUS_NONE
+	_recipe_source_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_recipe_source_btn.clip_text = true
+	_recipe_source_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	HudFx.link_button(_recipe_source_btn, 11)
+	HudFx.wire_button(_recipe_source_btn)
+	_recipe_source_btn.tooltip_text = "Показать ближайший источник ресурса на карте"
+	_recipe_source_btn.pressed.connect(_on_recipe_source_pressed)
+	_recipe_box.add_child(_recipe_source_btn)
 
 	# --- Очередь исследований (только для исследовательского центра).
 	_research_box = VBoxContainer.new()
@@ -479,7 +494,7 @@ func _stat_lines(b: Building, workers: Array[Unit]) -> Array[String]:
 			cap_w = maxi(1, int(col_w.call("carrier_slots_total")))
 		lines.append("Носильщики: %d / %d" % [workers.size(), cap_w])
 		lines.append("Слотов переноса: %d" % cap_w)
-		lines.append("Назначение: приоритет «Перенос» (haul = 4) в окне «Склад»")
+		lines.append("Назначение: работа «Перенос» (носильщики) — включите её в окне «Склад»")
 		return lines
 	if b.type_id == "house":
 		var cap: int = int((entry.get("provides", {}) as Dictionary).get("housing", 0))
@@ -758,9 +773,40 @@ func _update_recipe_section(b: Building) -> void:
 	var rec: Dictionary = data.recipe_entry(shown)
 	var unlocked: bool = _recipe_available(rec)
 	var detail: String = _recipe_detail_text(rec, unlocked) if rec != null and not rec.is_empty() else ""
+	# Этап В: при нехватке ресурсов показываем, где их взять, и кликабельный
+	# переход к ближайшему источнику (жиле/зданию).
+	var missing_ids: Array[String] = []
+	if rec != null and not rec.is_empty() and session != null and session.world != null:
+		var col: Colony = session.world.get_colony(b.colony_id)
+		var inp: Dictionary = rec.get("input", {}) as Dictionary
+		var ikeys: Array = inp.keys()
+		ikeys.sort()
+		for ik: Variant in ikeys:
+			var rid_m: String = String(ik)
+			if col == null or col.stock_of(rid_m) + 1e-6 < float(inp[ik]):
+				missing_ids.append(rid_m)
+	if not missing_ids.is_empty():
+		var mparts: PackedStringArray = PackedStringArray()
+		for mr: String in missing_ids:
+			mparts.append(String(data.resource_entry(mr).get("title", mr)).to_lower())
+		detail += "\nНе хватает: %s. Где взять: %s" % [", ".join(mparts), HudFx.missing_resource_hint(missing_ids[0])]
+	if _recipe_source_btn != null:
+		if not missing_ids.is_empty():
+			_recipe_missing_rid = missing_ids[0]
+			_recipe_source_btn.text = "Где взять: %s →" % HudFx.missing_resource_hint(_recipe_missing_rid)
+			_recipe_source_btn.visible = true
+			_recipe_source_btn.tooltip_text = "Показать ближайший источник: %s" % HudFx.missing_resource_hint(_recipe_missing_rid)
+		else:
+			_recipe_missing_rid = ""
+			_recipe_source_btn.visible = false
 	if _recipe_details.text != detail:
 		_recipe_details.text = detail
 		_recipe_details.add_theme_color_override("font_color", HudFx.C_DIM if unlocked else UiTheme.WARN)
+
+
+func _on_recipe_source_pressed() -> void:
+	if _recipe_missing_rid != "":
+		resource_help_requested.emit(_recipe_missing_rid)
 
 
 func _rebuild_recipes(rids: Array, current: String) -> void:
